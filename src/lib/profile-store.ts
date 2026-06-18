@@ -24,7 +24,10 @@ export type DerivedProfile = Profile & {
 const DEFAULT_CYCLE = 28;
 const DEFAULT_PERIOD = 5;
 
-export const CYCLE_OPTIONS = ["21–24 days", "25–28 days", "29–32 days", "33+ days", "Not sure"];
+export const CYCLE_MIN = 21;
+export const CYCLE_MAX = 45;
+export const CYCLE_DEFAULT = DEFAULT_CYCLE;
+
 export const PERIOD_OPTIONS = ["2–3 days", "4–5 days", "6–7 days", "8+ days"];
 export const GOAL_OPTIONS = [
   "Track my cycle",
@@ -35,6 +38,14 @@ export const GOAL_OPTIONS = [
 ];
 
 function parseCycleLength(s?: string): number {
+  if (!s) return DEFAULT_CYCLE;
+  // New format: a numeric string of days, e.g. "28" or "28 days"
+  const m = s.match(/\d+/);
+  if (m) {
+    const n = parseInt(m[0], 10);
+    if (!isNaN(n) && n >= CYCLE_MIN && n <= CYCLE_MAX) return n;
+  }
+  // Legacy buckets
   switch (s) {
     case "21–24 days": return 22;
     case "25–28 days": return 28;
@@ -43,6 +54,11 @@ function parseCycleLength(s?: string): number {
     default: return DEFAULT_CYCLE;
   }
 }
+
+export function formatCycleLength(n: number): string {
+  return `${n} days`;
+}
+
 
 function parsePeriodLength(s?: string): number {
   switch (s) {
