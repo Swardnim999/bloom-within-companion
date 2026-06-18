@@ -364,3 +364,78 @@ function ChipGroup({
     </div>
   );
 }
+
+function parseDays(s: string | undefined): number {
+  if (!s) return CYCLE_DEFAULT;
+  const m = s.match(/\d+/);
+  if (m) {
+    const n = parseInt(m[0], 10);
+    if (!isNaN(n)) return Math.min(CYCLE_MAX, Math.max(CYCLE_MIN, n));
+  }
+  return CYCLE_DEFAULT;
+}
+
+function CycleDayPicker({
+  value,
+  onChange,
+}: {
+  value: string | undefined;
+  onChange: (v: string) => void;
+}) {
+  const days = parseDays(value);
+  const set = (n: number) => {
+    const clamped = Math.min(CYCLE_MAX, Math.max(CYCLE_MIN, n));
+    onChange(formatCycleLength(clamped));
+  };
+  const pct = (days - CYCLE_MIN) / (CYCLE_MAX - CYCLE_MIN);
+  return (
+    <div className="mt-3">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/40 bg-white/40 px-3 py-3 shadow-soft dark:border-white/10 dark:bg-white/5">
+        <button
+          type="button"
+          onClick={() => set(days - 1)}
+          disabled={days <= CYCLE_MIN}
+          aria-label="Fewer days"
+          className="glass flex h-9 w-9 items-center justify-center rounded-full shadow-soft transition disabled:opacity-40"
+        >
+          <Minus className="h-4 w-4 text-petal" strokeWidth={1.7} />
+        </button>
+        <div className="flex flex-1 flex-col items-center">
+          <span className="font-display text-2xl font-medium leading-none">
+            <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              {days}
+            </span>
+          </span>
+          <span className="mt-1 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            days
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => set(days + 1)}
+          disabled={days >= CYCLE_MAX}
+          aria-label="More days"
+          className="glass flex h-9 w-9 items-center justify-center rounded-full shadow-soft transition disabled:opacity-40"
+        >
+          <Plus className="h-4 w-4 text-petal" strokeWidth={1.7} />
+        </button>
+      </div>
+      <input
+        type="range"
+        min={CYCLE_MIN}
+        max={CYCLE_MAX}
+        value={days}
+        onChange={(e) => set(parseInt(e.target.value, 10))}
+        aria-label="Cycle length in days"
+        className="mt-3 w-full accent-primary"
+        style={{
+          background: `linear-gradient(to right, hsl(var(--primary) / 0.6) 0%, hsl(var(--primary) / 0.6) ${pct * 100}%, hsl(var(--muted)) ${pct * 100}%, hsl(var(--muted)) 100%)`,
+        }}
+      />
+      <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+        <span>{CYCLE_MIN}</span>
+        <span>{CYCLE_MAX}</span>
+      </div>
+    </div>
+  );
+}
