@@ -1,0 +1,83 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import {
+  AuthShell,
+  SoftField,
+  PrimaryButton,
+  OrDivider,
+  SocialButtons,
+} from "@/components/auth-shell";
+
+export const Route = createFileRoute("/sign-in")({
+  component: SignInScreen,
+  head: () => ({
+    meta: [
+      { title: "Sign in to Bloom Within" },
+      {
+        name: "description",
+        content: "Welcome back to Bloom Within — your softer self-care space.",
+      },
+    ],
+  }),
+});
+
+function SignInScreen() {
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ email: "", password: "" });
+
+  const onChange = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    navigate({ to: "/dashboard" });
+  };
+
+  return (
+    <AuthShell
+      eyebrow="Welcome back"
+      title="Hello again, lovely."
+      subtitle="Step softly back into your space."
+      backTo="/welcome"
+      footer={
+        <p className="text-center text-[13px] text-muted-foreground">
+          New to Bloom?{" "}
+          <Link to="/sign-up" className="font-medium text-primary">
+            Create account
+          </Link>
+        </p>
+      }
+    >
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <SoftField
+          label="Email"
+          type="email"
+          placeholder="you@bloom.within"
+          value={form.email}
+          onChange={onChange("email")}
+          autoComplete="email"
+        />
+        <SoftField
+          label="Password"
+          type="password"
+          placeholder="Your secret bloom"
+          value={form.password}
+          onChange={onChange("password")}
+          autoComplete="current-password"
+        />
+        <div className="-mt-1 flex justify-end">
+          <Link
+            to="/forgot-password"
+            className="text-[12px] font-medium text-primary"
+          >
+            Forgot password?
+          </Link>
+        </div>
+        <PrimaryButton type="submit">Sign in</PrimaryButton>
+      </form>
+
+      <OrDivider />
+      <SocialButtons />
+    </AuthShell>
+  );
+}

@@ -1,0 +1,601 @@
+import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  Moon,
+  Sparkles,
+  Flower2,
+  Home,
+  CalendarDays,
+  BookHeart,
+  User,
+  Heart,
+  Wind,
+  Star,
+  Droplets,
+  Feather,
+  ChevronRight,
+  RefreshCw,
+  Settings as SettingsIcon,
+} from "lucide-react";
+import { useProfile, displayName } from "@/lib/profile-store";
+
+export const Route = createFileRoute("/me")({
+  component: MeScreen,
+  head: () => ({
+    meta: [
+      { title: "Bloom — your sanctuary" },
+      {
+        name: "description",
+        content:
+          "A gentle self-care sanctuary. Reflect on your wellness and feel held.",
+      },
+    ],
+  }),
+});
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 14 },
+  show: (i: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
+  }),
+};
+
+const reflections = [
+  { icon: Feather, text: "You've been choosing softness lately.", tone: "from-blush/60 to-petal/30" },
+  { icon: Wind, text: "Your calm moments increased this week.", tone: "from-lavender/60 to-secondary/30" },
+  { icon: Heart, text: "You've shown up for yourself beautifully.", tone: "from-peach/60 to-accent/30" },
+];
+
+type HabitKey = "hydration" | "journal" | "selfcare" | "rest";
+
+const habits: {
+  key: HabitKey;
+  icon: typeof Droplets;
+  label: string;
+  value: string;
+  tone: string;
+}[] = [
+  { key: "hydration", icon: Droplets, label: "Hydration", value: "6 days", tone: "from-lavender/70 to-secondary/40" },
+  { key: "journal", icon: BookHeart, label: "Journal moments", value: "12", tone: "from-blush/70 to-petal/40" },
+  { key: "selfcare", icon: Heart, label: "Self-care", value: "9 check-ins", tone: "from-peach/70 to-accent/40" },
+  { key: "rest", icon: Moon, label: "Restful days", value: "5", tone: "from-secondary/70 to-lavender/40" },
+];
+
+const hydrationHistory = [
+  { day: "Mon", glasses: 7, goal: 8 },
+  { day: "Tue", glasses: 8, goal: 8 },
+  { day: "Wed", glasses: 6, goal: 8 },
+  { day: "Thu", glasses: 8, goal: 8 },
+  { day: "Fri", glasses: 5, goal: 8 },
+  { day: "Sat", glasses: 8, goal: 8 },
+  { day: "Sun", glasses: 7, goal: 8 },
+];
+
+const journalEntries = [
+  { date: "Today", mood: "Tender", excerpt: "Made tea before opening my laptop. A small kindness to myself." },
+  { date: "Yesterday", mood: "Soft", excerpt: "Cried a little, then went for a slow walk. Both felt like care." },
+  { date: "2 days ago", mood: "Hopeful", excerpt: "Noticed the light through the window and just paused." },
+  { date: "4 days ago", mood: "Reflective", excerpt: "Wrote a letter I won't send. It lifted something." },
+];
+
+const selfCareTimeline = [
+  { time: "This morning", activity: "5 minutes of stillness", icon: Wind },
+  { time: "Yesterday evening", activity: "Warm bath with lavender", icon: Droplets },
+  { time: "Yesterday", activity: "Journaled before bed", icon: BookHeart },
+  { time: "2 days ago", activity: "Said no, gently", icon: Heart },
+  { time: "3 days ago", activity: "Phone-free hour", icon: Feather },
+  { time: "4 days ago", activity: "Slow morning, no alarm", icon: Moon },
+];
+
+const restfulDays = [
+  { date: "Sun", note: "Slept 8h. Woke without an alarm." },
+  { date: "Fri", note: "Early night. Read instead of scrolled." },
+  { date: "Wed", note: "Afternoon nap. No guilt." },
+  { date: "Tue", note: "Quiet evening. Soft lighting only." },
+  { date: "Sat (last week)", note: "Whole day at slow pace." },
+];
+
+const affirmations = [
+  "I bloom in my own time, and that is enough.",
+  "Rest is not a reward. It is a right.",
+  "I am allowed to take up space.",
+  "I trust the pace of my own becoming.",
+  "My softness is my strength.",
+  "I am learning to receive as easily as I give.",
+];
+
+const emotionalPatterns = [
+  { phase: "Follicular", note: "Light and curious — you reach outward.", tone: "from-peach/50 to-blush/30" },
+  { phase: "Ovulation", note: "Radiant clarity. Your voice feels warm.", tone: "from-blush/50 to-petal/30" },
+  { phase: "Luteal", note: "Inward seasons. Tenderness is welcome here.", tone: "from-lavender/50 to-secondary/30" },
+];
+
+function MeScreen() {
+  const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
+  const [index, setIndex] = useState(0);
+  const profile = useProfile();
+  const name = displayName(profile, "friend");
+  return (
+    <div className="relative min-h-screen overflow-hidden pb-32">
+      {/* ambient glows */}
+      <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
+      <div className="pointer-events-none absolute top-60 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+
+      <main className="relative mx-auto max-w-md px-5 pt-14">
+        {/* Header */}
+        <motion.div
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          className="flex items-center justify-between"
+        >
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+              Your sanctuary
+            </p>
+            <h1 className="mt-1 font-display text-2xl font-medium leading-tight">
+              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+                A space for you
+              </span>
+            </h1>
+          </div>
+          <Link
+            to="/settings"
+            className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft transition hover:shadow-glow"
+            aria-label="Open settings"
+          >
+            <SettingsIcon className="h-4 w-4 text-petal" strokeWidth={1.6} />
+          </Link>
+        </motion.div>
+
+        {/* Profile / identity card */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={1}
+          className="relative mt-6 overflow-hidden rounded-[2rem] bg-gradient-hero p-6 shadow-float"
+        >
+          <div className="pointer-events-none absolute inset-0 opacity-60 [background:radial-gradient(140%_100%_at_10%_0%,oklch(1_0.05_15/0.35),transparent_60%),radial-gradient(120%_90%_at_90%_100%,oklch(0.88_0.08_305/0.35),transparent_60%)] dark:[background:radial-gradient(140%_100%_at_10%_0%,oklch(0.55_0.15_12/0.45),transparent_60%),radial-gradient(120%_90%_at_90%_100%,oklch(0.48_0.16_300/0.4),transparent_60%)]" />
+          <div className="pointer-events-none absolute inset-0 rounded-[2rem] ring-1 ring-inset ring-white/30 dark:ring-white/10" />
+          <Flower2 className="absolute -top-4 -right-4 h-28 w-28 text-white/20" strokeWidth={1} />
+          <Star className="absolute bottom-4 left-6 h-3 w-3 text-white/40" />
+          <Star className="absolute top-10 right-16 h-2 w-2 text-white/60" />
+
+          <div className="relative flex items-center gap-4">
+            <motion.div
+              whileHover={{ scale: 1.04, rotate: 2 }}
+              className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-white/30 shadow-glow ring-1 ring-white/40 backdrop-blur-md"
+            >
+              <Flower2 className="h-8 w-8 text-white" strokeWidth={1.4} />
+              <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/80 text-petal shadow-soft">
+                <Heart className="h-2.5 w-2.5 fill-current" />
+              </span>
+            </motion.div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-primary-foreground/85">
+                Welcome back, gently
+              </p>
+              <p className="mt-1 font-display text-xl font-medium leading-tight text-primary-foreground">
+                Hi, {name}
+              </p>
+              <p className="mt-1 text-[12px] italic leading-snug text-primary-foreground/85">
+                You don't have to bloom every day. Resting is also growing.
+              </p>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* Emotional reflections */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={2}
+          className="glass mt-5 rounded-3xl p-5 shadow-soft"
+        >
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <Sparkles className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />
+            <span className="text-[11px] uppercase tracking-wider">A gentle reflection</span>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {reflections.map(({ icon: Icon, text, tone }, i) => (
+              <motion.div
+                key={i}
+                whileHover={{ x: 2 }}
+                className={`flex items-start gap-3 rounded-2xl bg-gradient-to-br ${tone} p-3.5 shadow-soft`}
+              >
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/65 text-primary shadow-soft dark:bg-white/10">
+                  <Icon className="h-4 w-4" strokeWidth={1.6} />
+                </div>
+                <p className="pt-1 text-[13px] italic leading-snug text-foreground/85">{text}</p>
+              </motion.div>
+            ))}
+          </div>
+        </motion.section>
+
+        {/* Wellness habits */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={3}
+          className="mt-5"
+        >
+          <div className="mb-3 flex items-center justify-between px-1">
+            <h2 className="font-display text-base font-medium">Gentle care, gently kept</h2>
+            <span className="text-[11px] text-muted-foreground">This moon</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {habits.map(({ key, icon: Icon, label, value, tone }) => (
+              <motion.button
+                key={key}
+                type="button"
+                onClick={() => setOpenHabit(key)}
+                whileHover={{ y: -3 }}
+                whileTap={{ scale: 0.98 }}
+                className="glass relative overflow-hidden rounded-2xl p-4 text-left shadow-soft transition hover:shadow-glow"
+              >
+                <div
+                  className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-60`}
+                />
+                <div className="relative z-10 flex h-9 w-9 items-center justify-center rounded-xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
+                  <Icon className="h-4 w-4" strokeWidth={1.6} />
+                </div>
+                <p className="relative z-10 mt-3 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {label}
+                </p>
+                <p className="relative z-10 mt-0.5 font-display text-lg font-medium">{value}</p>
+              </motion.button>
+            ))}
+          </div>
+        </motion.section>
+
+        <HabitSheet openKey={openHabit} onClose={() => setOpenHabit(null)} />
+
+        {/* Emotional patterns */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={4}
+          className="glass mt-5 rounded-3xl p-5 shadow-soft"
+        >
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <Moon className="h-3.5 w-3.5 text-lavender" strokeWidth={1.6} />
+            <span className="text-[11px] uppercase tracking-wider">Emotional patterns</span>
+          </div>
+          <p className="mt-2 text-[12px] italic text-muted-foreground">
+            A poem of how you've been moving through your cycle.
+          </p>
+          <div className="mt-3 space-y-2.5">
+            {emotionalPatterns.map((p, i) => (
+              <div
+                key={i}
+                className={`relative flex items-center justify-between rounded-2xl bg-gradient-to-br ${p.tone} p-3.5 shadow-soft`}
+              >
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                    {p.phase}
+                  </p>
+                  <p className="mt-0.5 text-[13px] italic leading-snug text-foreground/85">
+                    {p.note}
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70" />
+              </div>
+            ))}
+          </div>
+        </motion.section>
+
+        {/* Gentle affirmation */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={5}
+          className="relative mt-5 overflow-hidden rounded-3xl bg-gradient-peach p-6 text-center shadow-float"
+        >
+          <Star className="absolute left-6 top-6 h-3 w-3 text-white/60" />
+          <Star className="absolute right-8 top-10 h-2 w-2 text-white/70" />
+          <Flower2 className="absolute -bottom-4 -left-4 h-24 w-24 text-white/20" strokeWidth={1} />
+
+          <button
+            onClick={() => setIndex((i) => (i + 1) % affirmations.length)}
+            className="absolute right-3 top-3 p-1 text-accent-foreground/60 transition hover:text-accent-foreground"
+            aria-label="Another affirmation"
+          >
+            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
+          </button>
+
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={index}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] as const }}
+              className="pt-5 font-display text-[15px] italic leading-relaxed text-accent-foreground"
+            >
+              &ldquo;{affirmations[index]}&rdquo;
+            </motion.p>
+          </AnimatePresence>
+        </motion.section>
+      </main>
+
+      {/* Bottom nav */}
+      <motion.nav
+        initial={{ y: 60, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.4, duration: 0.6, ease: "easeOut" }}
+        className="fixed inset-x-0 bottom-0 z-20 pb-6"
+      >
+        <div className="mx-auto flex max-w-md items-center justify-around px-5">
+          <div className="glass relative flex w-full items-center justify-around rounded-full px-3 py-3 shadow-float">
+            {[
+              { icon: Home, label: "Home", to: "/dashboard" as const },
+              { icon: CalendarDays, label: "Cycle", to: "/cycle" as const },
+              { icon: BookHeart, label: "Journal", to: "/journal" as const },
+              { icon: User, label: "Me", to: "/me" as const, active: true },
+            ].map(({ icon: Icon, label, to, active }) => (
+              <Link
+                key={label}
+                to={to}
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-4 py-1.5 transition-all ${
+                  active ? "text-primary-foreground" : "text-muted-foreground"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="nav-pill"
+                    className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
+                  />
+                )}
+                <Icon className="relative z-10 h-4 w-4" strokeWidth={1.7} />
+                <span className="relative z-10 text-[10px]">{label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </motion.nav>
+    </div>
+  );
+}
+
+const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: string; icon: typeof Droplets }> = {
+  hydration: {
+    title: "Your hydration, gently held",
+    subtitle: "7-day flow · current streak 4 days",
+    tone: "from-lavender/60 to-secondary/30",
+    icon: Droplets,
+  },
+  journal: {
+    title: "Recent journal moments",
+    subtitle: "A few pages from this week",
+    tone: "from-blush/60 to-petal/30",
+    icon: BookHeart,
+  },
+  selfcare: {
+    title: "Your self-care timeline",
+    subtitle: "Small, kind things you chose",
+    tone: "from-peach/60 to-accent/30",
+    icon: Heart,
+  },
+  rest: {
+    title: "Restful days, softly counted",
+    subtitle: "Days with 7+ hours of sleep and low stress",
+    tone: "from-secondary/60 to-lavender/30",
+    icon: Moon,
+  },
+};
+
+function HabitSheet({ openKey, onClose }: { openKey: HabitKey | null; onClose: () => void }) {
+  return (
+    <AnimatePresence>
+      {openKey && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.3 }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/20 px-4 pb-4 backdrop-blur-sm sm:items-center"
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            initial={{ y: 40, opacity: 0, scale: 0.98 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 30, opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="glass relative max-h-[82vh] w-full max-w-md overflow-hidden rounded-3xl p-6 shadow-float"
+          >
+            <div
+              className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${habitMeta[openKey].tone} opacity-60`}
+            />
+            <SheetHeader meta={habitMeta[openKey]} onClose={onClose} />
+            <div className="relative z-10 mt-5 max-h-[58vh] overflow-y-auto pr-1">
+              {openKey === "hydration" && <HydrationView />}
+              {openKey === "journal" && <JournalView />}
+              {openKey === "selfcare" && <SelfCareView />}
+              {openKey === "rest" && <RestView />}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function SheetHeader({
+  meta,
+  onClose,
+}: {
+  meta: { title: string; subtitle: string; icon: typeof Droplets };
+  onClose: () => void;
+}) {
+  const Icon = meta.icon;
+  return (
+    <div className="relative z-10 flex items-start justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
+          <Icon className="h-4 w-4" strokeWidth={1.6} />
+        </div>
+        <div>
+          <h3 className="font-display text-lg font-medium leading-tight">{meta.title}</h3>
+          <p className="mt-0.5 text-[11px] italic text-muted-foreground">{meta.subtitle}</p>
+        </div>
+      </div>
+      <button
+        onClick={onClose}
+        className="rounded-full p-1 text-muted-foreground transition hover:text-foreground"
+        aria-label="Close"
+      >
+        <span className="text-lg leading-none">×</span>
+      </button>
+    </div>
+  );
+}
+
+function HydrationView() {
+  const max = 8;
+  return (
+    <div>
+      <div className="flex items-end justify-between gap-2 rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
+        {hydrationHistory.map((d, i) => {
+          const pct = Math.min(1, d.glasses / max);
+          return (
+            <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
+              <div className="relative flex h-24 w-full items-end justify-center">
+                <motion.div
+                  initial={{ height: 0 }}
+                  animate={{ height: `${pct * 100}%` }}
+                  transition={{ delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                  className="w-3 rounded-full bg-gradient-to-t from-lavender to-secondary shadow-soft"
+                />
+              </div>
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{d.day}</span>
+              <span className="text-[10px] text-foreground/70">{d.glasses}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Current streak</p>
+          <p className="mt-1 font-display text-lg">4 days</p>
+        </div>
+        <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Weekly average</p>
+          <p className="mt-1 font-display text-lg">7 / 8</p>
+        </div>
+      </div>
+      <p className="mt-4 text-center text-[12px] italic text-muted-foreground">
+        Sips of care add up. You're tending well to yourself.
+      </p>
+    </div>
+  );
+}
+
+function JournalView() {
+  return (
+    <div className="space-y-2.5">
+      {journalEntries.map((e, i) => (
+        <motion.div
+          key={i}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.05 * i, duration: 0.4 }}
+          className="rounded-2xl bg-white/55 p-3.5 shadow-soft dark:bg-white/5"
+        >
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">{e.date}</p>
+            <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] italic text-primary dark:bg-white/10">
+              {e.mood}
+            </span>
+          </div>
+          <p className="mt-1.5 text-[13px] italic leading-snug text-foreground/85">&ldquo;{e.excerpt}&rdquo;</p>
+        </motion.div>
+      ))}
+      <Link
+        to="/journal"
+        className="mt-2 flex items-center justify-center gap-1.5 rounded-2xl bg-white/55 py-2.5 text-[12px] text-primary shadow-soft dark:bg-white/5"
+      >
+        Open journal <ChevronRight className="h-3.5 w-3.5" />
+      </Link>
+    </div>
+  );
+}
+
+function SelfCareView() {
+  return (
+    <div className="relative pl-4">
+      <div className="absolute left-1.5 top-2 bottom-2 w-px bg-foreground/15" />
+      <div className="space-y-3">
+        {selfCareTimeline.map((s, i) => {
+          const Icon = s.icon;
+          return (
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.05 * i, duration: 0.4 }}
+              className="relative rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5"
+            >
+              <span className="absolute -left-[14px] top-4 h-2.5 w-2.5 rounded-full bg-gradient-to-br from-peach to-accent shadow-soft" />
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
+                  <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{s.time}</p>
+                  <p className="text-[13px] italic text-foreground/85">{s.activity}</p>
+                </div>
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RestView() {
+  return (
+    <div>
+      <div className="rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
+        <p className="text-[12px] italic leading-relaxed text-foreground/85">
+          A day counts as restful when you've slept at least 7 hours, logged a low-stress mood, and
+          taken at least one gentle pause during the day.
+        </p>
+      </div>
+      <p className="mt-4 px-1 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+        Recent restful days
+      </p>
+      <div className="mt-2 space-y-2">
+        {restfulDays.map((d, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 * i, duration: 0.4 }}
+            className="flex items-start gap-3 rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
+              <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{d.date}</p>
+              <p className="text-[13px] italic text-foreground/85">{d.note}</p>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </div>
+  );
+}
