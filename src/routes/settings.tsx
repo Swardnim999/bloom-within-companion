@@ -433,7 +433,7 @@ function LogOutBlock() {
             className="glass flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-[13px] font-medium text-foreground/80 shadow-soft ring-1 ring-white/40 transition hover:text-foreground dark:ring-white/10"
           >
             <LogOut className="h-4 w-4 text-petal" strokeWidth={1.7} />
-            Log out, softly
+            Log out
           </motion.button>
         ) : (
           <motion.div
