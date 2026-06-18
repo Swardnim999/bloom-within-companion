@@ -171,8 +171,7 @@ function ProfileScreen() {
           <SectionLabel icon={<Sparkles className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}>
             Cycle length
           </SectionLabel>
-          <ChipGroup
-            options={CYCLE_OPTIONS}
+          <CycleDayPicker
             value={form.cycleLength}
             onChange={(v) => update("cycleLength", v)}
           />
