@@ -262,9 +262,77 @@ function StepBody({
     );
   }
 
-  if (step === "cycleLength" || step === "periodLength") {
-    const options = step === "cycleLength" ? CYCLE_OPTIONS : PERIOD_OPTIONS;
-    const value = step === "cycleLength" ? answers.cycleLength : answers.periodLength;
+  if (step === "cycleLength") {
+    const parseDays = (s?: string) => {
+      if (!s) return CYCLE_DEFAULT;
+      const m = s.match(/\d+/);
+      if (m) {
+        const n = parseInt(m[0], 10);
+        if (!isNaN(n)) return Math.min(CYCLE_MAX, Math.max(CYCLE_MIN, n));
+      }
+      return CYCLE_DEFAULT;
+    };
+    const days = parseDays(answers.cycleLength);
+    const set = (n: number) => {
+      const clamped = Math.min(CYCLE_MAX, Math.max(CYCLE_MIN, n));
+      setAnswers((a) => ({ ...a, cycleLength: formatCycleLength(clamped) }));
+    };
+    const pct = (days - CYCLE_MIN) / (CYCLE_MAX - CYCLE_MIN);
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/40 bg-white/40 px-3 py-4 shadow-soft dark:border-white/10 dark:bg-white/5">
+          <button
+            type="button"
+            onClick={() => set(days - 1)}
+            disabled={days <= CYCLE_MIN}
+            aria-label="Fewer days"
+            className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft transition disabled:opacity-40"
+          >
+            <Minus className="h-4 w-4 text-petal" strokeWidth={1.7} />
+          </button>
+          <div className="flex flex-1 flex-col items-center">
+            <span className="font-display text-3xl font-medium leading-none">
+              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+                {days}
+              </span>
+            </span>
+            <span className="mt-1 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+              days
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => set(days + 1)}
+            disabled={days >= CYCLE_MAX}
+            aria-label="More days"
+            className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft transition disabled:opacity-40"
+          >
+            <Plus className="h-4 w-4 text-petal" strokeWidth={1.7} />
+          </button>
+        </div>
+        <input
+          type="range"
+          min={CYCLE_MIN}
+          max={CYCLE_MAX}
+          value={days}
+          onChange={(e) => set(parseInt(e.target.value, 10))}
+          aria-label="Cycle length in days"
+          className="w-full accent-primary"
+          style={{
+            background: `linear-gradient(to right, hsl(var(--primary) / 0.6) 0%, hsl(var(--primary) / 0.6) ${pct * 100}%, hsl(var(--muted)) ${pct * 100}%, hsl(var(--muted)) 100%)`,
+          }}
+        />
+        <div className="flex justify-between text-[10px] text-muted-foreground">
+          <span>{CYCLE_MIN} days</span>
+          <span>{CYCLE_MAX} days</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "periodLength") {
+    const options = PERIOD_OPTIONS;
+    const value = answers.periodLength;
     return (
       <div className="flex flex-col gap-2.5">
         {options.map((opt) => {
@@ -273,10 +341,7 @@ function StepBody({
             <button
               key={opt}
               onClick={() =>
-                setAnswers((a) => ({
-                  ...a,
-                  [step === "cycleLength" ? "cycleLength" : "periodLength"]: opt,
-                }))
+                setAnswers((a) => ({ ...a, periodLength: opt }))
               }
               className={cn(
                 "flex items-center justify-between rounded-2xl px-4 py-3.5 text-left text-[14px] transition",
