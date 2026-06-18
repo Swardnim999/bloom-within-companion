@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -15,8 +15,11 @@ import {
   Download,
   Clock,
   Waves,
+  LogOut,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { clearProfile } from "@/lib/profile-store";
+
 
 export const Route = createFileRoute("/settings")({
   component: SettingsScreen,
@@ -342,6 +345,11 @@ function SettingsScreen() {
             Prepare my archive
           </motion.button>
         </motion.section>
+
+        {/* Log out */}
+        <LogOutBlock />
+
+
 
         {/* Closing whisper */}
         <motion.p
