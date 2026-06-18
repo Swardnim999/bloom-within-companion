@@ -1,0 +1,1050 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  Sun,
+  Sparkles,
+  Flower2,
+  Droplet,
+  Heart,
+  Home,
+  CalendarDays,
+  BookHeart,
+  User,
+  ChevronLeft,
+  ChevronRight,
+  Leaf,
+  Wind,
+  Zap,
+  Cloud,
+  Smile,
+  Moon,
+  CloudRain,
+  Frown,
+  X,
+  NotebookPen,
+  Check,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useTodayMood, setMoodFor, labelToMood, moodToLabel, todayKey } from "@/lib/mood-store";
+import { useTodaySymptoms, setSymptomsFor } from "@/lib/symptoms-store";
+import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
+import { useProfile } from "@/lib/profile-store";
+
+export const Route = createFileRoute("/cycle")({
+  component: CycleScreen,
+  head: () => ({
+    meta: [
+      { title: "Bloom — your cycle" },
+      {
+        name: "description",
+        content:
+          "A soft, immersive view of your monthly cycle. Track ovulation, fertile windows, and gentle wellness rituals.",
+      },
+    ],
+  }),
+});
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 14 },
+  show: (i: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
+  }),
+};
+
+
+type DayKind = "period" | "fertile" | "ovulation" | "predicted" | "none";
+
+type DayDraft = {
+  mood: string;
+  symptoms: string[];
+  note: string;
+  onPeriod: boolean;
+};
+
+const STORAGE_KEY = "bloom-cycle-days";
+
+function loadOverrides(): Record<string, DayDraft> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveOverride(key: string, draft: DayDraft) {
+  if (typeof window === "undefined") return;
+  const all = loadOverrides();
+  all[key] = draft;
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+}
+
+function CycleScreen() {
+  const [mood, setMood] = useTodayMood();
+  const [todaySymptoms] = useTodaySymptoms();
+  const profile = useProfile();
+  const [selectedDate, setSelectedDate] = useState<number | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, DayDraft>>({});
+  const [draft, setDraft] = useState<DayDraft | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setOverrides(loadOverrides());
+  }, []);
+
+  // Cycle config derived from the onboarding profile
+  const cycleDay = profile.cycleDay;
+  const cycleLength = profile.cycleLengthDays;
+  const periodLength = profile.periodLengthDays;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayDate = today.getDate();
+
+  // Viewable month state (defaults to current month)
+  const [viewYear, setViewYear] = useState(today.getFullYear());
+  const [viewMonth, setViewMonth] = useState(today.getMonth());
+  const isViewingCurrentMonth =
+    viewYear === today.getFullYear() && viewMonth === today.getMonth();
+
+  // Anchor: actual calendar date for day 1 of the current cycle
+  const periodStartDate = useMemo(() => {
+    const d = new Date(today);
+    d.setDate(today.getDate() - (cycleDay - 1));
+    d.setHours(0, 0, 0, 0);
+    return d;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cycleDay]);
+
+  const ovulationOffset = cycleLength - 14; // ovulation ≈ 14 days before next period
+  const fertileOffsets = useMemo(
+    () => new Set([-4, -3, -2, 1, 2].map((d) => ovulationOffset + d)),
+    [ovulationOffset],
+  );
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun
+
+  const diffFromAnchor = (date: number) => {
+    const d = new Date(viewYear, viewMonth, date);
+    d.setHours(0, 0, 0, 0);
+    return Math.floor((d.getTime() - periodStartDate.getTime()) / 86400000);
+  };
+
+  const getKind = (date: number): DayKind => {
+    const diff = diffFromAnchor(date);
+    const pos = ((diff % cycleLength) + cycleLength) % cycleLength;
+    if (pos < periodLength) {
+      // Current cycle's period (0 <= diff < cycleLength) is actual; others predicted
+      return diff >= 0 && diff < cycleLength ? "period" : "predicted";
+    }
+    if (pos === ovulationOffset) return "ovulation";
+    if (fertileOffsets.has(pos)) return "fertile";
+    return "none";
+  };
+
+  const getCycleDayFor = (date: number) => {
+    const diff = diffFromAnchor(date);
+    return (((diff % cycleLength) + cycleLength) % cycleLength) + 1;
+  };
+
+  const monthName = new Date(viewYear, viewMonth, 1).toLocaleString("default", {
+    month: "long",
+  });
+  const daysToNext = Math.max(0, cycleLength - cycleDay);
+
+  const ringProgress = useMemo(() => (cycleDay / cycleLength) * 100, [cycleDay, cycleLength]);
+
+  const dateKey = (d: number) => `${viewYear}-${viewMonth + 1}-${d}`;
+
+  const goPrevMonth = () => {
+    setSelectedDate(null);
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+  const goNextMonth = () => {
+    setSelectedDate(null);
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const selectedDetail = useMemo(() => {
+    if (selectedDate === null) return null;
+    const kind = getKind(selectedDate);
+    const cd = getCycleDayFor(selectedDate);
+    const dateObj = new Date(viewYear, viewMonth, selectedDate);
+    return { kind, cycleDay: cd, dateObj, ...buildDayPlaceholder(selectedDate, kind, cd) };
+  }, [selectedDate, viewYear, viewMonth]);
+
+  // Initialize draft when a date is selected
+  useEffect(() => {
+    if (selectedDate === null || !selectedDetail) {
+      setDraft(null);
+      setSaved(false);
+      return;
+    }
+    const key = dateKey(selectedDate);
+    const existing = overrides[key];
+    const isToday = isViewingCurrentMonth && selectedDate === todayDate;
+    const sharedLabel = isToday && mood ? moodToLabel(mood) : null;
+    const base =
+      existing ?? {
+        mood: selectedDetail.mood,
+        symptoms: selectedDetail.symptoms,
+        note: selectedDetail.note,
+        onPeriod: selectedDetail.kind === "period",
+      };
+    let next = sharedLabel ? { ...base, mood: sharedLabel } : base;
+    if (isToday) next = { ...next, symptoms: todaySymptoms };
+    setDraft(next);
+    setSaved(false);
+  }, [selectedDate]);
+
+  // Live-sync: when editing today's sheet, propagate mood changes to shared store
+  useEffect(() => {
+    if (selectedDate === null || !draft) return;
+    if (!isViewingCurrentMonth || selectedDate !== todayDate) return;
+    const key = labelToMood(draft.mood);
+    if (key !== mood) setMoodFor(todayKey(), key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.mood, selectedDate]);
+
+  // Live-sync: when editing today's sheet, propagate symptom changes to shared store
+  useEffect(() => {
+    if (selectedDate === null || !draft) return;
+    if (!isViewingCurrentMonth || selectedDate !== todayDate) return;
+    const a = draft.symptoms;
+    const b = todaySymptoms;
+    const same =
+      a.length === b.length && a.every((x) => b.includes(x));
+    if (!same) setSymptomsFor(todayKey(), a);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.symptoms, selectedDate]);
+
+  const handleSave = () => {
+    if (selectedDate === null || !draft) return;
+    const key = dateKey(selectedDate);
+    saveOverride(key, draft);
+    setOverrides((prev) => ({ ...prev, [key]: draft }));
+    setSaved(true);
+    setTimeout(() => setSelectedDate(null), 900);
+  };
+
+
+
+  return (
+    <div className="relative min-h-screen overflow-hidden pb-32">
+      {/* ambient glows */}
+      <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
+      <div className="pointer-events-none absolute top-44 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+
+      <main className="relative mx-auto max-w-md px-5 pt-14">
+        {/* Header */}
+        <motion.div
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          className="flex items-center justify-between"
+        >
+          <Link
+            to="/dashboard"
+            className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft"
+            aria-label="Back"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.8} />
+          </Link>
+          <div className="text-center">
+            <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+              Your cycle
+            </p>
+            <h1 className="mt-1 font-display text-xl font-medium">
+              {monthName} {viewYear}
+            </h1>
+          </div>
+
+        </motion.div>
+
+        {/* Current cycle day — hero ring */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={1}
+          className="relative mt-6 overflow-hidden rounded-[2rem] bg-gradient-hero p-6 shadow-float"
+        >
+          <Flower2
+            className="absolute -bottom-6 -right-6 h-32 w-32 text-white/20"
+            strokeWidth={1}
+          />
+          <div className="flex items-center gap-5">
+            {/* Ring */}
+            <div className="relative h-32 w-32 shrink-0">
+              <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="52"
+                  fill="none"
+                  stroke="oklch(1 0 0 / 0.25)"
+                  strokeWidth="6"
+                />
+                <motion.circle
+                  cx="60"
+                  cy="60"
+                  r="52"
+                  fill="none"
+                  stroke="white"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 52}
+                  initial={{ strokeDashoffset: 2 * Math.PI * 52 }}
+                  animate={{
+                    strokeDashoffset: 2 * Math.PI * 52 * (1 - ringProgress / 100),
+                  }}
+                  transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }}
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-primary-foreground">
+                <span className="text-[10px] uppercase tracking-[0.22em] opacity-80">Day</span>
+                <span className="font-display text-4xl font-medium leading-none">{cycleDay}</span>
+                <span className="mt-1 text-[10px] opacity-80">of {cycleLength}</span>
+              </div>
+            </div>
+            <div className="flex-1 text-primary-foreground">
+              <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">
+                Ovulation phase
+              </p>
+              <p className="mt-2 font-display text-lg leading-snug">
+                You are blooming. Energy peaks today.
+              </p>
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] backdrop-blur">
+                <Sparkles className="h-3 w-3" />
+                Next period in {daysToNext} days
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* Legend */}
+        <motion.div
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={2}
+          className="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground"
+        >
+          <Legend dotClass="bg-gradient-to-br from-petal to-primary" label="Period" />
+          <Legend dotClass="bg-gradient-to-br from-lavender to-secondary" label="Fertile" />
+          <Legend dotClass="bg-gradient-to-br from-peach to-accent ring-2 ring-white/60 dark:ring-white/20" label="Ovulation" />
+          <Legend dotClass="border border-dashed border-primary/60 bg-transparent" label="Predicted" />
+        </motion.div>
+
+        {/* Calendar — soft living timeline */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={3}
+          className="glass relative mt-4 overflow-hidden rounded-[2.25rem] p-6 shadow-soft"
+        >
+          {/* layered inner gradient wash */}
+          <div className="pointer-events-none absolute inset-0 opacity-80 [background:radial-gradient(120%_70%_at_10%_0%,oklch(0.92_0.06_15/0.35),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.88_0.08_300/0.3),transparent_60%)] dark:[background:radial-gradient(120%_70%_at_10%_0%,oklch(0.55_0.12_15/0.22),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.5_0.14_295/0.22),transparent_60%)]" />
+
+          <div className="relative mb-5 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={goPrevMonth}
+              aria-label="Previous month"
+              className="glass flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+            <div className="text-center">
+              <p className="text-[9px] uppercase tracking-[0.32em] text-muted-foreground/80">
+                Month of
+              </p>
+              <p className="mt-0.5 font-display text-base font-light tracking-wide">
+                {monthName} {viewYear}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={goNextMonth}
+              aria-label="Next month"
+              className="glass flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
+            >
+              <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+          </div>
+
+          <div className="relative grid grid-cols-7 gap-1 text-center font-display text-[10px] font-light tracking-[0.24em] text-muted-foreground/70">
+            {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+              <div key={i} className="py-1.5">
+                {d}
+              </div>
+            ))}
+          </div>
+          <div className="relative mt-2 grid grid-cols-7 gap-y-2">
+            {Array.from({ length: firstWeekday }).map((_, i) => (
+              <div key={`pad-${i}`} />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
+              const date = i + 1;
+              const kind = getKind(date);
+              const isToday = isViewingCurrentMonth && date === todayDate;
+              return (
+                <DayCell
+                  key={date}
+                  date={date}
+                  kind={kind}
+                  isToday={isToday}
+                  delay={i * 0.008}
+                  isSelected={selectedDate === date}
+                  onSelect={() => setSelectedDate(date)}
+                />
+              );
+            })}
+          </div>
+        </motion.section>
+
+
+        {/* Phase strip */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={4}
+          className="glass mt-4 rounded-3xl p-4 shadow-soft"
+        >
+          <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+            Cycle insights
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <InsightTile
+              icon={<Droplet className="h-3.5 w-3.5" />}
+              label="Last period"
+              value={`${periodLength} days`}
+              tone="from-blush/70 to-petal/40"
+            />
+            <InsightTile
+              icon={<Flower2 className="h-3.5 w-3.5" />}
+              label="Fertile window"
+              value="Now"
+              tone="from-lavender/70 to-secondary/40"
+            />
+            <InsightTile
+              icon={<Heart className="h-3.5 w-3.5" />}
+              label="Avg cycle"
+              value={`${cycleLength} d`}
+              tone="from-peach/70 to-accent/40"
+            />
+          </div>
+        </motion.section>
+
+        {/* Mood picker */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={5}
+          className="mt-5"
+        >
+          <p className="mb-3 px-1 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+            How are you feeling today?
+          </p>
+          <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+            {[
+              { key: "blooming", label: "Blooming", icon: Flower2, tone: "from-blush/70 to-petal/50" },
+              { key: "radiant", label: "Radiant", icon: Sun, tone: "from-peach/70 to-accent/50" },
+              { key: "calm", label: "Calm", icon: Wind, tone: "from-lavender/70 to-secondary/50" },
+              { key: "tender", label: "Tender", icon: Heart, tone: "from-rose-300/70 to-pink-300/50" },
+              { key: "reflective", label: "Reflective", icon: Moon, tone: "from-indigo-300/70 to-lavender/50" },
+              { key: "heavy", label: "Heavy", icon: CloudRain, tone: "from-slate-400/70 to-slate-500/50" },
+              { key: "low", label: "Low", icon: Frown, tone: "from-slate-300/70 to-slate-400/50" },
+            ].map(({ key, label, icon: Icon, tone }) => {
+              const active = mood === key;
+              return (
+                <motion.button
+                  key={key}
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => setMood(active ? null : key)}
+                  className={`relative flex min-w-[68px] flex-col items-center gap-1.5 rounded-2xl border p-3 transition-all ${
+                    active
+                      ? "border-transparent bg-gradient-to-br shadow-float"
+                      : "glass border-white/30 shadow-soft dark:border-white/10"
+                  } ${active ? tone : ""}`}
+                >
+                  <Icon
+                    className={`h-5 w-5 ${active ? "text-white" : "text-muted-foreground"}`}
+                    strokeWidth={1.6}
+                  />
+                  <span
+                    className={`text-[10px] leading-tight ${active ? "font-medium text-white" : "text-muted-foreground"}`}
+                  >
+                    {label}
+                  </span>
+                  {active && (
+                    <motion.span
+                      layoutId="mood-glow"
+                      className="absolute inset-0 -z-0 rounded-2xl opacity-30 blur-md"
+                      transition={{ type: "spring", stiffness: 300, damping: 25 }}
+                    />
+                  )}
+                </motion.button>
+              );
+            })}
+          </div>
+          {mood && (
+            <motion.p
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mt-2 px-1 text-[11px] italic text-muted-foreground"
+            >
+              {mood === "blooming" && "You are in full bloom — carry this energy gently."}
+              {mood === "radiant" && "Your light is shining bright today."}
+              {mood === "calm" && "A peaceful day is a gift — breathe it in."}
+              {mood === "tender" && "Honor your softness; it is a kind of strength."}
+              {mood === "reflective" && "Stillness has its own quiet wisdom. Listen in."}
+              {mood === "heavy" && "It's okay to feel the weight. You don't have to carry it alone."}
+              {mood === "low" && "Rest is productive. Be tender with yourself."}
+            </motion.p>
+          )}
+        </motion.section>
+
+        {/* Recommendations */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={6}
+          className="mt-4 space-y-2.5"
+        >
+          <p className="px-1 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+            Gentle for today
+          </p>
+          <RecCard
+            icon={<Leaf className="h-4 w-4" />}
+            title="Nourish with warmth"
+            body="Sip ginger or raspberry leaf tea to honor your hormonal peak."
+            tone="from-blush/40 to-peach/30"
+          />
+          <RecCard
+            icon={<Wind className="h-4 w-4" />}
+            title="Slow flow movement"
+            body="A 15-minute candlelit stretch will soften tension in your hips."
+            tone="from-lavender/40 to-secondary/30"
+          />
+          <RecCard
+            icon={<Sparkles className="h-4 w-4" />}
+            title="Romance yourself"
+            body="Light a soy candle, journal a desire, and let pleasure feel sacred."
+            tone="from-peach/40 to-blush/30"
+          />
+        </motion.section>
+
+        {/* Affirmation */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={7}
+          className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-lavender p-6 shadow-float"
+        >
+          <Sparkles className="absolute right-5 top-5 h-4 w-4 text-secondary-foreground/70" />
+          <Flower2
+            className="absolute -bottom-3 -right-3 h-24 w-24 text-white/25"
+            strokeWidth={1}
+          />
+          <p className="text-[11px] uppercase tracking-[0.22em] text-secondary-foreground/70">
+            Cycle affirmation
+          </p>
+          <p className="mt-3 font-display text-lg italic leading-snug text-secondary-foreground">
+            "I trust the wisdom of my rhythms — every phase is a gift."
+          </p>
+        </motion.section>
+      </main>
+
+      {/* Day detail bottom sheet */}
+      <AnimatePresence>
+        {selectedDate !== null && selectedDetail && (
+          <motion.div
+            key="day-sheet"
+            className="fixed inset-0 z-30 flex items-end justify-center"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
+              onClick={() => setSelectedDate(null)}
+              className="absolute inset-0 bg-foreground/20 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ y: 60, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 60, opacity: 0 }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="glass relative z-10 w-full max-w-md overflow-hidden rounded-t-[2.25rem] p-6 pb-10 shadow-float"
+            >
+              <div className="pointer-events-none absolute inset-0 opacity-80 [background:radial-gradient(120%_70%_at_10%_0%,oklch(0.92_0.06_15/0.35),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.88_0.08_300/0.3),transparent_60%)] dark:[background:radial-gradient(120%_70%_at_10%_0%,oklch(0.55_0.12_15/0.22),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.5_0.14_295/0.22),transparent_60%)]" />
+              <div className="relative">
+                <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-foreground/15" />
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+                      {selectedDetail.dateObj.toLocaleString("default", { weekday: "long" })}
+                    </p>
+                    <h2 className="mt-1 font-display text-2xl font-medium">
+                      {selectedDetail.dateObj.toLocaleString("default", { month: "long" })}{" "}
+                      {selectedDate}
+                    </h2>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Cycle day {selectedDetail.cycleDay} · {selectedDetail.phaseLabel}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelectedDate(null)}
+                    aria-label="Close"
+                    className="glass flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" strokeWidth={1.6} />
+                  </button>
+                </div>
+
+                {draft && (
+                  <div className="mt-4 max-h-[60vh] overflow-y-auto no-scrollbar pr-1">
+                    {/* Period toggle */}
+                    <div>
+                      <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                        Period
+                      </p>
+                      <div className="mt-2 inline-flex rounded-full bg-white/55 p-1 shadow-soft dark:bg-white/5">
+                        {[
+                          { key: true, label: "On my period" },
+                          { key: false, label: "Not today" },
+                        ].map((opt) => {
+                          const active = draft.onPeriod === opt.key;
+                          return (
+                            <button
+                              key={String(opt.key)}
+                              onClick={() => setDraft({ ...draft, onPeriod: opt.key })}
+                              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${
+                                active
+                                  ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                                  : "text-foreground/70"
+                              }`}
+                            >
+                              <Droplet className="h-3 w-3" strokeWidth={1.7} />
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Mood */}
+                    <div className="mt-5">
+                      <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                        Mood
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {MOOD_OPTIONS.map(({ label, icon: Icon }) => {
+                          const active = draft.mood === label;
+                          return (
+                            <button
+                              key={label}
+                              onClick={() => setDraft({ ...draft, mood: label })}
+                              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${
+                                active
+                                  ? "bg-gradient-to-br from-lavender to-secondary text-secondary-foreground shadow-soft"
+                                  : "glass border border-white/40 text-foreground/70 dark:border-white/10"
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Symptoms */}
+                    <div className="mt-5">
+                      <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                        Symptoms
+                      </p>
+                      <div className="mt-2 space-y-3">
+                        {SYMPTOM_GROUPS.map((g) => (
+                          <div key={g.key}>
+                            <p className="mb-1.5 px-0.5 text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
+                              {g.label}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {g.items.map((s) => {
+                                const active = draft.symptoms.includes(s);
+                                return (
+                                  <button
+                                    key={s}
+                                    onClick={() =>
+                                      setDraft({
+                                        ...draft,
+                                        symptoms: active
+                                          ? draft.symptoms.filter((x) => x !== s)
+                                          : [...draft.symptoms, s],
+                                      })
+                                    }
+                                    className={`rounded-full border px-3 py-1 text-[11px] transition-all ${
+                                      active
+                                        ? "border-transparent bg-gradient-to-br from-blush/70 to-peach/60 text-foreground shadow-soft"
+                                        : "glass border-white/40 text-foreground/70 dark:border-white/10"
+                                    }`}
+                                  >
+                                    {s}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Notes */}
+                    <div className="mt-5">
+                      <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                        <NotebookPen className="h-3 w-3" /> Notes
+                      </p>
+                      <textarea
+                        value={draft.note}
+                        onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                        placeholder="A gentle word about today…"
+                        rows={3}
+                        className="mt-2 w-full resize-none rounded-2xl bg-white/55 p-3.5 text-[12px] italic leading-relaxed text-foreground/80 shadow-soft outline-none placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-primary/30 dark:bg-white/5"
+                      />
+                    </div>
+
+                    {/* Save */}
+                    <motion.button
+                      whileTap={{ scale: 0.97 }}
+                      onClick={handleSave}
+                      className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-hero py-3 text-[12px] font-medium text-primary-foreground shadow-float"
+                    >
+                      {saved ? (
+                        <>
+                          <Check className="h-4 w-4" strokeWidth={2} />
+                          Saved with care
+                        </>
+                      ) : (
+                        <>
+                          <Heart className="h-3.5 w-3.5" strokeWidth={1.8} />
+                          Save this day
+                        </>
+                      )}
+                    </motion.button>
+                  </div>
+                )}
+
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+
+      {/* Bottom nav */}
+      <motion.nav
+        initial={{ y: 60, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.4, duration: 0.6, ease: "easeOut" }}
+        className="fixed inset-x-0 bottom-0 z-20 pb-6"
+      >
+        <div className="mx-auto flex max-w-md items-center justify-around px-5">
+          <div className="glass relative flex w-full items-center justify-around rounded-full px-3 py-3 shadow-float">
+            {[
+              { icon: Home, label: "Home", to: "/dashboard" as const },
+              { icon: CalendarDays, label: "Cycle", to: "/cycle" as const, active: true },
+              { icon: BookHeart, label: "Journal", to: "/journal" as const },
+              { icon: User, label: "Me", to: "/me" as const },
+            ].map(({ icon: Icon, label, to, active }) => (
+              <Link
+                key={label}
+                to={to}
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-4 py-1.5 transition-all ${
+                  active ? "text-primary-foreground" : "text-muted-foreground"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="nav-pill"
+                    className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
+                  />
+                )}
+                <Icon className="relative z-10 h-4 w-4" strokeWidth={1.7} />
+                <span className="relative z-10 text-[10px]">{label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </motion.nav>
+    </div>
+  );
+}
+
+function Legend({ dotClass, label }: { dotClass: string; label: string }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className={`h-2.5 w-2.5 rounded-full ${dotClass}`} />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+function DayCell({
+  date,
+  kind,
+  isToday,
+  delay,
+  isSelected,
+  onSelect,
+}: {
+  date: number;
+  kind: DayKind;
+  isToday: boolean;
+  delay: number;
+  isSelected?: boolean;
+  onSelect?: () => void;
+}) {
+  const isPeriod = kind === "period";
+  const isFertile = kind === "fertile";
+  const isOvulation = kind === "ovulation";
+  const isPredicted = kind === "predicted";
+
+  return (
+    <motion.button
+      type="button"
+      onClick={onSelect}
+      initial={{ opacity: 0, scale: 0.85 }}
+      animate={{ opacity: 1, scale: 1 }}
+      whileTap={{ scale: 0.92 }}
+      transition={{ delay, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+      className="relative flex aspect-square items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      aria-label={`Day ${date}`}
+    >
+      {isSelected && (
+        <span className="absolute inset-[6%] rounded-full ring-1 ring-primary/60 ring-offset-1 ring-offset-transparent" />
+      )}
+
+      {/* fertile halo — soft gradient ring connecting the window */}
+      {isFertile && (
+        <span className="absolute inset-[14%] rounded-full bg-[radial-gradient(circle_at_30%_30%,oklch(0.86_0.06_305/0.55),oklch(0.86_0.06_305/0.12)_70%)] blur-[2px] dark:bg-[radial-gradient(circle_at_30%_30%,oklch(0.6_0.12_295/0.55),oklch(0.6_0.12_295/0.15)_70%)]" />
+      )}
+
+      {/* period — soft petal with inner glow */}
+      {isPeriod && (
+        <>
+          <span className="absolute inset-[18%] rounded-full bg-gradient-to-br from-petal/90 via-primary/80 to-blush/70 shadow-[0_8px_18px_-6px_oklch(0.72_0.13_5/0.55)]" />
+          <span className="absolute inset-[28%] rounded-full bg-[radial-gradient(circle_at_35%_30%,oklch(1_0_0/0.45),transparent_60%)]" />
+        </>
+      )}
+
+      {/* ovulation — luminous bloom with breathing pulse */}
+      {isOvulation && (
+        <>
+          <motion.span
+            animate={{ scale: [1, 1.18, 1], opacity: [0.55, 0.25, 0.55] }}
+            transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+            className="absolute inset-[4%] rounded-full bg-[radial-gradient(circle,oklch(0.92_0.05_55/0.7),transparent_65%)] blur-md"
+          />
+          <span className="absolute inset-[16%] rounded-full bg-gradient-to-br from-peach via-accent to-blush shadow-[0_0_22px_oklch(0.9_0.1_55/0.55)] ring-1 ring-white/70 dark:ring-white/25" />
+          <span className="absolute inset-[26%] rounded-full bg-[radial-gradient(circle_at_30%_25%,oklch(1_0_0/0.6),transparent_55%)]" />
+        </>
+      )}
+
+      {/* predicted — delicate dotted halo */}
+      {isPredicted && (
+        <span className="absolute inset-[18%] rounded-full border border-dashed border-primary/45" />
+      )}
+
+      {/* today — graceful outer ring */}
+      {isToday && !isOvulation && (
+        <span className="absolute inset-[8%] rounded-full ring-1 ring-foreground/30" />
+      )}
+
+      <span
+        className={`relative z-10 font-display text-[12px] tabular-nums ${
+          isPeriod
+            ? "font-medium text-primary-foreground"
+            : isOvulation
+              ? "font-medium text-accent-foreground"
+              : isFertile
+                ? "font-normal text-secondary-foreground dark:text-foreground"
+                : isPredicted
+                  ? "font-light text-primary/80 dark:text-primary"
+                  : "font-light text-foreground/65"
+        } ${isToday ? "font-semibold tracking-tight" : "tracking-wide"}`}
+      >
+        {date}
+      </span>
+
+      {/* today subtle underdot for non-special days */}
+      {isToday && kind === "none" && (
+        <span className="absolute bottom-[12%] h-[3px] w-[3px] rounded-full bg-foreground/50" />
+      )}
+    </motion.button>
+  );
+}
+
+const MOOD_OPTIONS = [
+  { label: "Blooming", icon: Flower2 },
+  { label: "Radiant", icon: Sun },
+  { label: "Calm", icon: Wind },
+  { label: "Tender", icon: Heart },
+  { label: "Reflective", icon: Moon },
+  { label: "Heavy", icon: CloudRain },
+  { label: "Low", icon: Frown },
+] as const;
+
+// Placeholder past-day symptoms drawn only from the unified catalog.
+const SYMPTOM_POOL: Record<DayKind, string[]> = {
+  period: ["cramps", "fatigue", "tender breasts", "headache", "bloating"],
+  fertile: ["calm", "joyful", "hopeful", "gentle movement"],
+  ovulation: ["joyful", "hopeful", "calm", "gentle movement"],
+  predicted: ["bloating", "cravings", "fatigue", "tender"],
+  none: ["calm", "restful sleep", "hydrated", "mindful breath"],
+};
+
+
+const NOTES_POOL: Record<DayKind, string[]> = {
+  period: [
+    "Honoring my body with rest and a warm bath tonight.",
+    "Slow morning, lots of tea, soft music.",
+    "Wrapped in a blanket, journaling quietly.",
+  ],
+  fertile: [
+    "Feeling open and creative — said yes to a long walk.",
+    "Magnetic energy today. Cooked a beautiful dinner.",
+  ],
+  ovulation: [
+    "Full bloom. Glowing from the inside.",
+    "Light, radiant, and softly powerful.",
+  ],
+  predicted: [
+    "Drawing inward — extra gentle with myself this week.",
+    "Soft cravings; slowed down on purpose.",
+  ],
+  none: [
+    "Steady, gentle day. Grateful for the small things.",
+    "Quiet productivity and a good morning stretch.",
+    "Long walk, deep breath, peaceful mind.",
+  ],
+};
+
+function phaseLabelFor(kind: DayKind, cycleDay: number) {
+  if (kind === "period") return "Menstrual phase";
+  if (kind === "ovulation") return "Ovulation";
+  if (kind === "fertile") return "Fertile window";
+  if (kind === "predicted") return "Predicted period";
+  if (cycleDay <= 13) return "Follicular phase";
+  return "Luteal phase";
+}
+
+function periodStatusFor(kind: DayKind) {
+  switch (kind) {
+    case "period":
+      return "On your period";
+    case "ovulation":
+      return "Ovulating today";
+    case "fertile":
+      return "High fertility";
+    case "predicted":
+      return "Predicted period";
+    default:
+      return "No bleeding";
+  }
+}
+
+function pick<T>(arr: readonly T[], seed: number) {
+  return arr[seed % arr.length];
+}
+
+function buildDayPlaceholder(date: number, kind: DayKind, cycleDay: number) {
+  const seed = date * 7 + cycleDay * 3;
+  const mood = pick(MOOD_OPTIONS, seed);
+  const symptomsAll = SYMPTOM_POOL[kind];
+  const count = (seed % 2) + 2;
+  const symptoms = Array.from({ length: Math.min(count, symptomsAll.length) }, (_, i) =>
+    symptomsAll[(seed + i) % symptomsAll.length],
+  );
+  const note = pick(NOTES_POOL[kind], seed);
+  return {
+    mood: mood.label,
+    MoodIcon: mood.icon,
+    symptoms: Array.from(new Set(symptoms)),
+    note,
+    phaseLabel: phaseLabelFor(kind, cycleDay),
+    periodStatus: periodStatusFor(kind),
+  };
+}
+
+
+function InsightTile({
+  icon,
+  label,
+  value,
+  tone,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  tone: string;
+}) {
+  return (
+    <div className={`rounded-2xl bg-gradient-to-br ${tone} p-3 shadow-soft`}>
+      <div className="flex items-center gap-1.5 text-foreground/70">
+        {icon}
+        <span className="text-[10px] uppercase tracking-wider">{label}</span>
+      </div>
+      <p className="mt-1.5 font-display text-base font-medium">{value}</p>
+    </div>
+  );
+}
+
+function RecCard({
+  icon,
+  title,
+  body,
+  tone,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  body: string;
+  tone: string;
+}) {
+  return (
+    <motion.div
+      whileTap={{ scale: 0.98 }}
+      className={`glass relative flex items-start gap-3 overflow-hidden rounded-3xl p-4 shadow-soft`}
+    >
+      <div
+        className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-70`}
+      />
+      <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-white/60 text-primary shadow-soft dark:bg-white/10">
+        {icon}
+      </div>
+      <div className="relative z-10">
+        <p className="font-display text-sm font-medium">{title}</p>
+        <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{body}</p>
+      </div>
+    </motion.div>
+  );
+}
