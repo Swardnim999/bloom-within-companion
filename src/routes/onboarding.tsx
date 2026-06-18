@@ -51,7 +51,7 @@ const STEPS: { key: StepKey; eyebrow: string; title: string; subtitle?: string }
   { key: "reminders", eyebrow: "One last thing", title: "Would you like gentle reminders?", subtitle: "Soft nudges, never noisy." },
 ];
 
-const CYCLE_OPTIONS = ["21–24 days", "25–28 days", "29–32 days", "33+ days", "Not sure"];
+// Cycle length is selected as a specific number of days (CYCLE_MIN..CYCLE_MAX).
 const PERIOD_OPTIONS = ["2–3 days", "4–5 days", "6–7 days", "8+ days"];
 const GOAL_OPTIONS = [
   "Track my cycle",
