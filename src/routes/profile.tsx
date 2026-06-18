@@ -7,13 +7,17 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
-  CYCLE_OPTIONS,
+  CYCLE_MIN,
+  CYCLE_MAX,
+  CYCLE_DEFAULT,
+  formatCycleLength,
   GOAL_OPTIONS,
   PERIOD_OPTIONS,
   readProfile,
   saveProfile,
   type Profile,
 } from "@/lib/profile-store";
+import { Minus, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/profile")({
   component: ProfileScreen,
