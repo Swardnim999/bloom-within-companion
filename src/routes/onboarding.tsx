@@ -1,11 +1,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Flower2, CalendarHeart } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Flower2, CalendarHeart, Minus, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength } from "@/lib/profile-store";
 
 export const Route = createFileRoute("/onboarding")({
   component: OnboardingFlow,
