@@ -158,37 +158,45 @@ function MeScreen() {
           initial="hidden"
           animate="show"
           custom={1}
-          className="relative mt-6 overflow-hidden rounded-[2rem] bg-gradient-hero p-6 shadow-float"
+          className="mt-6"
         >
-          <div className="pointer-events-none absolute inset-0 opacity-60 [background:radial-gradient(140%_100%_at_10%_0%,oklch(1_0.05_15/0.35),transparent_60%),radial-gradient(120%_90%_at_90%_100%,oklch(0.88_0.08_305/0.35),transparent_60%)] dark:[background:radial-gradient(140%_100%_at_10%_0%,oklch(0.55_0.15_12/0.45),transparent_60%),radial-gradient(120%_90%_at_90%_100%,oklch(0.48_0.16_300/0.4),transparent_60%)]" />
-          <div className="pointer-events-none absolute inset-0 rounded-[2rem] ring-1 ring-inset ring-white/30 dark:ring-white/10" />
-          <Flower2 className="absolute -top-4 -right-4 h-28 w-28 text-white/20" strokeWidth={1} />
-          <Star className="absolute bottom-4 left-6 h-3 w-3 text-white/40" />
-          <Star className="absolute top-10 right-16 h-2 w-2 text-white/60" />
+          <Link
+            to="/profile"
+            aria-label="Open your profile"
+            className="group relative block overflow-hidden rounded-[2rem] bg-gradient-hero p-6 shadow-float transition hover:shadow-glow focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          >
+            <div className="pointer-events-none absolute inset-0 opacity-60 [background:radial-gradient(140%_100%_at_10%_0%,oklch(1_0.05_15/0.35),transparent_60%),radial-gradient(120%_90%_at_90%_100%,oklch(0.88_0.08_305/0.35),transparent_60%)] dark:[background:radial-gradient(140%_100%_at_10%_0%,oklch(0.55_0.15_12/0.45),transparent_60%),radial-gradient(120%_90%_at_90%_100%,oklch(0.48_0.16_300/0.4),transparent_60%)]" />
+            <div className="pointer-events-none absolute inset-0 rounded-[2rem] ring-1 ring-inset ring-white/30 dark:ring-white/10" />
+            <Flower2 className="absolute -top-4 -right-4 h-28 w-28 text-white/20" strokeWidth={1} />
+            <Star className="absolute bottom-4 left-6 h-3 w-3 text-white/40" />
+            <Star className="absolute top-10 right-16 h-2 w-2 text-white/60" />
 
-          <div className="relative flex items-center gap-4">
-            <motion.div
-              whileHover={{ scale: 1.04, rotate: 2 }}
-              className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-white/30 shadow-glow ring-1 ring-white/40 backdrop-blur-md"
-            >
-              <Flower2 className="h-8 w-8 text-white" strokeWidth={1.4} />
-              <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/80 text-petal shadow-soft">
-                <Heart className="h-2.5 w-2.5 fill-current" />
-              </span>
-            </motion.div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-primary-foreground/85">
-                Welcome back, gently
-              </p>
-              <p className="mt-1 font-display text-xl font-medium leading-tight text-primary-foreground">
-                Hi, {name}
-              </p>
-              <p className="mt-1 text-[12px] italic leading-snug text-primary-foreground/85">
-                You don't have to bloom every day. Resting is also growing.
-              </p>
+            <div className="relative flex items-center gap-4">
+              <motion.div
+                whileHover={{ scale: 1.04, rotate: 2 }}
+                className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-white/30 shadow-glow ring-1 ring-white/40 backdrop-blur-md"
+              >
+                <Flower2 className="h-8 w-8 text-white" strokeWidth={1.4} />
+                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/80 text-petal shadow-soft">
+                  <Heart className="h-2.5 w-2.5 fill-current" />
+                </span>
+              </motion.div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-primary-foreground/85">
+                  Welcome back, gently
+                </p>
+                <p className="mt-1 font-display text-xl font-medium leading-tight text-primary-foreground">
+                  Hi, {name}
+                </p>
+                <p className="mt-1 text-[12px] italic leading-snug text-primary-foreground/85">
+                  Tap to tend to your details
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-primary-foreground/80 transition-transform group-hover:translate-x-0.5" />
             </div>
-          </div>
+          </Link>
         </motion.section>
+
 
         {/* Emotional reflections */}
         <motion.section

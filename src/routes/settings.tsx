@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -15,8 +15,11 @@ import {
   Download,
   Clock,
   Waves,
+  LogOut,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { clearProfile } from "@/lib/profile-store";
+
 
 export const Route = createFileRoute("/settings")({
   component: SettingsScreen,
@@ -343,6 +346,11 @@ function SettingsScreen() {
           </motion.button>
         </motion.section>
 
+        {/* Log out */}
+        <LogOutBlock />
+
+
+
         {/* Closing whisper */}
         <motion.p
           variants={fadeUp}
@@ -396,3 +404,74 @@ function ComfortRow({
     </button>
   );
 }
+
+function LogOutBlock() {
+  const navigate = useNavigate();
+  const [confirming, setConfirming] = useState(false);
+  const onLogOut = () => {
+    clearProfile();
+    navigate({ to: "/welcome" });
+  };
+  return (
+    <motion.section
+      variants={fadeUp}
+      initial="hidden"
+      animate="show"
+      custom={7}
+      className="mt-6"
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        {!confirming ? (
+          <motion.button
+            key="logout"
+            type="button"
+            onClick={() => setConfirming(true)}
+            whileTap={{ scale: 0.98 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="glass flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-[13px] font-medium text-foreground/80 shadow-soft ring-1 ring-white/40 transition hover:text-foreground dark:ring-white/10"
+          >
+            <LogOut className="h-4 w-4 text-petal" strokeWidth={1.7} />
+            Log out, softly
+          </motion.button>
+        ) : (
+          <motion.div
+            key="confirm"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            className="glass rounded-3xl p-5 text-center shadow-soft"
+          >
+            <p className="font-display text-[15px] font-medium leading-snug">
+              Step away for now?
+            </p>
+            <p className="mt-1 text-[12px] italic leading-snug text-muted-foreground">
+              We'll keep your sanctuary just as you left it.
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                className="flex-1 rounded-full bg-white/40 px-4 py-2.5 text-[12px] font-medium text-foreground/80 shadow-soft ring-1 ring-white/40 transition hover:bg-white/55 dark:bg-white/5 dark:ring-white/10"
+              >
+                Stay a while
+              </button>
+              <button
+                type="button"
+                onClick={onLogOut}
+                className="bg-gradient-hero flex-1 rounded-full px-4 py-2.5 text-[12px] font-medium text-primary-foreground shadow-soft"
+              >
+                Yes, log out
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <p className="mt-3 text-center text-[11px] italic text-muted-foreground">
+        You are always welcome back.
+      </p>
+    </motion.section>
+  );
+}
+

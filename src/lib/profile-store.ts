@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 const KEY = "bloom-onboarding";
+const EVENT = "bloom-profile-updated";
 
 export type Profile = {
   name: string;
@@ -22,6 +23,16 @@ export type DerivedProfile = Profile & {
 
 const DEFAULT_CYCLE = 28;
 const DEFAULT_PERIOD = 5;
+
+export const CYCLE_OPTIONS = ["21–24 days", "25–28 days", "29–32 days", "33+ days", "Not sure"];
+export const PERIOD_OPTIONS = ["2–3 days", "4–5 days", "6–7 days", "8+ days"];
+export const GOAL_OPTIONS = [
+  "Track my cycle",
+  "Understand my moods",
+  "Build self-care habits",
+  "Journal more often",
+  "Learn body patterns",
+];
 
 function parseCycleLength(s?: string): number {
   switch (s) {
@@ -63,6 +74,33 @@ function readRaw(): Profile | null {
   }
 }
 
+export function readProfile(): Profile {
+  return readRaw() ?? { name: "", goals: [] };
+}
+
+export function saveProfile(p: Profile) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        ...p,
+        dob: p.dob ? p.dob.toISOString() : undefined,
+        lastPeriod: p.lastPeriod ? p.lastPeriod.toISOString() : undefined,
+      }),
+    );
+    window.dispatchEvent(new Event(EVENT));
+  } catch {}
+}
+
+export function clearProfile() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(KEY);
+    window.dispatchEvent(new Event(EVENT));
+  } catch {}
+}
+
 export function derive(p: Profile | null): DerivedProfile {
   const base: Profile = p ?? { name: "", goals: [] };
   const cycleLengthDays = parseCycleLength(base.cycleLength);
@@ -81,7 +119,6 @@ export function derive(p: Profile | null): DerivedProfile {
     const cyclesPassed = Math.floor(diff / cycleLengthDays) + 1;
     nextPeriodDate.setDate(lp.getDate() + cyclesPassed * cycleLengthDays);
   }
-  const daysToNextPeriod = Math.max(0, cycleLengthDays - cycleDay + 1) % (cycleLengthDays + 1);
   return {
     ...base,
     cycleLengthDays,
@@ -96,11 +133,16 @@ export function useProfile(): DerivedProfile {
   const [profile, setProfile] = useState<DerivedProfile>(() => derive(readRaw()));
   useEffect(() => {
     setProfile(derive(readRaw()));
+    const refresh = () => setProfile(derive(readRaw()));
     const onStorage = (e: StorageEvent) => {
-      if (e.key === KEY) setProfile(derive(readRaw()));
+      if (e.key === KEY) refresh();
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(EVENT, refresh);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(EVENT, refresh);
+    };
   }, []);
   return profile;
 }

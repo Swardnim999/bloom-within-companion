@@ -1,0 +1,363 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { ChevronLeft, Check, CalendarHeart, Flower2, Heart, Sparkles } from "lucide-react";
+import { format } from "date-fns";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import {
+  CYCLE_OPTIONS,
+  GOAL_OPTIONS,
+  PERIOD_OPTIONS,
+  readProfile,
+  saveProfile,
+  type Profile,
+} from "@/lib/profile-store";
+
+export const Route = createFileRoute("/profile")({
+  component: ProfileScreen,
+  head: () => ({
+    meta: [
+      { title: "Bloom — your profile" },
+      {
+        name: "description",
+        content:
+          "View and gently update the details that make Bloom Within yours.",
+      },
+    ],
+  }),
+});
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 14 },
+  show: (i: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
+  }),
+};
+
+function ProfileScreen() {
+  const navigate = useNavigate();
+  const [form, setForm] = useState<Profile>({ name: "", goals: [] });
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setForm(readProfile());
+  }, []);
+
+  const update = <K extends keyof Profile>(key: K, value: Profile[K]) =>
+    setForm((f) => ({ ...f, [key]: value }));
+
+  const toggleGoal = (goal: string) =>
+    setForm((f) => ({
+      ...f,
+      goals: f.goals.includes(goal)
+        ? f.goals.filter((g) => g !== goal)
+        : [...f.goals, goal],
+    }));
+
+  const onSave = () => {
+    saveProfile(form);
+    setSaved(true);
+    setTimeout(() => navigate({ to: "/me" }), 650);
+  };
+
+  return (
+    <div className="relative min-h-screen overflow-hidden pb-24">
+      <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
+      <div className="pointer-events-none absolute top-60 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+
+      <main className="relative mx-auto max-w-md px-5 pt-14">
+        <motion.div
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          className="flex items-center justify-between"
+        >
+          <Link
+            to="/me"
+            className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft"
+            aria-label="Back to Me"
+          >
+            <ChevronLeft className="h-4 w-4 text-petal" strokeWidth={1.6} />
+          </Link>
+          <div className="text-center">
+            <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+              Held with care
+            </p>
+            <h1 className="mt-1 font-display text-xl font-medium leading-tight">
+              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+                Your profile
+              </span>
+            </h1>
+          </div>
+          <div className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft">
+            <Flower2 className="h-4 w-4 text-petal" strokeWidth={1.6} />
+          </div>
+        </motion.div>
+
+        <motion.p
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={1}
+          className="mt-5 text-center text-[12px] italic leading-snug text-muted-foreground"
+        >
+          A few soft details — change anything, anytime.
+        </motion.p>
+
+        {/* Name */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={2}
+          className="glass mt-4 rounded-3xl p-5 shadow-soft"
+        >
+          <SectionLabel icon={<Heart className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}>
+            Your name
+          </SectionLabel>
+          <input
+            value={form.name}
+            onChange={(e) => update("name", e.target.value)}
+            placeholder="e.g. Rose"
+            className="mt-3 w-full rounded-2xl border border-white/40 bg-white/40 px-4 py-3 text-[15px] text-foreground placeholder:text-muted-foreground/70 shadow-soft outline-none transition focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/5"
+          />
+        </motion.section>
+
+        {/* Dates */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={3}
+          className="glass mt-4 rounded-3xl p-5 shadow-soft"
+        >
+          <SectionLabel
+            icon={<CalendarHeart className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}
+          >
+            Dates that matter
+          </SectionLabel>
+          <div className="mt-3 space-y-3">
+            <DateField
+              label="Date of birth"
+              value={form.dob}
+              onChange={(d) => update("dob", d)}
+              dropdown
+            />
+            <DateField
+              label="Last period start"
+              value={form.lastPeriod}
+              onChange={(d) => update("lastPeriod", d)}
+            />
+          </div>
+        </motion.section>
+
+        {/* Cycle length */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={4}
+          className="glass mt-4 rounded-3xl p-5 shadow-soft"
+        >
+          <SectionLabel icon={<Sparkles className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}>
+            Cycle length
+          </SectionLabel>
+          <ChipGroup
+            options={CYCLE_OPTIONS}
+            value={form.cycleLength}
+            onChange={(v) => update("cycleLength", v)}
+          />
+        </motion.section>
+
+        {/* Period length */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={5}
+          className="glass mt-4 rounded-3xl p-5 shadow-soft"
+        >
+          <SectionLabel icon={<Sparkles className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}>
+            Period length
+          </SectionLabel>
+          <ChipGroup
+            options={PERIOD_OPTIONS}
+            value={form.periodLength}
+            onChange={(v) => update("periodLength", v)}
+          />
+        </motion.section>
+
+        {/* Goals */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={6}
+          className="glass mt-4 rounded-3xl p-5 shadow-soft"
+        >
+          <SectionLabel icon={<Heart className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}>
+            Wellness goals
+          </SectionLabel>
+          <p className="mt-1 text-[11px] italic text-muted-foreground">
+            Choose anything that resonates today.
+          </p>
+          <div className="mt-3 flex flex-col gap-2.5">
+            {GOAL_OPTIONS.map((opt) => {
+              const selected = form.goals.includes(opt);
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => toggleGoal(opt)}
+                  className={cn(
+                    "flex items-center justify-between rounded-2xl px-4 py-3 text-left text-[14px] transition",
+                    selected
+                      ? "bg-gradient-hero text-primary-foreground shadow-soft"
+                      : "border border-white/40 bg-white/40 text-foreground/85 dark:border-white/10 dark:bg-white/5",
+                  )}
+                >
+                  <span>{opt}</span>
+                  <span
+                    className={cn(
+                      "flex h-5 w-5 items-center justify-center rounded-full border",
+                      selected ? "border-white/60 bg-white/20" : "border-foreground/20",
+                    )}
+                  >
+                    {selected && <Check className="h-3 w-3" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </motion.section>
+
+        {/* Save */}
+        <motion.div
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={7}
+          className="mt-6"
+        >
+          <motion.button
+            type="button"
+            onClick={onSave}
+            whileTap={{ scale: 0.97 }}
+            className="bg-gradient-hero shadow-float relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-full py-4 text-[15px] font-medium text-primary-foreground"
+          >
+            <span className="relative z-10">
+              {saved ? "Saved, gently" : "Save changes"}
+            </span>
+            <span className="relative z-10">
+              <Check className="h-4 w-4" />
+            </span>
+            <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_0%,oklch(1_0_0/0.25),transparent_60%)]" />
+          </motion.button>
+          <p className="mt-3 text-center text-[11px] italic text-muted-foreground">
+            Your details stay tucked safely on this device.
+          </p>
+        </motion.div>
+      </main>
+    </div>
+  );
+}
+
+function SectionLabel({
+  icon,
+  children,
+}: {
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-2 text-muted-foreground">
+      {icon}
+      <span className="text-[11px] uppercase tracking-wider">{children}</span>
+    </div>
+  );
+}
+
+function DateField({
+  label,
+  value,
+  onChange,
+  dropdown,
+}: {
+  label: string;
+  value: Date | undefined;
+  onChange: (d: Date | undefined) => void;
+  dropdown?: boolean;
+}) {
+  return (
+    <div>
+      <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+        {label}
+      </p>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              "flex w-full items-center justify-between rounded-2xl border border-white/40 bg-white/40 px-4 py-3 text-left text-[14px] shadow-soft transition focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/5",
+              !value && "text-muted-foreground/80",
+            )}
+          >
+            <span>{value ? format(value, "PPP") : "Pick a date"}</span>
+            <CalendarHeart className="h-4 w-4 text-primary" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            mode="single"
+            selected={value}
+            onSelect={onChange}
+            captionLayout={dropdown ? "dropdown" : "label"}
+            fromYear={1940}
+            toYear={new Date().getFullYear()}
+            disabled={(d) => d > new Date()}
+            initialFocus
+            className={cn("p-3 pointer-events-auto")}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+function ChipGroup({
+  options,
+  value,
+  onChange,
+}: {
+  options: string[];
+  value: string | undefined;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {options.map((opt) => {
+        const selected = value === opt;
+        return (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => onChange(opt)}
+            className={cn(
+              "rounded-full px-4 py-2 text-[12px] font-medium transition",
+              selected
+                ? "bg-gradient-hero text-primary-foreground shadow-soft"
+                : "border border-white/40 bg-white/40 text-foreground/85 dark:border-white/10 dark:bg-white/5",
+            )}
+          >
+            {opt}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

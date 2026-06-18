@@ -16,7 +16,7 @@ import {
   Moon,
   CloudRain,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
 import { useTodaySymptoms } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
@@ -53,13 +53,17 @@ function HomeDashboard() {
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const name = displayName(profile, "love");
-  const today = new Date();
-  const dateLabel = today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-  const hours = today.getHours();
+  const [today, setToday] = useState<Date | null>(null);
+  useEffect(() => { setToday(new Date()); }, []);
+  const dateLabel = today
+    ? today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })
+    : "";
+  const hours = today ? today.getHours() : 8;
   const greeting = hours < 12 ? "Good morning" : hours < 18 ? "Good afternoon" : "Good evening";
   const nextPeriodLabel = profile.lastPeriod
     ? profile.nextPeriodDate.toLocaleDateString(undefined, { month: "long", day: "numeric" })
     : "—";
+
 
   const toggleSymptom = (s: string) => {
     const next = symptoms.includes(s)
