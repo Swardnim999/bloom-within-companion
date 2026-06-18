@@ -16,7 +16,7 @@ import {
   Moon,
   CloudRain,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
 import { useTodaySymptoms } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
