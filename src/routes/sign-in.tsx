@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 import {
   AuthShell,
   SoftField,
@@ -28,8 +30,20 @@ function SignInScreen() {
   const onChange = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const onSubmit = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false);
+
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: form.email,
+      password: form.password,
+    });
+    setLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     navigate({ to: "/dashboard" });
   };
 
@@ -73,7 +87,7 @@ function SignInScreen() {
             Forgot password?
           </Link>
         </div>
-        <PrimaryButton type="submit">Sign in</PrimaryButton>
+        <PrimaryButton type="submit" disabled={loading}>{loading ? "Signing in..." : "Sign in"}</PrimaryButton>
       </form>
 
       <OrDivider />

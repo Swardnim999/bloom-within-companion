@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { clearProfile } from "@/lib/profile-store";
+import { supabase } from "@/integrations/supabase/client";
 
 
 export const Route = createFileRoute("/settings")({
@@ -408,7 +409,8 @@ function ComfortRow({
 function LogOutBlock() {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
-  const onLogOut = () => {
+  const onLogOut = async () => {
+    await supabase.auth.signOut();
     clearProfile();
     navigate({ to: "/welcome" });
   };

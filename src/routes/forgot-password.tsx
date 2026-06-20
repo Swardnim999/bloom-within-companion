@@ -3,6 +3,8 @@ import { useState } from "react";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 import { motion, AnimatePresence } from "motion/react";
 import { Check } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/forgot-password")({
   component: ForgotPasswordScreen,
@@ -21,8 +23,19 @@ function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
 
-  const onSubmit = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false);
+
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
     setSent(true);
   };
 
@@ -60,7 +73,7 @@ function ForgotPasswordScreen() {
               autoComplete="email"
               required
             />
-            <PrimaryButton type="submit">Send reset link</PrimaryButton>
+            <PrimaryButton type="submit" disabled={loading}>{loading ? "Sending..." : "Send reset link"}</PrimaryButton>
           </motion.form>
         ) : (
           <motion.div
