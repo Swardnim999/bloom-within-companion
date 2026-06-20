@@ -121,7 +121,7 @@ export function readProfile(): Profile {
   return readRaw() ?? { name: "", goals: [] };
 }
 
-export function saveProfile(p: Profile) {
+function writeLocal(p: Profile) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(
@@ -136,13 +136,108 @@ export function saveProfile(p: Profile) {
   } catch {}
 }
 
+export function saveProfile(p: Profile) {
+  writeLocal(p);
+  void pushProfileToCloud(p);
+}
+
 export function clearProfile() {
+  // Local cache only — cloud profile persists across sessions.
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(KEY);
     window.localStorage.removeItem(DONE_KEY);
     window.dispatchEvent(new Event(EVENT));
   } catch {}
+}
+
+function toDateOnly(d?: Date): string | null {
+  if (!d) return null;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function fromDateOnly(s: string | null): Date | undefined {
+  if (!s) return undefined;
+  // Treat as local date, not UTC midnight
+  const [y, m, d] = s.split("-").map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return undefined;
+  return new Date(y, m - 1, d);
+}
+
+export async function pushProfileToCloud(p: Profile): Promise<void> {
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    await supabase.from("profiles").upsert(
+      {
+        user_id: user.id,
+        name: p.name ?? "",
+        dob: toDateOnly(p.dob),
+        last_period: toDateOnly(p.lastPeriod),
+        cycle_length: p.cycleLength ?? null,
+        period_length: p.periodLength ?? null,
+        goals: p.goals ?? [],
+        reminders: p.reminders ?? null,
+      },
+      { onConflict: "user_id" },
+    );
+  } catch (e) {
+    console.error("pushProfileToCloud failed", e);
+  }
+}
+
+export async function pushOnboardingCompleteToCloud(value: boolean): Promise<void> {
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    await supabase.from("profiles").upsert(
+      { user_id: user.id, onboarding_complete: value },
+      { onConflict: "user_id" },
+    );
+  } catch (e) {
+    console.error("pushOnboardingCompleteToCloud failed", e);
+  }
+}
+
+/**
+ * Pull the signed-in user's profile from Supabase, hydrate localStorage,
+ * and return whether onboarding has been completed in the cloud.
+ */
+export async function hydrateProfileFromCloud(): Promise<{ found: boolean; onboardingComplete: boolean }> {
+  if (typeof window === "undefined") return { found: false, onboardingComplete: false };
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { found: false, onboardingComplete: false };
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("name, dob, last_period, cycle_length, period_length, goals, reminders, onboarding_complete")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (error || !data) return { found: false, onboardingComplete: false };
+    const profile: Profile = {
+      name: data.name ?? "",
+      dob: fromDateOnly(data.dob),
+      lastPeriod: fromDateOnly(data.last_period),
+      cycleLength: data.cycle_length ?? undefined,
+      periodLength: data.period_length ?? undefined,
+      goals: data.goals ?? [],
+      reminders: (data.reminders as "yes" | "not-now" | null) ?? undefined,
+    };
+    writeLocal(profile);
+    if (data.onboarding_complete) {
+      window.localStorage.setItem(DONE_KEY, "1");
+    } else {
+      window.localStorage.removeItem(DONE_KEY);
+    }
+    window.dispatchEvent(new Event(EVENT));
+    return { found: true, onboardingComplete: !!data.onboarding_complete };
+  } catch (e) {
+    console.error("hydrateProfileFromCloud failed", e);
+    return { found: false, onboardingComplete: false };
+  }
 }
 
 export function derive(p: Profile | null): DerivedProfile {
