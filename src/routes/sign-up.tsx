@@ -61,12 +61,18 @@ function SignUpScreen() {
       toast.error(error.message);
       return;
     }
-    if (data.session) {
-      navigate({ to: "/onboarding" });
-    } else {
-      toast.success("Check your inbox to confirm your email.");
-      navigate({ to: "/sign-in" });
+    if (!data.session) {
+      // Auto-confirm is enabled; fall back to sign-in if no session returned.
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: form.email,
+        password: form.password,
+      });
+      if (signInError) {
+        toast.error(signInError.message);
+        return;
+      }
     }
+    navigate({ to: "/onboarding" });
   };
 
   return (
