@@ -409,7 +409,8 @@ function ComfortRow({
 function LogOutBlock() {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
-  const onLogOut = () => {
+  const onLogOut = async () => {
+    await supabase.auth.signOut();
     clearProfile();
     navigate({ to: "/welcome" });
   };
