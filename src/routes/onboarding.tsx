@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength } from "@/lib/profile-store";
+import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength, markOnboardingComplete } from "@/lib/profile-store";
 
 export const Route = createFileRoute("/onboarding")({
   component: OnboardingFlow,
@@ -97,6 +97,7 @@ function OnboardingFlow() {
           lastPeriod: answers.lastPeriod?.toISOString(),
         }));
       } catch {}
+      markOnboardingComplete();
       navigate({ to: "/dashboard" });
     } else {
       setI((n) => n + 1);

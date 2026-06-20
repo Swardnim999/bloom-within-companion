@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { isOnboardingComplete } from "@/lib/profile-store";
 import { toast } from "sonner";
 import {
   AuthShell,
@@ -44,7 +45,7 @@ function SignInScreen() {
       toast.error(error.message);
       return;
     }
-    navigate({ to: "/dashboard" });
+    navigate({ to: isOnboardingComplete() ? "/dashboard" : "/onboarding" });
   };
 
   return (

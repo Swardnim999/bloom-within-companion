@@ -1,7 +1,32 @@
 import { useEffect, useState } from "react";
 
 const KEY = "bloom-onboarding";
+const DONE_KEY = "bloom-onboarding-complete";
 const EVENT = "bloom-profile-updated";
+
+export function isOnboardingComplete(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(DONE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markOnboardingComplete() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DONE_KEY, "1");
+    window.dispatchEvent(new Event(EVENT));
+  } catch {}
+}
+
+export function clearOnboardingComplete() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(DONE_KEY);
+  } catch {}
+}
 
 export type Profile = {
   name: string;
@@ -113,6 +138,7 @@ export function clearProfile() {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(DONE_KEY);
     window.dispatchEvent(new Event(EVENT));
   } catch {}
 }
