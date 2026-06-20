@@ -45,7 +45,8 @@ function SignInScreen() {
       toast.error(error.message);
       return;
     }
-    navigate({ to: isOnboardingComplete() ? "/dashboard" : "/onboarding" });
+    const { onboardingComplete } = await hydrateProfileFromCloud();
+    navigate({ to: onboardingComplete ? "/dashboard" : "/onboarding" });
   };
 
   return (
