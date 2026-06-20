@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 const KEY = "bloom-onboarding";
 const DONE_KEY = "bloom-onboarding-complete";
@@ -19,6 +20,7 @@ export function markOnboardingComplete() {
     window.localStorage.setItem(DONE_KEY, "1");
     window.dispatchEvent(new Event(EVENT));
   } catch {}
+  void pushOnboardingCompleteToCloud(true);
 }
 
 export function clearOnboardingComplete() {
