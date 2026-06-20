@@ -97,6 +97,7 @@ function OnboardingFlow() {
           lastPeriod: answers.lastPeriod?.toISOString(),
         }));
       } catch {}
+      markOnboardingComplete();
       navigate({ to: "/dashboard" });
     } else {
       setI((n) => n + 1);
