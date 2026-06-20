@@ -3,6 +3,8 @@ import { useState } from "react";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 import { motion, AnimatePresence } from "motion/react";
 import { Check } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/forgot-password")({
   component: ForgotPasswordScreen,
