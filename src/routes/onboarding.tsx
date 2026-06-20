@@ -90,13 +90,15 @@ function OnboardingFlow() {
   const next = () => {
     if (!canContinue) return;
     if (isLast) {
-      try {
-        localStorage.setItem("bloom-onboarding", JSON.stringify({
-          ...answers,
-          dob: answers.dob?.toISOString(),
-          lastPeriod: answers.lastPeriod?.toISOString(),
-        }));
-      } catch {}
+      saveProfile({
+        name: answers.name,
+        dob: answers.dob,
+        lastPeriod: answers.lastPeriod,
+        cycleLength: answers.cycleLength,
+        periodLength: answers.periodLength,
+        goals: answers.goals,
+        reminders: answers.reminders,
+      });
       markOnboardingComplete();
       navigate({ to: "/dashboard" });
     } else {
