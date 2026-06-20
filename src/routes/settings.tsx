@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { clearProfile } from "@/lib/profile-store";
+import { supabase } from "@/integrations/supabase/client";
 
 
 export const Route = createFileRoute("/settings")({
