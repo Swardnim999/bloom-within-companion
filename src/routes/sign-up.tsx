@@ -35,9 +35,38 @@ function SignUpScreen() {
   const onChange = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const onSubmit = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false);
+
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    navigate({ to: "/onboarding" });
+    if (form.password.length < 8) {
+      toast.error("Please choose at least 8 soft characters.");
+      return;
+    }
+    if (form.password !== form.confirm) {
+      toast.error("Your passwords don't quite match.");
+      return;
+    }
+    setLoading(true);
+    const { data, error } = await supabase.auth.signUp({
+      email: form.email,
+      password: form.password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/dashboard`,
+        data: { display_name: form.displayName },
+      },
+    });
+    setLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    if (data.session) {
+      navigate({ to: "/onboarding" });
+    } else {
+      toast.success("Check your inbox to confirm your email.");
+      navigate({ to: "/sign-in" });
+    }
   };
 
   return (
