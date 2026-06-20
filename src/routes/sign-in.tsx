@@ -87,7 +87,7 @@ function SignInScreen() {
             Forgot password?
           </Link>
         </div>
-        <PrimaryButton type="submit">Sign in</PrimaryButton>
+        <PrimaryButton type="submit" disabled={loading}>{loading ? "Signing in..." : "Sign in"}</PrimaryButton>
       </form>
 
       <OrDivider />
