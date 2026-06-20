@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { isOnboardingComplete } from "@/lib/profile-store";
+import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { toast } from "sonner";
 import {
   AuthShell,
