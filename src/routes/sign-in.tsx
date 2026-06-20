@@ -45,7 +45,7 @@ function SignInScreen() {
       toast.error(error.message);
       return;
     }
-    navigate({ to: "/dashboard" });
+    navigate({ to: isOnboardingComplete() ? "/dashboard" : "/onboarding" });
   };
 
   return (
