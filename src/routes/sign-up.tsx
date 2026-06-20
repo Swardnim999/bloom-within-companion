@@ -116,7 +116,7 @@ function SignUpScreen() {
           onChange={onChange("confirm")}
           autoComplete="new-password"
         />
-        <PrimaryButton type="submit">Continue</PrimaryButton>
+        <PrimaryButton type="submit" disabled={loading}>{loading ? "Creating..." : "Continue"}</PrimaryButton>
       </form>
 
       <OrDivider label="or sign up with" />
