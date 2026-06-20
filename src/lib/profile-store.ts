@@ -138,6 +138,7 @@ export function clearProfile() {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(DONE_KEY);
     window.dispatchEvent(new Event(EVENT));
   } catch {}
 }
