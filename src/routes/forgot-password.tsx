@@ -73,7 +73,7 @@ function ForgotPasswordScreen() {
               autoComplete="email"
               required
             />
-            <PrimaryButton type="submit">Send reset link</PrimaryButton>
+            <PrimaryButton type="submit" disabled={loading}>{loading ? "Sending..." : "Send reset link"}</PrimaryButton>
           </motion.form>
         ) : (
           <motion.div
