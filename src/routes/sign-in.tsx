@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { isOnboardingComplete } from "@/lib/profile-store";
+import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { toast } from "sonner";
 import {
   AuthShell,
@@ -45,7 +45,8 @@ function SignInScreen() {
       toast.error(error.message);
       return;
     }
-    navigate({ to: isOnboardingComplete() ? "/dashboard" : "/onboarding" });
+    const { onboardingComplete } = await hydrateProfileFromCloud();
+    navigate({ to: onboardingComplete ? "/dashboard" : "/onboarding" });
   };
 
   return (

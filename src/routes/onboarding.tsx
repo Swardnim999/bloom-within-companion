@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength, markOnboardingComplete } from "@/lib/profile-store";
+import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength, markOnboardingComplete, saveProfile } from "@/lib/profile-store";
 
 export const Route = createFileRoute("/onboarding")({
   component: OnboardingFlow,
@@ -90,13 +90,15 @@ function OnboardingFlow() {
   const next = () => {
     if (!canContinue) return;
     if (isLast) {
-      try {
-        localStorage.setItem("bloom-onboarding", JSON.stringify({
-          ...answers,
-          dob: answers.dob?.toISOString(),
-          lastPeriod: answers.lastPeriod?.toISOString(),
-        }));
-      } catch {}
+      saveProfile({
+        name: answers.name,
+        dob: answers.dob,
+        lastPeriod: answers.lastPeriod,
+        cycleLength: answers.cycleLength,
+        periodLength: answers.periodLength,
+        goals: answers.goals,
+        reminders: answers.reminders,
+      });
       markOnboardingComplete();
       navigate({ to: "/dashboard" });
     } else {
