@@ -19,6 +19,8 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { useProfile, displayName } from "@/lib/profile-store";
+import { useJournalEntries, relativeDateLabel, type JournalEntry } from "@/lib/journal-store";
+import { moodToLabel } from "@/lib/mood-store";
 
 export const Route = createFileRoute("/me")({
   component: MeScreen,
