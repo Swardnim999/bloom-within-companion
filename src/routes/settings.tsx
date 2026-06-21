@@ -413,6 +413,7 @@ function LogOutBlock() {
   const onLogOut = async () => {
     await supabase.auth.signOut();
     clearProfile();
+    clearLocalJournal();
     navigate({ to: "/welcome" });
   };
   return (
