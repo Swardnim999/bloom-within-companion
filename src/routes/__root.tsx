@@ -13,6 +13,7 @@ import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { hydrateProfileFromCloud } from "@/lib/profile-store";
+import { hydrateJournalFromCloud } from "@/lib/journal-store";
 
 function NotFoundComponent() {
   return (
