@@ -20,7 +20,7 @@ import {
   X,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
