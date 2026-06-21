@@ -271,7 +271,7 @@ function MeScreen() {
           </div>
         </motion.section>
 
-        <HabitSheet openKey={openHabit} onClose={() => setOpenHabit(null)} />
+        <HabitSheet openKey={openHabit} onClose={() => setOpenHabit(null)} journal={journal} />
 
         {/* Emotional patterns */}
         <motion.section
