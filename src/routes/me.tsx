@@ -409,7 +409,7 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
   },
 };
 
-function HabitSheet({ openKey, onClose }: { openKey: HabitKey | null; onClose: () => void }) {
+function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; onClose: () => void; journal: JournalEntry[] }) {
   return (
     <AnimatePresence>
       {openKey && (
