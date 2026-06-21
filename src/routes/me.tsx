@@ -76,12 +76,6 @@ const hydrationHistory = [
   { day: "Sun", glasses: 7, goal: 8 },
 ];
 
-const journalEntries = [
-  { date: "Today", mood: "Tender", excerpt: "Made tea before opening my laptop. A small kindness to myself." },
-  { date: "Yesterday", mood: "Soft", excerpt: "Cried a little, then went for a slow walk. Both felt like care." },
-  { date: "2 days ago", mood: "Hopeful", excerpt: "Noticed the light through the window and just paused." },
-  { date: "4 days ago", mood: "Reflective", excerpt: "Wrote a letter I won't send. It lifted something." },
-];
 
 const selfCareTimeline = [
   { time: "This morning", activity: "5 minutes of stillness", icon: Wind },
