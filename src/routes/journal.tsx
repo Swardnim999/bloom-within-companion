@@ -114,7 +114,8 @@ function JournalScreen() {
     setOpenEntry((curr) => (curr?.id === id ? null : curr));
   };
 
-  const recentEntries = useMemo(() => entries.slice(0, 8), [entries]);
+  const recentEntries = useMemo(() => entries.slice(0, 3), [entries]);
+  const hasMore = entries.length > 3;
 
 
   const today = new Date().toLocaleDateString("en-US", {
@@ -408,6 +409,15 @@ function JournalScreen() {
               );
             })}
           </div>
+          {hasMore && (
+            <Link
+              to="/journal/all"
+              className="glass mt-3 flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[12px] font-medium text-foreground shadow-soft transition hover:text-petal"
+            >
+              View all entries
+              <span className="text-muted-foreground">· {entries.length}</span>
+            </Link>
+          )}
         </motion.section>
 
 
