@@ -76,15 +76,6 @@ const affirmations = [
   "Rest is not a reward. It is a right.",
 ];
 
-type JournalEntry = {
-  id: string;
-  createdAt: number;
-  dateLabel: string;
-  mood: string | null;
-  text: string;
-};
-
-const STORAGE_KEY = "bloom.journal.entries.v1";
 const MOOD_TONES: Record<string, string> = {
   blooming: "from-blush/70 to-petal/40",
   radiant: "from-peach/70 to-accent/40",
@@ -96,9 +87,6 @@ const MOOD_TONES: Record<string, string> = {
 };
 const toneFor = (m: string | null) =>
   (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
-
-const formatShortDate = (ts: number) =>
-  new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 function JournalScreen() {
   const [mood, setMood] = useTodayMood();
