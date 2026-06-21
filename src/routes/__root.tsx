@@ -132,9 +132,11 @@ function RootComponent() {
   useEffect(() => {
     // Keep the local profile cache in sync with Supabase across sessions.
     void hydrateProfileFromCloud();
+    void hydrateJournalFromCloud();
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
         void hydrateProfileFromCloud();
+        void hydrateJournalFromCloud();
       }
     });
     return () => sub.subscription.unsubscribe();
