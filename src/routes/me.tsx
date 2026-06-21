@@ -518,26 +518,42 @@ function HydrationView() {
   );
 }
 
-function JournalView() {
+function JournalView({ entries }: { entries: JournalEntry[] }) {
+  const recent = entries.slice(0, 6);
   return (
     <div className="space-y-2.5">
-      {journalEntries.map((e, i) => (
-        <motion.div
-          key={i}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 * i, duration: 0.4 }}
-          className="rounded-2xl bg-white/55 p-3.5 shadow-soft dark:bg-white/5"
-        >
-          <div className="flex items-center justify-between">
-            <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">{e.date}</p>
-            <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] italic text-primary dark:bg-white/10">
-              {e.mood}
-            </span>
-          </div>
-          <p className="mt-1.5 text-[13px] italic leading-snug text-foreground/85">&ldquo;{e.excerpt}&rdquo;</p>
-        </motion.div>
-      ))}
+      {recent.length === 0 ? (
+        <div className="rounded-2xl bg-white/55 p-5 text-center shadow-soft dark:bg-white/5">
+          <p className="font-display text-[15px] text-foreground/85">No moments yet</p>
+          <p className="mt-1 text-[12px] italic text-muted-foreground">
+            Your first words will bloom here, gently.
+          </p>
+        </div>
+      ) : (
+        recent.map((e, i) => (
+          <motion.div
+            key={e.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 * i, duration: 0.4 }}
+            className="rounded-2xl bg-white/55 p-3.5 shadow-soft dark:bg-white/5"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                {relativeDateLabel(e.createdAt)}
+              </p>
+              {e.mood && (
+                <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] italic text-primary dark:bg-white/10">
+                  {moodToLabel(e.mood)}
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 line-clamp-3 text-[13px] italic leading-snug text-foreground/85">
+              &ldquo;{e.text}&rdquo;
+            </p>
+          </motion.div>
+        ))
+      )}
       <Link
         to="/journal"
         className="mt-2 flex items-center justify-center gap-1.5 rounded-2xl bg-white/55 py-2.5 text-[12px] text-primary shadow-soft dark:bg-white/5"
