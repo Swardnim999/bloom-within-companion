@@ -247,7 +247,7 @@ function MeScreen() {
             <span className="text-[11px] text-muted-foreground">This moon</span>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            {habits.map(({ key, icon: Icon, label, value, tone }) => (
+            {habitItems.map(({ key, icon: Icon, label, value, tone }) => (
               <motion.button
                 key={key}
                 type="button"
