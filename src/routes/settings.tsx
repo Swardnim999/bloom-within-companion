@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { clearProfile } from "@/lib/profile-store";
+import { clearLocalJournal } from "@/lib/journal-store";
 import { supabase } from "@/integrations/supabase/client";
 
 
@@ -412,6 +413,7 @@ function LogOutBlock() {
   const onLogOut = async () => {
     await supabase.auth.signOut();
     clearProfile();
+    clearLocalJournal();
     navigate({ to: "/welcome" });
   };
   return (

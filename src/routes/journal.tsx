@@ -20,8 +20,9 @@ import {
   X,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
+import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
 
 export const Route = createFileRoute("/journal")({
@@ -75,15 +76,6 @@ const affirmations = [
   "Rest is not a reward. It is a right.",
 ];
 
-type JournalEntry = {
-  id: string;
-  createdAt: number;
-  dateLabel: string;
-  mood: string | null;
-  text: string;
-};
-
-const STORAGE_KEY = "bloom.journal.entries.v1";
 const MOOD_TONES: Record<string, string> = {
   blooming: "from-blush/70 to-petal/40",
   radiant: "from-peach/70 to-accent/40",
@@ -96,61 +88,28 @@ const MOOD_TONES: Record<string, string> = {
 const toneFor = (m: string | null) =>
   (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
-const formatShortDate = (ts: number) =>
-  new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
 function JournalScreen() {
   const [mood, setMood] = useTodayMood();
   const [entry, setEntry] = useState("");
   const [saved, setSaved] = useState(false);
   const [promptIndex, setPromptIndex] = useState(0);
   const [affirmationIndex] = useState(() => Math.floor(Math.random() * affirmations.length));
-  const [entries, setEntries] = useState<JournalEntry[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  const { entries, add, remove } = useJournalEntries();
   const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as JournalEntry[];
-        if (Array.isArray(parsed)) setEntries(parsed);
-      }
-    } catch {
-      // ignore
-    }
-    setHydrated(true);
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-    } catch {
-      // ignore
-    }
-  }, [entries, hydrated]);
-
-  const handleSave = () => {
+  const handleSave = async () => {
     const text = entry.trim();
     if (!text) return;
-    const now = Date.now();
-    const newEntry: JournalEntry = {
-      id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-      createdAt: now,
-      dateLabel: formatShortDate(now),
-      mood,
-      text,
-    };
-    setEntries((prev) => [newEntry, ...prev]);
+    const created = await add({ mood, text });
+    if (!created) return;
     setEntry("");
     setSaved(true);
     setTimeout(() => setSaved(false), 2200);
   };
 
   const handleDelete = (id: string) => {
-    setEntries((prev) => prev.filter((e) => e.id !== id));
+    void remove(id);
     setConfirmDeleteId(null);
     setOpenEntry((curr) => (curr?.id === id ? null : curr));
   };

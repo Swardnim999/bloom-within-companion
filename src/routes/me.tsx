@@ -19,6 +19,8 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { useProfile, displayName } from "@/lib/profile-store";
+import { useJournalEntries, relativeDateLabel, type JournalEntry } from "@/lib/journal-store";
+import { moodToLabel } from "@/lib/mood-store";
 
 export const Route = createFileRoute("/me")({
   component: MeScreen,
@@ -74,12 +76,6 @@ const hydrationHistory = [
   { day: "Sun", glasses: 7, goal: 8 },
 ];
 
-const journalEntries = [
-  { date: "Today", mood: "Tender", excerpt: "Made tea before opening my laptop. A small kindness to myself." },
-  { date: "Yesterday", mood: "Soft", excerpt: "Cried a little, then went for a slow walk. Both felt like care." },
-  { date: "2 days ago", mood: "Hopeful", excerpt: "Noticed the light through the window and just paused." },
-  { date: "4 days ago", mood: "Reflective", excerpt: "Wrote a letter I won't send. It lifted something." },
-];
 
 const selfCareTimeline = [
   { time: "This morning", activity: "5 minutes of stillness", icon: Wind },
@@ -118,6 +114,12 @@ function MeScreen() {
   const [index, setIndex] = useState(0);
   const profile = useProfile();
   const name = displayName(profile, "friend");
+  const { entries: journal } = useJournalEntries();
+  const habitItems = habits.map((h) =>
+    h.key === "journal"
+      ? { ...h, value: journal.length === 0 ? "—" : `${journal.length}` }
+      : h,
+  );
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
       {/* ambient glows */}
@@ -239,7 +241,7 @@ function MeScreen() {
             <span className="text-[11px] text-muted-foreground">This moon</span>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            {habits.map(({ key, icon: Icon, label, value, tone }) => (
+            {habitItems.map(({ key, icon: Icon, label, value, tone }) => (
               <motion.button
                 key={key}
                 type="button"
@@ -263,7 +265,7 @@ function MeScreen() {
           </div>
         </motion.section>
 
-        <HabitSheet openKey={openHabit} onClose={() => setOpenHabit(null)} />
+        <HabitSheet openKey={openHabit} onClose={() => setOpenHabit(null)} journal={journal} />
 
         {/* Emotional patterns */}
         <motion.section
@@ -401,7 +403,7 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
   },
 };
 
-function HabitSheet({ openKey, onClose }: { openKey: HabitKey | null; onClose: () => void }) {
+function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; onClose: () => void; journal: JournalEntry[] }) {
   return (
     <AnimatePresence>
       {openKey && (
@@ -429,7 +431,7 @@ function HabitSheet({ openKey, onClose }: { openKey: HabitKey | null; onClose: (
             <SheetHeader meta={habitMeta[openKey]} onClose={onClose} />
             <div className="relative z-10 mt-5 max-h-[58vh] overflow-y-auto pr-1">
               {openKey === "hydration" && <HydrationView />}
-              {openKey === "journal" && <JournalView />}
+              {openKey === "journal" && <JournalView entries={journal} />}
               {openKey === "selfcare" && <SelfCareView />}
               {openKey === "rest" && <RestView />}
             </div>
@@ -510,26 +512,42 @@ function HydrationView() {
   );
 }
 
-function JournalView() {
+function JournalView({ entries }: { entries: JournalEntry[] }) {
+  const recent = entries.slice(0, 6);
   return (
     <div className="space-y-2.5">
-      {journalEntries.map((e, i) => (
-        <motion.div
-          key={i}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 * i, duration: 0.4 }}
-          className="rounded-2xl bg-white/55 p-3.5 shadow-soft dark:bg-white/5"
-        >
-          <div className="flex items-center justify-between">
-            <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">{e.date}</p>
-            <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] italic text-primary dark:bg-white/10">
-              {e.mood}
-            </span>
-          </div>
-          <p className="mt-1.5 text-[13px] italic leading-snug text-foreground/85">&ldquo;{e.excerpt}&rdquo;</p>
-        </motion.div>
-      ))}
+      {recent.length === 0 ? (
+        <div className="rounded-2xl bg-white/55 p-5 text-center shadow-soft dark:bg-white/5">
+          <p className="font-display text-[15px] text-foreground/85">No moments yet</p>
+          <p className="mt-1 text-[12px] italic text-muted-foreground">
+            Your first words will bloom here, gently.
+          </p>
+        </div>
+      ) : (
+        recent.map((e, i) => (
+          <motion.div
+            key={e.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 * i, duration: 0.4 }}
+            className="rounded-2xl bg-white/55 p-3.5 shadow-soft dark:bg-white/5"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                {relativeDateLabel(e.createdAt)}
+              </p>
+              {e.mood && (
+                <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] italic text-primary dark:bg-white/10">
+                  {moodToLabel(e.mood)}
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 line-clamp-3 text-[13px] italic leading-snug text-foreground/85">
+              &ldquo;{e.text}&rdquo;
+            </p>
+          </motion.div>
+        ))
+      )}
       <Link
         to="/journal"
         className="mt-2 flex items-center justify-center gap-1.5 rounded-2xl bg-white/55 py-2.5 text-[12px] text-primary shadow-soft dark:bg-white/5"
