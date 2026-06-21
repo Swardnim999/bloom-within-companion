@@ -120,6 +120,12 @@ function MeScreen() {
   const [index, setIndex] = useState(0);
   const profile = useProfile();
   const name = displayName(profile, "friend");
+  const { entries: journal } = useJournalEntries();
+  const habitItems = habits.map((h) =>
+    h.key === "journal"
+      ? { ...h, value: journal.length === 0 ? "—" : `${journal.length}` }
+      : h,
+  );
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
       {/* ambient glows */}
