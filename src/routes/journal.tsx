@@ -114,7 +114,8 @@ function JournalScreen() {
     setOpenEntry((curr) => (curr?.id === id ? null : curr));
   };
 
-  const recentEntries = useMemo(() => entries.slice(0, 8), [entries]);
+  const recentEntries = useMemo(() => entries.slice(0, 3), [entries]);
+  const hasMore = entries.length > 3;
 
 
   const today = new Date().toLocaleDateString("en-US", {
