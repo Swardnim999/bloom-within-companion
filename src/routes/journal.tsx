@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
+import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
 
 export const Route = createFileRoute("/journal")({
