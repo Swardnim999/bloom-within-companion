@@ -14,6 +14,39 @@ export type Database = {
   }
   public: {
     Tables: {
+      daily_logs: {
+        Row: {
+          created_at: string
+          log_date: string
+          mood: string | null
+          notes: string
+          on_period: boolean
+          symptoms: string[]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          log_date: string
+          mood?: string | null
+          notes?: string
+          on_period?: boolean
+          symptoms?: string[]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          log_date?: string
+          mood?: string | null
+          notes?: string
+          on_period?: boolean
+          symptoms?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       journal_entries: {
         Row: {
           created_at: string
