@@ -103,11 +103,14 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
   const userId = await getUserId();
   if (!userId) return;
   const log_date = dateKeyToISO(dateKey);
-  const row: Record<string, unknown> = { user_id: userId, log_date };
-  if (partial.mood !== undefined) row.mood = partial.mood;
-  if (partial.symptoms !== undefined) row.symptoms = partial.symptoms;
-  if (partial.notes !== undefined) row.notes = partial.notes;
-  if (partial.on_period !== undefined) row.on_period = partial.on_period;
+  const row = {
+    user_id: userId,
+    log_date,
+    ...(partial.mood !== undefined ? { mood: partial.mood } : {}),
+    ...(partial.symptoms !== undefined ? { symptoms: partial.symptoms } : {}),
+    ...(partial.notes !== undefined ? { notes: partial.notes } : {}),
+    ...(partial.on_period !== undefined ? { on_period: partial.on_period } : {}),
+  };
   await supabase.from("daily_logs").upsert(row, { onConflict: "user_id,log_date" });
 }
 
