@@ -14,6 +14,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { hydrateJournalFromCloud } from "@/lib/journal-store";
+import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
 
 function NotFoundComponent() {
   return (
@@ -133,10 +134,12 @@ function RootComponent() {
     // Keep the local profile cache in sync with Supabase across sessions.
     void hydrateProfileFromCloud();
     void hydrateJournalFromCloud();
+    void hydrateDailyLogsFromCloud();
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
         void hydrateProfileFromCloud();
         void hydrateJournalFromCloud();
+        void hydrateDailyLogsFromCloud();
       }
     });
     return () => sub.subscription.unsubscribe();

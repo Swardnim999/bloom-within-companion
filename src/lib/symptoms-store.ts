@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { upsertDailyLog } from "@/lib/daily-log-store";
 
 const STORAGE_KEY = "bloom.symptoms.byDay.v1";
 const LEGACY_KEY = "bloom-symptoms-today";
@@ -40,7 +41,7 @@ export function getSymptomsFor(dateKey: string): string[] {
   return readAll()[dateKey] ?? [];
 }
 
-export function setSymptomsFor(dateKey: string, symptoms: string[]) {
+export function setSymptomsFor(dateKey: string, symptoms: string[], sync = true) {
   if (typeof window === "undefined") return;
   const all = readAll();
   all[dateKey] = symptoms;
@@ -48,6 +49,7 @@ export function setSymptomsFor(dateKey: string, symptoms: string[]) {
   window.dispatchEvent(
     new CustomEvent(EVENT, { detail: { dateKey, symptoms } }),
   );
+  if (sync) void upsertDailyLog(dateKey, { symptoms });
 }
 
 export function useSymptomsFor(
@@ -63,6 +65,7 @@ export function useSymptomsFor(
         symptoms: string[];
       };
       if (detail?.dateKey === dateKey) setState(detail.symptoms);
+      else if (detail?.dateKey === "*") setState(getSymptomsFor(dateKey));
     };
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY) setState(getSymptomsFor(dateKey));

@@ -20,6 +20,7 @@ import {
 import { useEffect, useState } from "react";
 import { clearProfile } from "@/lib/profile-store";
 import { clearLocalJournal } from "@/lib/journal-store";
+import { clearLocalDailyLogs } from "@/lib/daily-log-store";
 import { supabase } from "@/integrations/supabase/client";
 
 
@@ -414,6 +415,7 @@ function LogOutBlock() {
     await supabase.auth.signOut();
     clearProfile();
     clearLocalJournal();
+    clearLocalDailyLogs();
     navigate({ to: "/welcome" });
   };
   return (

@@ -26,9 +26,17 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTodayMood, setMoodFor, labelToMood, moodToLabel, todayKey } from "@/lib/mood-store";
-import { useTodaySymptoms, setSymptomsFor } from "@/lib/symptoms-store";
+import { useTodaySymptoms, setSymptomsFor, getSymptomsFor } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile } from "@/lib/profile-store";
+import {
+  getNotesFor,
+  setNotesFor,
+  getOnPeriodFor,
+  setOnPeriodFor,
+  upsertDailyLog,
+} from "@/lib/daily-log-store";
+import { getMoodFor } from "@/lib/mood-store";
 
 export const Route = createFileRoute("/cycle")({
   component: CycleScreen,
@@ -63,35 +71,40 @@ type DayDraft = {
   onPeriod: boolean;
 };
 
-const STORAGE_KEY = "bloom-cycle-days";
-
-function loadOverrides(): Record<string, DayDraft> {
-  if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "{}");
-  } catch {
-    return {};
-  }
+function loadDayFromCache(dateKey: string): DayDraft | null {
+  if (typeof window === "undefined") return null;
+  const mood = getMoodFor(dateKey);
+  const symptoms = getSymptomsFor(dateKey);
+  const note = getNotesFor(dateKey);
+  const onPeriod = getOnPeriodFor(dateKey);
+  if (!mood && symptoms.length === 0 && !note && !onPeriod) return null;
+  return { mood: moodToLabel(mood) || "", symptoms, note, onPeriod };
 }
 
-function saveOverride(key: string, draft: DayDraft) {
-  if (typeof window === "undefined") return;
-  const all = loadOverrides();
-  all[key] = draft;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
-}
 
 function CycleScreen() {
   const [mood, setMood] = useTodayMood();
   const [todaySymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
-  const [overrides, setOverrides] = useState<Record<string, DayDraft>>({});
   const [draft, setDraft] = useState<DayDraft | null>(null);
   const [saved, setSaved] = useState(false);
+  // Bump to re-read per-day cache after hydration / external changes.
+  const [cacheTick, setCacheTick] = useState(0);
 
   useEffect(() => {
-    setOverrides(loadOverrides());
+    if (typeof window === "undefined") return;
+    const bump = () => setCacheTick((t) => t + 1);
+    window.addEventListener("bloom-mood-change", bump);
+    window.addEventListener("bloom-symptoms-change", bump);
+    window.addEventListener("bloom-notes-change", bump);
+    window.addEventListener("bloom-period-change", bump);
+    return () => {
+      window.removeEventListener("bloom-mood-change", bump);
+      window.removeEventListener("bloom-symptoms-change", bump);
+      window.removeEventListener("bloom-notes-change", bump);
+      window.removeEventListener("bloom-period-change", bump);
+    };
   }, []);
 
   // Cycle config derived from the onboarding profile
@@ -193,11 +206,11 @@ function CycleScreen() {
       return;
     }
     const key = dateKey(selectedDate);
-    const existing = overrides[key];
+    const cached = loadDayFromCache(key);
     const isToday = isViewingCurrentMonth && selectedDate === todayDate;
     const sharedLabel = isToday && mood ? moodToLabel(mood) : null;
     const base =
-      existing ?? {
+      cached ?? {
         mood: selectedDetail.mood,
         symptoms: selectedDetail.symptoms,
         note: selectedDetail.note,
@@ -207,7 +220,8 @@ function CycleScreen() {
     if (isToday) next = { ...next, symptoms: todaySymptoms };
     setDraft(next);
     setSaved(false);
-  }, [selectedDate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, cacheTick]);
 
   // Live-sync: when editing today's sheet, propagate mood changes to shared store
   useEffect(() => {
@@ -233,8 +247,19 @@ function CycleScreen() {
   const handleSave = () => {
     if (selectedDate === null || !draft) return;
     const key = dateKey(selectedDate);
-    saveOverride(key, draft);
-    setOverrides((prev) => ({ ...prev, [key]: draft }));
+    const moodKey = labelToMood(draft.mood);
+    // Persist all three facets — write locally first for snappy UI, then
+    // a single upsert syncs the row to Supabase so a future login restores it.
+    setMoodFor(key, moodKey, false);
+    setSymptomsFor(key, draft.symptoms, false);
+    setNotesFor(key, draft.note, false);
+    setOnPeriodFor(key, draft.onPeriod, false);
+    void upsertDailyLog(key, {
+      mood: moodKey,
+      symptoms: draft.symptoms,
+      notes: draft.note,
+      on_period: draft.onPeriod,
+    });
     setSaved(true);
     setTimeout(() => setSelectedDate(null), 900);
   };
