@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { upsertDailyLog } from "@/lib/daily-log-store";
 
 const STORAGE_KEY = "bloom.mood.byDay.v1";
 const EVENT = "bloom-mood-change";
@@ -44,13 +45,14 @@ export function getMoodFor(dateKey: string): string | null {
   return all[dateKey] ?? null;
 }
 
-export function setMoodFor(dateKey: string, mood: string | null) {
+export function setMoodFor(dateKey: string, mood: string | null, sync = true) {
   if (typeof window === "undefined") return;
   const all = readAll();
   if (mood) all[dateKey] = mood;
   else delete all[dateKey];
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(EVENT, { detail: { dateKey, mood } }));
+  if (sync) void upsertDailyLog(dateKey, { mood });
 }
 
 export function useMoodFor(dateKey: string): [string | null, (m: string | null) => void] {
@@ -61,6 +63,7 @@ export function useMoodFor(dateKey: string): [string | null, (m: string | null) 
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent).detail as { dateKey: string; mood: string | null };
       if (detail?.dateKey === dateKey) setMoodState(detail.mood);
+      else if (detail?.dateKey === "*") setMoodState(getMoodFor(dateKey));
     };
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY) setMoodState(getMoodFor(dateKey));

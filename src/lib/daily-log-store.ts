@@ -1,0 +1,220 @@
+import { useEffect, useState, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+
+/**
+ * Daily log persistence.
+ *
+ * One row per (user_id, log_date) in the `daily_logs` table holds the
+ * day's mood, symptoms, notes, and period flag. Each individual store
+ * (mood, symptoms, notes/on-period) keeps a localStorage cache for snappy
+ * reads and offline edits, and writes-through to Supabase here.
+ */
+
+const NOTES_KEY = "bloom.notes.byDay.v1";
+const PERIOD_KEY = "bloom.onPeriod.byDay.v1";
+const NOTES_EVENT = "bloom-notes-change";
+const PERIOD_EVENT = "bloom-period-change";
+// Mirrors keys defined in mood-store / symptoms-store. Kept in sync here so
+// hydration can write straight to those caches without circular imports.
+const MOOD_KEY = "bloom.mood.byDay.v1";
+const MOOD_EVENT = "bloom-mood-change";
+const SYMPTOMS_KEY = "bloom.symptoms.byDay.v1";
+const SYMPTOMS_EVENT = "bloom-symptoms-change";
+
+export function dateKeyToISO(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+export function isoToDateKey(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${y}-${m}-${d}`;
+}
+
+async function getUserId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getUser();
+    return data.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/* ─── notes ──────────────────────────────────────────────────────────── */
+
+function readNotesAll(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(NOTES_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function getNotesFor(dateKey: string): string {
+  return readNotesAll()[dateKey] ?? "";
+}
+
+export function setNotesFor(dateKey: string, note: string, sync = true) {
+  if (typeof window === "undefined") return;
+  const all = readNotesAll();
+  if (note) all[dateKey] = note;
+  else delete all[dateKey];
+  window.localStorage.setItem(NOTES_KEY, JSON.stringify(all));
+  window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey, note } }));
+  if (sync) void upsertDailyLog(dateKey, { notes: note });
+}
+
+/* ─── period flag ────────────────────────────────────────────────────── */
+
+function readPeriodAll(): Record<string, boolean> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(PERIOD_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function getOnPeriodFor(dateKey: string): boolean {
+  return Boolean(readPeriodAll()[dateKey]);
+}
+
+export function setOnPeriodFor(dateKey: string, on: boolean, sync = true) {
+  if (typeof window === "undefined") return;
+  const all = readPeriodAll();
+  if (on) all[dateKey] = true;
+  else delete all[dateKey];
+  window.localStorage.setItem(PERIOD_KEY, JSON.stringify(all));
+  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on } }));
+  if (sync) void upsertDailyLog(dateKey, { on_period: on });
+}
+
+/* ─── cloud upsert ──────────────────────────────────────────────────── */
+
+type LogPartial = {
+  mood?: string | null;
+  symptoms?: string[];
+  notes?: string;
+  on_period?: boolean;
+};
+
+export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<void> {
+  const userId = await getUserId();
+  if (!userId) return;
+  const log_date = dateKeyToISO(dateKey);
+  const row: Record<string, unknown> = { user_id: userId, log_date };
+  if (partial.mood !== undefined) row.mood = partial.mood;
+  if (partial.symptoms !== undefined) row.symptoms = partial.symptoms;
+  if (partial.notes !== undefined) row.notes = partial.notes;
+  if (partial.on_period !== undefined) row.on_period = partial.on_period;
+  await supabase.from("daily_logs").upsert(row, { onConflict: "user_id,log_date" });
+}
+
+/* ─── hydration ──────────────────────────────────────────────────────── */
+
+type DailyLogRow = {
+  log_date: string;
+  mood: string | null;
+  symptoms: string[] | null;
+  notes: string | null;
+  on_period: boolean | null;
+};
+
+export async function hydrateDailyLogsFromCloud(): Promise<void> {
+  const userId = await getUserId();
+  if (!userId) return;
+  const { data, error } = await supabase
+    .from("daily_logs")
+    .select("log_date, mood, symptoms, notes, on_period")
+    .eq("user_id", userId);
+  if (error || !data) return;
+  const moods: Record<string, string> = {};
+  const symptoms: Record<string, string[]> = {};
+  const notes: Record<string, string> = {};
+  const periods: Record<string, boolean> = {};
+  for (const row of data as DailyLogRow[]) {
+    const key = isoToDateKey(row.log_date);
+    if (row.mood) moods[key] = row.mood;
+    if (row.symptoms && row.symptoms.length) symptoms[key] = row.symptoms;
+    if (row.notes) notes[key] = row.notes;
+    if (row.on_period) periods[key] = true;
+  }
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
+  window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
+  window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+  window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
+  // Nudge listeners in the existing hooks.
+  window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
+  window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
+  window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
+  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+  // Storage events so per-key listeners refresh from cache.
+  try {
+    window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearLocalDailyLogs() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(MOOD_KEY);
+  window.localStorage.removeItem(SYMPTOMS_KEY);
+  window.localStorage.removeItem(NOTES_KEY);
+  window.localStorage.removeItem(PERIOD_KEY);
+  window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
+  window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
+  window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
+  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+}
+
+/* ─── hooks ──────────────────────────────────────────────────────────── */
+
+export function useNotesFor(dateKey: string): [string, (n: string) => void] {
+  const [note, setNote] = useState<string>("");
+  useEffect(() => {
+    setNote(getNotesFor(dateKey));
+    const onChange = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { dateKey: string; note: string };
+      if (detail?.dateKey === dateKey || detail?.dateKey === "*") setNote(getNotesFor(dateKey));
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === NOTES_KEY) setNote(getNotesFor(dateKey));
+    };
+    window.addEventListener(NOTES_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(NOTES_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [dateKey]);
+  const set = useCallback((n: string) => setNotesFor(dateKey, n), [dateKey]);
+  return [note, set];
+}
+
+export function useOnPeriodFor(dateKey: string): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState<boolean>(false);
+  useEffect(() => {
+    setOn(getOnPeriodFor(dateKey));
+    const onChange = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { dateKey: string; on: boolean };
+      if (detail?.dateKey === dateKey || detail?.dateKey === "*") setOn(getOnPeriodFor(dateKey));
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PERIOD_KEY) setOn(getOnPeriodFor(dateKey));
+    };
+    window.addEventListener(PERIOD_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(PERIOD_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [dateKey]);
+  const set = useCallback((v: boolean) => setOnPeriodFor(dateKey, v), [dateKey]);
+  return [on, set];
+}
