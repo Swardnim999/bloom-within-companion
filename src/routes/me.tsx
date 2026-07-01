@@ -253,7 +253,13 @@ function MeScreen() {
               <motion.button
                 key={key}
                 type="button"
-                onClick={() => setOpenHabit(key)}
+                onClick={() => {
+                  if (key === "journal") {
+                    navigate({ to: "/journal" });
+                  } else {
+                    setOpenHabit(key);
+                  }
+                }}
                 whileHover={{ y: -3 }}
                 whileTap={{ scale: 0.98 }}
                 className="glass relative overflow-hidden rounded-2xl p-4 text-left shadow-soft transition hover:shadow-glow"
