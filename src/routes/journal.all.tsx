@@ -81,7 +81,7 @@ function AllEntriesScreen() {
         </div>
 
         <div className="space-y-2.5">
-          {entries.length === 0 && (
+          {hydrated && entries.length === 0 && (
             <div className="glass rounded-2xl p-6 text-center text-[12px] italic text-muted-foreground shadow-soft">
               No moments yet. Your first words will bloom here, gently.
             </div>
