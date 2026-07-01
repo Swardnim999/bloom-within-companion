@@ -110,13 +110,15 @@ export function clearLocalJournal() {
 }
 
 export function useJournalEntries() {
-  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [entries, setEntries] = useState<JournalEntry[]>(() => readLocal());
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     setEntries(readLocal());
-    setHydrated(true);
-    void hydrateJournalFromCloud().then(() => setEntries(readLocal()));
+    void hydrateJournalFromCloud().finally(() => {
+      setEntries(readLocal());
+      setHydrated(true);
+    });
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent).detail as JournalEntry[];
       setEntries(detail);
