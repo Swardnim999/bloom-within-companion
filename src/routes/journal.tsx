@@ -94,7 +94,7 @@ function JournalScreen() {
   const [saved, setSaved] = useState(false);
   const [promptIndex, setPromptIndex] = useState(0);
   const [affirmationIndex] = useState(() => Math.floor(Math.random() * affirmations.length));
-  const { entries, add, remove } = useJournalEntries();
+  const { entries, hydrated, add, remove } = useJournalEntries();
   const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -336,7 +336,7 @@ function JournalScreen() {
             </span>
           </div>
           <div className="space-y-2.5">
-            {recentEntries.length === 0 && (
+            {hydrated && recentEntries.length === 0 && (
               <div className="glass rounded-2xl p-4 text-center text-[12px] italic text-muted-foreground shadow-soft">
                 Your first words will bloom here.
               </div>
