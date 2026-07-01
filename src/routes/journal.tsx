@@ -94,7 +94,7 @@ function JournalScreen() {
   const [saved, setSaved] = useState(false);
   const [promptIndex, setPromptIndex] = useState(0);
   const [affirmationIndex] = useState(() => Math.floor(Math.random() * affirmations.length));
-  const { entries, add, remove } = useJournalEntries();
+  const { entries, hydrated, add, remove } = useJournalEntries();
   const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
