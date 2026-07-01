@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -19,7 +19,7 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { useProfile, displayName } from "@/lib/profile-store";
-import { useJournalEntries, relativeDateLabel, type JournalEntry } from "@/lib/journal-store";
+import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMonthJournalDays } from "@/lib/journal-store";
 import { moodToLabel } from "@/lib/mood-store";
 
 export const Route = createFileRoute("/me")({
@@ -115,9 +115,17 @@ function MeScreen() {
   const profile = useProfile();
   const name = displayName(profile, "friend");
   const { entries: journal } = useJournalEntries();
+  const journalDays = countCurrentMonthJournalDays(journal);
+  const navigate = useNavigate();
   const habitItems = habits.map((h) =>
     h.key === "journal"
-      ? { ...h, value: journal.length === 0 ? "—" : `${journal.length}` }
+      ? {
+          ...h,
+          value:
+            journalDays === 0
+              ? "No journal moments yet"
+              : `${journalDays} journal days`,
+        }
       : h,
   );
   return (
@@ -245,7 +253,13 @@ function MeScreen() {
               <motion.button
                 key={key}
                 type="button"
-                onClick={() => setOpenHabit(key)}
+                onClick={() => {
+                  if (key === "journal") {
+                    navigate({ to: "/journal" });
+                  } else {
+                    setOpenHabit(key);
+                  }
+                }}
                 whileHover={{ y: -3 }}
                 whileTap={{ scale: 0.98 }}
                 className="glass relative overflow-hidden rounded-2xl p-4 text-left shadow-soft transition hover:shadow-glow"

@@ -109,6 +109,20 @@ export function clearLocalJournal() {
   window.dispatchEvent(new CustomEvent(EVENT, { detail: [] }));
 }
 
+export function countCurrentMonthJournalDays(entries: JournalEntry[]): number {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const days = new Set<string>();
+  for (const entry of entries) {
+    const d = new Date(entry.createdAt);
+    if (d.getFullYear() === year && d.getMonth() === month) {
+      days.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+    }
+  }
+  return days.size;
+}
+
 export function useJournalEntries() {
   const [entries, setEntries] = useState<JournalEntry[]>(() => readLocal());
   const [hydrated, setHydrated] = useState(false);
