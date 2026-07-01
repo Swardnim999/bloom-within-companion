@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -19,7 +19,7 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { useProfile, displayName } from "@/lib/profile-store";
-import { useJournalEntries, relativeDateLabel, type JournalEntry } from "@/lib/journal-store";
+import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMonthJournalDays } from "@/lib/journal-store";
 import { moodToLabel } from "@/lib/mood-store";
 
 export const Route = createFileRoute("/me")({
