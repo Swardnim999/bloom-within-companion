@@ -30,7 +30,7 @@ const toneFor = (m: string | null) =>
   (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
 function AllEntriesScreen() {
-  const { entries, remove } = useJournalEntries();
+  const { entries, hydrated, remove } = useJournalEntries();
   const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
