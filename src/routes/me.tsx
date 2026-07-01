@@ -115,9 +115,17 @@ function MeScreen() {
   const profile = useProfile();
   const name = displayName(profile, "friend");
   const { entries: journal } = useJournalEntries();
+  const journalDays = countCurrentMonthJournalDays(journal);
+  const navigate = useNavigate();
   const habitItems = habits.map((h) =>
     h.key === "journal"
-      ? { ...h, value: journal.length === 0 ? "—" : `${journal.length}` }
+      ? {
+          ...h,
+          value:
+            journalDays === 0
+              ? "No journal moments yet"
+              : `${journalDays} journal days`,
+        }
       : h,
   );
   return (
