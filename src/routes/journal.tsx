@@ -336,7 +336,7 @@ function JournalScreen() {
             </span>
           </div>
           <div className="space-y-2.5">
-            {recentEntries.length === 0 && (
+            {hydrated && recentEntries.length === 0 && (
               <div className="glass rounded-2xl p-4 text-center text-[12px] italic text-muted-foreground shadow-soft">
                 Your first words will bloom here.
               </div>
