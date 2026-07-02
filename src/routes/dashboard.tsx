@@ -276,10 +276,14 @@ function HomeDashboard() {
                       {g.label}
                     </p>
                     <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                      {g.items.map((s) => {
+                      {[...g.items].sort(
+                        (a, b) =>
+                          Number(symptoms.includes(b)) - Number(symptoms.includes(a)),
+                      ).map((s) => {
                         const active = symptoms.includes(s);
                         return (
                           <motion.button
+                            layout
                             whileTap={{ scale: 0.94 }}
                             key={s}
                             onClick={() => toggleSymptom(s)}
@@ -295,6 +299,7 @@ function HomeDashboard() {
                         );
                       })}
                     </div>
+
                   </div>
                 ))}
               </div>
