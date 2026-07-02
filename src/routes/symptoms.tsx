@@ -120,8 +120,9 @@ function SymptomsScreen() {
           </p>
         </motion.section>
 
-        {CATEGORIES.map((cat, idx) => {
-          const Icon = cat.icon;
+        {SYMPTOM_GROUPS.map((cat, idx) => {
+          const Icon = CATEGORY_ICONS[cat.key];
+
           return (
             <motion.section
               key={cat.key}
