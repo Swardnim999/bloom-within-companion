@@ -26,68 +26,14 @@ const fadeUp = {
   }),
 };
 
-type Category = {
-  key: "physical" | "emotional" | "wellness";
-  label: string;
-  whisper: string;
-  icon: React.ComponentType<{ className?: string }>;
-  symptoms: string[];
+import { SYMPTOM_GROUPS, type SymptomCategory } from "@/lib/symptom-catalog";
+
+const CATEGORY_ICONS: Record<SymptomCategory, React.ComponentType<{ className?: string }>> = {
+  physical: Flower2,
+  emotional: Heart,
+  wellness: Sparkles,
 };
 
-const CATEGORIES: Category[] = [
-  {
-    key: "physical",
-    label: "Physical",
-    whisper: "What your body is whispering",
-    icon: Flower2,
-    symptoms: [
-      "cramps",
-      "bloating",
-      "headache",
-      "tender breasts",
-      "acne",
-      "fatigue",
-      "cravings",
-      "lower back ache",
-      "nausea",
-      "dizziness",
-    ],
-  },
-  {
-    key: "emotional",
-    label: "Emotional",
-    whisper: "What your heart is holding",
-    icon: Heart,
-    symptoms: [
-      "calm",
-      "tender",
-      "anxious",
-      "irritable",
-      "tearful",
-      "joyful",
-      "overwhelmed",
-      "hopeful",
-      "lonely",
-      "grateful",
-    ],
-  },
-  {
-    key: "wellness",
-    label: "Wellness",
-    whisper: "How you are caring for yourself",
-    icon: Sparkles,
-    symptoms: [
-      "restful sleep",
-      "hydrated",
-      "gentle movement",
-      "nourished",
-      "mindful breath",
-      "screen-free time",
-      "time outdoors",
-      "warm bath",
-    ],
-  },
-];
 
 import {
   getSymptomsFor,
@@ -174,8 +120,9 @@ function SymptomsScreen() {
           </p>
         </motion.section>
 
-        {CATEGORIES.map((cat, idx) => {
-          const Icon = cat.icon;
+        {SYMPTOM_GROUPS.map((cat, idx) => {
+          const Icon = CATEGORY_ICONS[cat.key];
+
           return (
             <motion.section
               key={cat.key}
@@ -200,7 +147,8 @@ function SymptomsScreen() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {[...cat.symptoms].sort(
+                {[...cat.items].sort(
+
                   (a, b) => Number(selected.includes(b)) - Number(selected.includes(a)),
                 ).map((s) => {
                   const active = selected.includes(s);
