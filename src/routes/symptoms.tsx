@@ -147,7 +147,8 @@ function SymptomsScreen() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {[...cat.symptoms].sort(
+                {[...cat.items].sort(
+
                   (a, b) => Number(selected.includes(b)) - Number(selected.includes(a)),
                 ).map((s) => {
                   const active = selected.includes(s);
