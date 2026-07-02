@@ -1,17 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
-import { ArrowLeft, BookHeart, Flower2, Trash2, X } from "lucide-react";
-import { useState } from "react";
-import { useJournalEntries, type JournalEntry, relativeDateLabel } from "@/lib/journal-store";
+import { ArrowLeft, BookHeart, ChevronDown } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
 export const Route = createFileRoute("/journal/all")({
   component: AllEntriesScreen,
   head: () => ({
     meta: [
-      { title: "Bloom — all journal entries" },
+      { title: "Bloom — journal history" },
       {
         name: "description",
-        content: "Your complete journal history. Every moment, gently held.",
+        content: "Your complete journal history, gently held month by month.",
       },
     ],
   }),
@@ -29,16 +29,87 @@ const MOOD_TONES: Record<string, string> = {
 const toneFor = (m: string | null) =>
   (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
-function AllEntriesScreen() {
-  const { entries, hydrated, remove } = useJournalEntries();
-  const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+function formatDay(ts: number) {
+  return new Date(ts).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
 
-  const handleDelete = (id: string) => {
-    void remove(id);
-    setConfirmDeleteId(null);
-    setOpenEntry((curr) => (curr?.id === id ? null : curr));
-  };
+function monthKey(ts: number) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}`;
+}
+
+function monthLabel(ts: number) {
+  return new Date(ts).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+function groupByMonth(entries: JournalEntry[]): Array<{ key: string; label: string; entries: JournalEntry[] }> {
+  const sorted = [...entries].sort((a, b) => b.createdAt - a.createdAt);
+  const groups: Array<{ key: string; label: string; entries: JournalEntry[] }> = [];
+  const index = new Map<string, number>();
+  for (const e of sorted) {
+    const k = monthKey(e.createdAt);
+    if (!index.has(k)) {
+      index.set(k, groups.length);
+      groups.push({ key: k, label: monthLabel(e.createdAt), entries: [] });
+    }
+    groups[index.get(k)!].entries.push(e);
+  }
+  return groups;
+}
+
+function EntryCard({ entry }: { entry: JournalEntry }) {
+  const [expanded, setExpanded] = useState(false);
+  const tone = toneFor(entry.mood);
+  const isLong = entry.text.length > 140 || entry.text.includes("\n");
+
+  return (
+    <motion.button
+      layout
+      onClick={() => setExpanded((v) => !v)}
+      whileTap={{ scale: 0.99 }}
+      className="glass relative flex w-full items-start gap-3 overflow-hidden rounded-2xl p-4 text-left shadow-soft"
+    >
+      <div className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-60`} />
+      <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 text-primary shadow-soft dark:bg-white/10">
+        <BookHeart className="h-4 w-4" strokeWidth={1.6} />
+      </div>
+      <div className="relative z-10 min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            {formatDay(entry.createdAt)}
+          </p>
+          {entry.mood && (
+            <span className="text-[10px] capitalize text-muted-foreground/80">· {entry.mood}</span>
+          )}
+        </div>
+        <p
+          className={`mt-1 whitespace-pre-wrap text-sm leading-snug text-foreground ${
+            expanded ? "" : "line-clamp-2"
+          }`}
+        >
+          {entry.text}
+        </p>
+        {isLong && (
+          <div className="mt-1.5 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+            <ChevronDown
+              className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
+              strokeWidth={2}
+            />
+            {expanded ? "Less" : "Read more"}
+          </div>
+        )}
+      </div>
+    </motion.button>
+  );
+}
+
+function AllEntriesScreen() {
+  const { entries, hydrated } = useJournalEntries();
+  const groups = useMemo(() => groupByMonth(entries), [entries]);
 
   return (
     <div className="relative min-h-screen overflow-hidden pb-16">
@@ -66,7 +137,7 @@ function AllEntriesScreen() {
             </p>
             <h1 className="mt-1 font-display text-2xl font-medium leading-tight">
               <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
-                All entries
+                Journal history
               </span>
             </h1>
           </div>
@@ -80,161 +151,35 @@ function AllEntriesScreen() {
           </span>
         </div>
 
-        <div className="space-y-2.5">
-          {hydrated && entries.length === 0 && (
-            <div className="glass rounded-2xl p-6 text-center text-[12px] italic text-muted-foreground shadow-soft">
-              No moments yet. Your first words will bloom here, gently.
-            </div>
-          )}
-          {entries.map((e) => {
-            const tone = toneFor(e.mood);
-            const isConfirming = confirmDeleteId === e.id;
-            return (
-              <motion.div
-                key={e.id}
+        {hydrated && entries.length === 0 && (
+          <div className="glass rounded-2xl p-6 text-center text-[12px] italic text-muted-foreground shadow-soft">
+            No moments yet. Your first words will bloom here, gently.
+          </div>
+        )}
+
+        <div className="space-y-6">
+          <AnimatePresence initial={false}>
+            {groups.map((group) => (
+              <motion.section
+                key={group.key}
                 layout
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => !isConfirming && setOpenEntry(e)}
-                className="glass relative flex items-start gap-3 overflow-hidden rounded-2xl p-4 shadow-soft cursor-pointer"
+                exit={{ opacity: 0 }}
               >
-                <div
-                  className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-60`}
-                />
-                <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 text-primary shadow-soft dark:bg-white/10">
-                  <BookHeart className="h-4 w-4" strokeWidth={1.6} />
+                <h2 className="mb-2 px-1 font-display text-sm text-muted-foreground">
+                  {group.label}
+                </h2>
+                <div className="space-y-2.5">
+                  {group.entries.map((e) => (
+                    <EntryCard key={e.id} entry={e} />
+                  ))}
                 </div>
-                <div className="relative z-10 min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      {relativeDateLabel(e.createdAt)}
-                    </p>
-                    {e.mood && (
-                      <span className="text-[10px] capitalize text-muted-foreground/80">
-                        · {e.mood}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 truncate text-sm leading-snug text-foreground">
-                    {e.text}
-                  </p>
-                </div>
-                <div
-                  className="relative z-10 flex shrink-0 items-center"
-                  onClick={(ev) => ev.stopPropagation()}
-                >
-                  {isConfirming ? (
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleDelete(e.id)}
-                        className="rounded-full bg-rose-400/90 px-2.5 py-1 text-[10px] font-medium text-white shadow-soft"
-                      >
-                        Release
-                      </button>
-                      <button
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="rounded-full bg-white/60 px-2.5 py-1 text-[10px] text-foreground shadow-soft dark:bg-white/10"
-                      >
-                        Keep
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => setConfirmDeleteId(e.id)}
-                      aria-label="Delete entry"
-                      className="flex h-7 w-7 items-center justify-center rounded-full bg-white/60 text-muted-foreground shadow-soft transition hover:text-rose-400 dark:bg-white/10"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-                    </button>
-                  )}
-                </div>
-              </motion.div>
-            );
-          })}
+              </motion.section>
+            ))}
+          </AnimatePresence>
         </div>
       </main>
-
-      <AnimatePresence>
-        {openEntry && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 flex items-end justify-center bg-black/30 backdrop-blur-sm sm:items-center"
-            onClick={() => setOpenEntry(null)}
-          >
-            <motion.div
-              initial={{ y: 40, opacity: 0, scale: 0.98 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 30, opacity: 0 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass relative w-full max-w-md overflow-hidden rounded-t-[2rem] p-6 shadow-float sm:m-5 sm:rounded-[2rem]"
-            >
-              <div
-                className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${toneFor(openEntry.mood)} opacity-50`}
-              />
-              <Flower2 className="pointer-events-none absolute -bottom-6 -right-6 h-32 w-32 text-white/20" strokeWidth={1} />
-              <div className="relative">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-                      {new Date(openEntry.createdAt).toLocaleDateString("en-US", {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                      })}
-                    </p>
-                    {openEntry.mood && (
-                      <p className="mt-1 font-display text-lg capitalize text-foreground">
-                        Feeling {openEntry.mood}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setOpenEntry(null)}
-                    aria-label="Close"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/60 text-muted-foreground shadow-soft dark:bg-white/10"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="mt-4 max-h-[55vh] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                  {openEntry.text}
-                </div>
-                <div className="mt-5 flex items-center justify-end gap-2">
-                  {confirmDeleteId === openEntry.id ? (
-                    <>
-                      <button
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="rounded-full bg-white/60 px-3 py-1.5 text-[11px] text-foreground shadow-soft dark:bg-white/10"
-                      >
-                        Keep
-                      </button>
-                      <button
-                        onClick={() => handleDelete(openEntry.id)}
-                        className="rounded-full bg-rose-400/90 px-3 py-1.5 text-[11px] font-medium text-white shadow-soft"
-                      >
-                        Release entry
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      onClick={() => setConfirmDeleteId(openEntry.id)}
-                      className="flex items-center gap-1.5 rounded-full bg-white/60 px-3 py-1.5 text-[11px] text-muted-foreground shadow-soft transition hover:text-rose-400 dark:bg-white/10"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Delete
-                    </button>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
