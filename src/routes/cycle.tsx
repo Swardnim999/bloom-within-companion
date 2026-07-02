@@ -715,7 +715,11 @@ function CycleScreen() {
                               {g.label}
                             </p>
                             <div className="flex flex-wrap gap-1.5">
-                              {g.items.map((s) => {
+                              {[...g.items].sort(
+                                (a, b) =>
+                                  Number(draft.symptoms.includes(b)) -
+                                  Number(draft.symptoms.includes(a)),
+                              ).map((s) => {
                                 const active = draft.symptoms.includes(s);
                                 return (
                                   <button
@@ -739,6 +743,7 @@ function CycleScreen() {
                                 );
                               })}
                             </div>
+
                           </div>
                         ))}
                       </div>

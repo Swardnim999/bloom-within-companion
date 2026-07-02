@@ -200,10 +200,13 @@ function SymptomsScreen() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {cat.symptoms.map((s) => {
+                {[...cat.symptoms].sort(
+                  (a, b) => Number(selected.includes(b)) - Number(selected.includes(a)),
+                ).map((s) => {
                   const active = selected.includes(s);
                   return (
                     <motion.button
+                      layout
                       whileTap={{ scale: 0.94 }}
                       key={s}
                       onClick={() => toggle(s)}
@@ -219,6 +222,7 @@ function SymptomsScreen() {
                   );
                 })}
               </div>
+
             </motion.section>
           );
         })}
