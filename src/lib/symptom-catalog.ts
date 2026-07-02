@@ -1,16 +1,22 @@
 // Single source of truth for symptom options across the app.
-// Mirrors the Dashboard catalogue exactly.
+// Every screen (Dashboard, Cycle, Daily Reflection, Calendar day details,
+// and any symptom picker) MUST read from these lists — do not hardcode
+// symptoms elsewhere.
 
-export type SymptomCategory = "physical" | "emotional" | "self-care";
+export type SymptomCategory = "physical" | "emotional" | "wellness";
 
-export const SYMPTOM_GROUPS: {
+export type SymptomGroup = {
   key: SymptomCategory;
   label: string;
+  whisper: string;
   items: string[];
-}[] = [
+};
+
+export const SYMPTOM_GROUPS: SymptomGroup[] = [
   {
     key: "physical",
     label: "Physical",
+    whisper: "What your body is whispering",
     items: [
       "cramps",
       "bloating",
@@ -19,11 +25,15 @@ export const SYMPTOM_GROUPS: {
       "acne",
       "fatigue",
       "cravings",
+      "lower back ache",
+      "nausea",
+      "dizziness",
     ],
   },
   {
     key: "emotional",
     label: "Emotional",
+    whisper: "What your heart is holding",
     items: [
       "calm",
       "tender",
@@ -31,19 +41,25 @@ export const SYMPTOM_GROUPS: {
       "irritable",
       "tearful",
       "joyful",
+      "overwhelmed",
       "hopeful",
+      "lonely",
+      "grateful",
     ],
   },
   {
-    key: "self-care",
-    label: "Self-Care",
+    key: "wellness",
+    label: "Wellness",
+    whisper: "How you are caring for yourself",
     items: [
       "restful sleep",
       "hydrated",
       "gentle movement",
       "nourished",
       "mindful breath",
+      "screen-free time",
       "time outdoors",
+      "warm bath",
     ],
   },
 ];
