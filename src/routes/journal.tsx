@@ -411,7 +411,7 @@ function JournalScreen() {
           </div>
           {hasMore && (
             <Link
-              to="/journal/all"
+              to="/moments-kept"
               className="glass mt-3 flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[12px] font-medium text-foreground shadow-soft transition hover:text-petal"
             >
               View all entries
