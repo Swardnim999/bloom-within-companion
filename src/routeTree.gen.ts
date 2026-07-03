@@ -24,7 +24,6 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as CycleRouteImport } from './routes/cycle'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as JournalAllRouteImport } from './routes/journal.all'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -101,18 +100,13 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const JournalAllRoute = JournalAllRouteImport.update({
-  id: '/all',
-  path: '/all',
-  getParentRoute: () => JournalRoute,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cycle': typeof CycleRoute
   '/dashboard': typeof DashboardRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/journal': typeof JournalRouteWithChildren
+  '/journal': typeof JournalRoute
   '/me': typeof MeRoute
   '/moments-kept': typeof MomentsKeptRoute
   '/onboarding': typeof OnboardingRoute
@@ -123,14 +117,13 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/symptoms': typeof SymptomsRoute
   '/welcome': typeof WelcomeRoute
-  '/journal/all': typeof JournalAllRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cycle': typeof CycleRoute
   '/dashboard': typeof DashboardRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/journal': typeof JournalRouteWithChildren
+  '/journal': typeof JournalRoute
   '/me': typeof MeRoute
   '/moments-kept': typeof MomentsKeptRoute
   '/onboarding': typeof OnboardingRoute
@@ -141,7 +134,6 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/symptoms': typeof SymptomsRoute
   '/welcome': typeof WelcomeRoute
-  '/journal/all': typeof JournalAllRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -149,7 +141,7 @@ export interface FileRoutesById {
   '/cycle': typeof CycleRoute
   '/dashboard': typeof DashboardRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/journal': typeof JournalRouteWithChildren
+  '/journal': typeof JournalRoute
   '/me': typeof MeRoute
   '/moments-kept': typeof MomentsKeptRoute
   '/onboarding': typeof OnboardingRoute
@@ -160,7 +152,6 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/symptoms': typeof SymptomsRoute
   '/welcome': typeof WelcomeRoute
-  '/journal/all': typeof JournalAllRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -180,7 +171,6 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/symptoms'
     | '/welcome'
-    | '/journal/all'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -198,7 +188,6 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/symptoms'
     | '/welcome'
-    | '/journal/all'
   id:
     | '__root__'
     | '/'
@@ -216,7 +205,6 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/symptoms'
     | '/welcome'
-    | '/journal/all'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -224,7 +212,7 @@ export interface RootRouteChildren {
   CycleRoute: typeof CycleRoute
   DashboardRoute: typeof DashboardRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
-  JournalRoute: typeof JournalRouteWithChildren
+  JournalRoute: typeof JournalRoute
   MeRoute: typeof MeRoute
   MomentsKeptRoute: typeof MomentsKeptRoute
   OnboardingRoute: typeof OnboardingRoute
@@ -344,33 +332,15 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/journal/all': {
-      id: '/journal/all'
-      path: '/all'
-      fullPath: '/journal/all'
-      preLoaderRoute: typeof JournalAllRouteImport
-      parentRoute: typeof JournalRoute
-    }
   }
 }
-
-interface JournalRouteChildren {
-  JournalAllRoute: typeof JournalAllRoute
-}
-
-const JournalRouteChildren: JournalRouteChildren = {
-  JournalAllRoute: JournalAllRoute,
-}
-
-const JournalRouteWithChildren =
-  JournalRoute._addFileChildren(JournalRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CycleRoute: CycleRoute,
   DashboardRoute: DashboardRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
-  JournalRoute: JournalRouteWithChildren,
+  JournalRoute: JournalRoute,
   MeRoute: MeRoute,
   MomentsKeptRoute: MomentsKeptRoute,
   OnboardingRoute: OnboardingRoute,
