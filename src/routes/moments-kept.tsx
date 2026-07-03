@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 import { useProfile } from "@/lib/profile-store";
 
-export const Route = createFileRoute("/journal/all")({
+export const Route = createFileRoute("/moments-kept")({
   component: MomentsKeptScreen,
   head: () => ({
     meta: [
