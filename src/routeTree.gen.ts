@@ -17,6 +17,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as MomentsKeptRouteImport } from './routes/moments-kept'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as JournalRouteImport } from './routes/journal'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
@@ -65,6 +66,11 @@ const OnboardingRoute = OnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MomentsKeptRoute = MomentsKeptRouteImport.update({
+  id: '/moments-kept',
+  path: '/moments-kept',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MeRoute = MeRouteImport.update({
   id: '/me',
   path: '/me',
@@ -108,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/journal': typeof JournalRouteWithChildren
   '/me': typeof MeRoute
+  '/moments-kept': typeof MomentsKeptRoute
   '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -125,6 +132,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/journal': typeof JournalRouteWithChildren
   '/me': typeof MeRoute
+  '/moments-kept': typeof MomentsKeptRoute
   '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -143,6 +151,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/journal': typeof JournalRouteWithChildren
   '/me': typeof MeRoute
+  '/moments-kept': typeof MomentsKeptRoute
   '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -162,6 +171,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/journal'
     | '/me'
+    | '/moments-kept'
     | '/onboarding'
     | '/profile'
     | '/reset-password'
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/journal'
     | '/me'
+    | '/moments-kept'
     | '/onboarding'
     | '/profile'
     | '/reset-password'
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/journal'
     | '/me'
+    | '/moments-kept'
     | '/onboarding'
     | '/profile'
     | '/reset-password'
@@ -214,6 +226,7 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   JournalRoute: typeof JournalRouteWithChildren
   MeRoute: typeof MeRoute
+  MomentsKeptRoute: typeof MomentsKeptRoute
   OnboardingRoute: typeof OnboardingRoute
   ProfileRoute: typeof ProfileRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -280,6 +293,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/moments-kept': {
+      id: '/moments-kept'
+      path: '/moments-kept'
+      fullPath: '/moments-kept'
+      preLoaderRoute: typeof MomentsKeptRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/me': {
@@ -352,6 +372,7 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   JournalRoute: JournalRouteWithChildren,
   MeRoute: MeRoute,
+  MomentsKeptRoute: MomentsKeptRoute,
   OnboardingRoute: OnboardingRoute,
   ProfileRoute: ProfileRoute,
   ResetPasswordRoute: ResetPasswordRoute,
@@ -364,13 +385,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}
