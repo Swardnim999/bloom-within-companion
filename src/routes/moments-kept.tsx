@@ -129,8 +129,7 @@ function MomentsKeptScreen() {
   const isExpanded = (key: string) =>
     collapsed[key] !== undefined ? !collapsed[key] : key === currentKey;
 
-  const cycleFor = (ts: number) =>
-    cycleInfoFor(ts, profile.lastPeriod, profile.cycleLengthDays, profile.periodLengthDays);
+  const cycleFor = (ts: number) => cycleInfoAt(ts, profile);
 
   const handleDelete = (id: string) => {
     void remove(id);
