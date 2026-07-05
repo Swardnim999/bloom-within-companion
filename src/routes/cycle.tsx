@@ -324,10 +324,10 @@ function CycleScreen() {
             </div>
             <div className="flex-1 text-primary-foreground">
               <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">
-                Ovulation phase
+                {hero.label}
               </p>
               <p className="mt-2 font-display text-lg leading-snug">
-                You are blooming. Energy peaks today.
+                {hero.title}
               </p>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] backdrop-blur">
                 <Sparkles className="h-3 w-3" />
