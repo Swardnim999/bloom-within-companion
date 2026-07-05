@@ -64,6 +64,19 @@ function HomeDashboard() {
   const nextPeriodLabel = profile.lastPeriod
     ? profile.nextPeriodDate.toLocaleDateString(undefined, { month: "long", day: "numeric" })
     : "—";
+  const hero = heroFor(profile);
+  const fertile = fertileWindow(profile);
+  const fertileLabel = fertile
+    ? `${fertile.start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fertile.end.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+    : "—";
+  const fertileHeadline =
+    hero.kind === "ovulation"
+      ? "Peak"
+      : hero.kind === "fertile"
+      ? "High"
+      : hero.kind === "period" || hero.kind === "predicted"
+      ? "Low"
+      : "Rising";
 
 
   const toggleSymptom = (s: string) => {
