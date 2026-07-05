@@ -63,27 +63,7 @@ function groupByMonth(entries: JournalEntry[]) {
   return groups;
 }
 
-function cycleInfoFor(
-  ts: number,
-  lastPeriod: Date | undefined,
-  cycleLengthDays: number,
-  periodLengthDays: number,
-): { day: number; phase: string } | null {
-  if (!lastPeriod) return null;
-  const lp = new Date(lastPeriod);
-  lp.setHours(0, 0, 0, 0);
-  const d = new Date(ts);
-  d.setHours(0, 0, 0, 0);
-  const diff = Math.floor((d.getTime() - lp.getTime()) / 86400000);
-  if (diff < 0) return null;
-  const positive = ((diff % cycleLengthDays) + cycleLengthDays) % cycleLengthDays;
-  const day = positive + 1;
-  let phase = "Luteal phase";
-  if (day <= periodLengthDays) phase = "Menstrual phase";
-  else if (day <= 13) phase = "Follicular phase";
-  else if (day === 14) phase = "Ovulation";
-  return { day, phase };
-}
+// Cycle info is derived from the shared cycle module (single source of truth).
 
 function EntryCard({
   entry,
