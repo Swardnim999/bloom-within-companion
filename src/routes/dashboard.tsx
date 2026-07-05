@@ -21,6 +21,7 @@ import { useTodayMood } from "@/lib/mood-store";
 import { useTodaySymptoms } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile, displayName } from "@/lib/profile-store";
+import { heroFor, fertileWindow } from "@/lib/cycle";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 14 },
