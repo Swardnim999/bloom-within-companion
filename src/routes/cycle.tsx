@@ -71,7 +71,7 @@ const fadeUp = {
 };
 
 
-type DayKind = "period" | "fertile" | "ovulation" | "predicted" | "none";
+type DayKind = SharedDayKind;
 
 type DayDraft = {
   mood: string;
