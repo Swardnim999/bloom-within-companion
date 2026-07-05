@@ -30,6 +30,15 @@ import { useTodaySymptoms, setSymptomsFor, getSymptomsFor } from "@/lib/symptoms
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile } from "@/lib/profile-store";
 import {
+  kindFor as sharedKindFor,
+  cycleDayFor as sharedCycleDayFor,
+  phaseLabel as sharedPhaseLabel,
+  periodStatusFor as sharedPeriodStatusFor,
+  heroFor as sharedHeroFor,
+  fertileWindow as sharedFertileWindow,
+  type DayKind as SharedDayKind,
+} from "@/lib/cycle";
+import {
   getNotesFor,
   setNotesFor,
   getOnPeriodFor,
