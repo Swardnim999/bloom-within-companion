@@ -130,50 +130,18 @@ function CycleScreen() {
   const isViewingCurrentMonth =
     viewYear === today.getFullYear() && viewMonth === today.getMonth();
 
-  // Anchor: actual calendar date for day 1 of the current cycle
-  const periodStartDate = useMemo(() => {
-    const d = new Date(today);
-    d.setDate(today.getDate() - (cycleDay - 1));
-    d.setHours(0, 0, 0, 0);
-    return d;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cycleDay]);
-
-  const ovulationOffset = cycleLength - 14; // ovulation ≈ 14 days before next period
-  const fertileOffsets = useMemo(
-    () => new Set([-4, -3, -2, 1, 2].map((d) => ovulationOffset + d)),
-    [ovulationOffset],
-  );
-
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstWeekday = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun
 
-  const diffFromAnchor = (date: number) => {
-    const d = new Date(viewYear, viewMonth, date);
-    d.setHours(0, 0, 0, 0);
-    return Math.floor((d.getTime() - periodStartDate.getTime()) / 86400000);
-  };
-
-  const getKind = (date: number): DayKind => {
-    const diff = diffFromAnchor(date);
-    const pos = ((diff % cycleLength) + cycleLength) % cycleLength;
-    if (pos < periodLength) {
-      // Current cycle's period (0 <= diff < cycleLength) is actual; others predicted
-      return diff >= 0 && diff < cycleLength ? "period" : "predicted";
-    }
-    if (pos === ovulationOffset) return "ovulation";
-    if (fertileOffsets.has(pos)) return "fertile";
-    return "none";
-  };
-
-  const getCycleDayFor = (date: number) => {
-    const diff = diffFromAnchor(date);
-    return (((diff % cycleLength) + cycleLength) % cycleLength) + 1;
-  };
+  const getKind = (date: number): DayKind =>
+    sharedKindFor(new Date(viewYear, viewMonth, date), profile);
+  const getCycleDayFor = (date: number): number =>
+    sharedCycleDayFor(new Date(viewYear, viewMonth, date), profile) ?? 1;
 
   const monthName = new Date(viewYear, viewMonth, 1).toLocaleString("default", {
     month: "long",
   });
+  const hero = sharedHeroFor(profile);
   const daysToNext = Math.max(0, cycleLength - cycleDay);
 
   const ringProgress = useMemo(() => (cycleDay / cycleLength) * 100, [cycleDay, cycleLength]);
