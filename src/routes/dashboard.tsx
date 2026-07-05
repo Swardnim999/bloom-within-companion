@@ -21,6 +21,7 @@ import { useTodayMood } from "@/lib/mood-store";
 import { useTodaySymptoms } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile, displayName } from "@/lib/profile-store";
+import { heroFor, fertileWindow } from "@/lib/cycle";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 14 },
@@ -63,6 +64,19 @@ function HomeDashboard() {
   const nextPeriodLabel = profile.lastPeriod
     ? profile.nextPeriodDate.toLocaleDateString(undefined, { month: "long", day: "numeric" })
     : "—";
+  const hero = heroFor(profile);
+  const fertile = fertileWindow(profile);
+  const fertileLabel = fertile
+    ? `${fertile.start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fertile.end.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+    : "—";
+  const fertileHeadline =
+    hero.kind === "ovulation"
+      ? "Peak"
+      : hero.kind === "fertile"
+      ? "High"
+      : hero.kind === "period" || hero.kind === "predicted"
+      ? "Low"
+      : "Rising";
 
 
   const toggleSymptom = (s: string) => {
@@ -157,13 +171,13 @@ function HomeDashboard() {
             <div className="text-primary-foreground">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white/25 px-3 py-1 text-[11px] backdrop-blur">
                 <Sparkles className="h-3 w-3" />
-                Ovulation phase
+                {hero.label}
               </div>
               <p className="mt-3 font-display text-lg leading-snug">
-                You are in your most radiant week.
+                {hero.title}
               </p>
               <p className="mt-1 text-xs opacity-85">
-                Energy is rising — be kind to yourself.
+                {hero.subtitle}
               </p>
             </div>
           </div>
@@ -197,8 +211,8 @@ function HomeDashboard() {
               <Flower2 className="h-3.5 w-3.5 text-lavender" />
               <span className="text-[11px] uppercase tracking-wider">Fertile</span>
             </div>
-            <p className="mt-3 font-display text-2xl">High</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Window · May 19 – 24</p>
+            <p className="mt-3 font-display text-2xl">{fertileHeadline}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Window · {fertileLabel}</p>
           </motion.div>
         </section>
 

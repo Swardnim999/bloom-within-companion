@@ -30,6 +30,15 @@ import { useTodaySymptoms, setSymptomsFor, getSymptomsFor } from "@/lib/symptoms
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile } from "@/lib/profile-store";
 import {
+  kindFor as sharedKindFor,
+  cycleDayFor as sharedCycleDayFor,
+  phaseLabel as sharedPhaseLabel,
+  periodStatusFor as sharedPeriodStatusFor,
+  heroFor as sharedHeroFor,
+  fertileWindow as sharedFertileWindow,
+  type DayKind as SharedDayKind,
+} from "@/lib/cycle";
+import {
   getNotesFor,
   setNotesFor,
   getOnPeriodFor,
@@ -62,7 +71,7 @@ const fadeUp = {
 };
 
 
-type DayKind = "period" | "fertile" | "ovulation" | "predicted" | "none";
+type DayKind = SharedDayKind;
 
 type DayDraft = {
   mood: string;
@@ -121,50 +130,18 @@ function CycleScreen() {
   const isViewingCurrentMonth =
     viewYear === today.getFullYear() && viewMonth === today.getMonth();
 
-  // Anchor: actual calendar date for day 1 of the current cycle
-  const periodStartDate = useMemo(() => {
-    const d = new Date(today);
-    d.setDate(today.getDate() - (cycleDay - 1));
-    d.setHours(0, 0, 0, 0);
-    return d;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cycleDay]);
-
-  const ovulationOffset = cycleLength - 14; // ovulation ≈ 14 days before next period
-  const fertileOffsets = useMemo(
-    () => new Set([-4, -3, -2, 1, 2].map((d) => ovulationOffset + d)),
-    [ovulationOffset],
-  );
-
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstWeekday = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun
 
-  const diffFromAnchor = (date: number) => {
-    const d = new Date(viewYear, viewMonth, date);
-    d.setHours(0, 0, 0, 0);
-    return Math.floor((d.getTime() - periodStartDate.getTime()) / 86400000);
-  };
-
-  const getKind = (date: number): DayKind => {
-    const diff = diffFromAnchor(date);
-    const pos = ((diff % cycleLength) + cycleLength) % cycleLength;
-    if (pos < periodLength) {
-      // Current cycle's period (0 <= diff < cycleLength) is actual; others predicted
-      return diff >= 0 && diff < cycleLength ? "period" : "predicted";
-    }
-    if (pos === ovulationOffset) return "ovulation";
-    if (fertileOffsets.has(pos)) return "fertile";
-    return "none";
-  };
-
-  const getCycleDayFor = (date: number) => {
-    const diff = diffFromAnchor(date);
-    return (((diff % cycleLength) + cycleLength) % cycleLength) + 1;
-  };
+  const getKind = (date: number): DayKind =>
+    sharedKindFor(new Date(viewYear, viewMonth, date), profile);
+  const getCycleDayFor = (date: number): number =>
+    sharedCycleDayFor(new Date(viewYear, viewMonth, date), profile) ?? 1;
 
   const monthName = new Date(viewYear, viewMonth, 1).toLocaleString("default", {
     month: "long",
   });
+  const hero = sharedHeroFor(profile);
   const daysToNext = Math.max(0, cycleLength - cycleDay);
 
   const ringProgress = useMemo(() => (cycleDay / cycleLength) * 100, [cycleDay, cycleLength]);
@@ -347,10 +324,10 @@ function CycleScreen() {
             </div>
             <div className="flex-1 text-primary-foreground">
               <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">
-                Ovulation phase
+                {hero.label}
               </p>
               <p className="mt-2 font-display text-lg leading-snug">
-                You are blooming. Energy peaks today.
+                {hero.title}
               </p>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] backdrop-blur">
                 <Sparkles className="h-3 w-3" />
@@ -950,6 +927,8 @@ const SYMPTOM_POOL: Record<DayKind, string[]> = {
   fertile: ["calm", "joyful", "hopeful", "gentle movement"],
   ovulation: ["joyful", "hopeful", "calm", "gentle movement"],
   predicted: ["bloating", "cravings", "fatigue", "tender"],
+  follicular: ["calm", "hopeful", "gentle movement", "restful sleep"],
+  luteal: ["bloating", "cravings", "fatigue", "tender"],
   none: ["calm", "restful sleep", "hydrated", "mindful breath"],
 };
 
@@ -977,31 +956,18 @@ const NOTES_POOL: Record<DayKind, string[]> = {
     "Quiet productivity and a good morning stretch.",
     "Long walk, deep breath, peaceful mind.",
   ],
+  follicular: [
+    "A fresh chapter — light and curious.",
+    "Reaching outward with soft courage today.",
+  ],
+  luteal: [
+    "Inward season. Tenderness is welcome here.",
+    "Slower rhythms, warmer meals, kinder self-talk.",
+  ],
 };
 
-function phaseLabelFor(kind: DayKind, cycleDay: number) {
-  if (kind === "period") return "Menstrual phase";
-  if (kind === "ovulation") return "Ovulation";
-  if (kind === "fertile") return "Fertile window";
-  if (kind === "predicted") return "Predicted period";
-  if (cycleDay <= 13) return "Follicular phase";
-  return "Luteal phase";
-}
-
-function periodStatusFor(kind: DayKind) {
-  switch (kind) {
-    case "period":
-      return "On your period";
-    case "ovulation":
-      return "Ovulating today";
-    case "fertile":
-      return "High fertility";
-    case "predicted":
-      return "Predicted period";
-    default:
-      return "No bleeding";
-  }
-}
+const phaseLabelFor = (kind: DayKind, cycleDay: number) => sharedPhaseLabel(kind, cycleDay);
+const periodStatusFor = (kind: DayKind) => sharedPeriodStatusFor(kind);
 
 function pick<T>(arr: readonly T[], seed: number) {
   return arr[seed % arr.length];
