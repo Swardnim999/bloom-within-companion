@@ -966,29 +966,8 @@ const NOTES_POOL: Record<DayKind, string[]> = {
   ],
 };
 
-function phaseLabelFor(kind: DayKind, cycleDay: number) {
-  if (kind === "period") return "Menstrual phase";
-  if (kind === "ovulation") return "Ovulation";
-  if (kind === "fertile") return "Fertile window";
-  if (kind === "predicted") return "Predicted period";
-  if (cycleDay <= 13) return "Follicular phase";
-  return "Luteal phase";
-}
-
-function periodStatusFor(kind: DayKind) {
-  switch (kind) {
-    case "period":
-      return "On your period";
-    case "ovulation":
-      return "Ovulating today";
-    case "fertile":
-      return "High fertility";
-    case "predicted":
-      return "Predicted period";
-    default:
-      return "No bleeding";
-  }
-}
+const phaseLabelFor = (kind: DayKind, cycleDay: number) => sharedPhaseLabel(kind, cycleDay);
+const periodStatusFor = (kind: DayKind) => sharedPeriodStatusFor(kind);
 
 function pick<T>(arr: readonly T[], seed: number) {
   return arr[seed % arr.length];
