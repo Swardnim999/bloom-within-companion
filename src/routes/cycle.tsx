@@ -959,6 +959,8 @@ const SYMPTOM_POOL: Record<DayKind, string[]> = {
   fertile: ["calm", "joyful", "hopeful", "gentle movement"],
   ovulation: ["joyful", "hopeful", "calm", "gentle movement"],
   predicted: ["bloating", "cravings", "fatigue", "tender"],
+  follicular: ["calm", "hopeful", "gentle movement", "restful sleep"],
+  luteal: ["bloating", "cravings", "fatigue", "tender"],
   none: ["calm", "restful sleep", "hydrated", "mindful breath"],
 };
 
