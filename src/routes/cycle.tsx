@@ -988,6 +988,14 @@ const NOTES_POOL: Record<DayKind, string[]> = {
     "Quiet productivity and a good morning stretch.",
     "Long walk, deep breath, peaceful mind.",
   ],
+  follicular: [
+    "A fresh chapter — light and curious.",
+    "Reaching outward with soft courage today.",
+  ],
+  luteal: [
+    "Inward season. Tenderness is welcome here.",
+    "Slower rhythms, warmer meals, kinder self-talk.",
+  ],
 };
 
 function phaseLabelFor(kind: DayKind, cycleDay: number) {
