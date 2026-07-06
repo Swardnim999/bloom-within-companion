@@ -738,7 +738,7 @@ function CycleScreen() {
                           return (
                             <button
                               key={String(opt.key)}
-                              onClick={() => setDraft({ ...draft, onPeriod: opt.key })}
+                              onClick={() => handlePeriodToggle(opt.key)}
                               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${
                                 active
                                   ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
