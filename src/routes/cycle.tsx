@@ -193,7 +193,10 @@ function CycleScreen() {
         note: selectedDetail.note,
         onPeriod: selectedDetail.kind === "period",
       };
-    let next = sharedLabel ? { ...base, mood: sharedLabel } : base;
+    // Period toggle always initializes from the shared cycle calculation so
+    // opening any day reflects the current engine (user can still toggle it).
+    let next = { ...base, onPeriod: selectedDetail.kind === "period" };
+    if (sharedLabel) next = { ...next, mood: sharedLabel };
     if (isToday) next = { ...next, symptoms: todaySymptoms };
     setDraft(next);
     setSaved(false);
