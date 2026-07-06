@@ -101,6 +101,12 @@ function CycleScreen() {
   const [saved, setSaved] = useState(false);
   // Bump to re-read per-day cache after hydration / external changes.
   const [cacheTick, setCacheTick] = useState(0);
+  // Pending "Start Period" confirmation for the currently-selected day.
+  const [pendingPeriod, setPendingPeriod] = useState<{
+    kind: "today" | "earlier" | "later" | "historical";
+    selectedDate: Date;
+    predictedDate: Date | null;
+  } | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
