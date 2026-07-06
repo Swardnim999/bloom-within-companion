@@ -143,6 +143,17 @@ function CycleScreen() {
   });
   const hero = sharedHeroFor(profile);
   const daysToNext = Math.max(0, cycleLength - cycleDay);
+  const fertile = sharedFertileWindow(profile);
+  const fertileLabel = useMemo(() => {
+    if (!fertile) return "—";
+    const t = new Date();
+    t.setHours(0, 0, 0, 0);
+    // Never show "Now" while the user is on their menstrual period.
+    if (hero.kind !== "period" && t >= fertile.start && t <= fertile.end) return "Now";
+    const fmt = (d: Date) =>
+      d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return `${fmt(fertile.start)} – ${fmt(fertile.end)}`;
+  }, [fertile?.start.getTime(), fertile?.end.getTime(), hero.kind]);
 
   const ringProgress = useMemo(() => (cycleDay / cycleLength) * 100, [cycleDay, cycleLength]);
 
