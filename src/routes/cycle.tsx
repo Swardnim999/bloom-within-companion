@@ -25,10 +25,11 @@ import {
   Check,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useTodayMood, setMoodFor, labelToMood, moodToLabel, todayKey } from "@/lib/mood-store";
 import { useTodaySymptoms, setSymptomsFor, getSymptomsFor } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
-import { useProfile } from "@/lib/profile-store";
+import { useProfile, saveProfile, readProfile } from "@/lib/profile-store";
 import {
   kindFor as sharedKindFor,
   cycleDayFor as sharedCycleDayFor,
