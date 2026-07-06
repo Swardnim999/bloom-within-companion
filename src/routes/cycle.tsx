@@ -262,6 +262,84 @@ function CycleScreen() {
     setTimeout(() => setSelectedDate(null), 900);
   };
 
+  /* ─── Start-Period confirmation flow ───────────────────────────────── */
+
+  const startOfDayMs = (d: Date) => {
+    const x = new Date(d);
+    x.setHours(0, 0, 0, 0);
+    return x.getTime();
+  };
+
+  const categorizePeriodDate = (
+    selected: Date,
+  ): "today" | "earlier" | "later" | "historical" => {
+    const s = startOfDayMs(selected);
+    const t = startOfDayMs(new Date());
+    const yesterday = t - 86400000;
+    if (s === t || s === yesterday) return "today";
+    if (s < yesterday) return "historical";
+    const predicted = profile.nextPeriodDate
+      ? startOfDayMs(profile.nextPeriodDate)
+      : t;
+    return s < predicted ? "earlier" : "later";
+  };
+
+  const requestPeriodConfirm = () => {
+    if (selectedDate === null) return;
+    const dateObj = new Date(viewYear, viewMonth, selectedDate);
+    setPendingPeriod({
+      kind: categorizePeriodDate(dateObj),
+      selectedDate: dateObj,
+      predictedDate: profile.lastPeriod ? profile.nextPeriodDate : null,
+    });
+  };
+
+  const confirmPeriodStart = () => {
+    if (!pendingPeriod || selectedDate === null || !draft) return;
+    const key = dateKey(selectedDate);
+    // Capture previous state for undo.
+    const prev = readProfile();
+    const prevOn = getOnPeriodFor(key);
+    const prevLastPeriod = prev.lastPeriod;
+    // Apply: mark day + move the cycle anchor to the selected date.
+    setDraft({ ...draft, onPeriod: true });
+    setOnPeriodFor(key, true);
+    saveProfile({ ...prev, lastPeriod: pendingPeriod.selectedDate });
+    setPendingPeriod(null);
+    toast.success("Cycle updated successfully.", {
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setOnPeriodFor(key, prevOn);
+          saveProfile({ ...readProfile(), lastPeriod: prevLastPeriod });
+          setDraft((d) => (d ? { ...d, onPeriod: prevOn } : d));
+        },
+      },
+    });
+  };
+
+  const cancelPeriodConfirm = () => {
+    setPendingPeriod(null);
+  };
+
+  const handlePeriodToggle = (next: boolean) => {
+    if (!draft) return;
+    // Turning off just clears the flag for that day; no dialog per spec.
+    if (!next) {
+      setDraft({ ...draft, onPeriod: false });
+      if (selectedDate !== null) setOnPeriodFor(dateKey(selectedDate), false);
+      return;
+    }
+    // Not today → On my period: confirm before mutating the cycle engine.
+    requestPeriodConfirm();
+  };
+
+  const fmtDate = (d: Date) =>
+    d.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+
+
+
 
 
   return (
