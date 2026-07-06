@@ -143,6 +143,17 @@ function CycleScreen() {
   });
   const hero = sharedHeroFor(profile);
   const daysToNext = Math.max(0, cycleLength - cycleDay);
+  const fertile = sharedFertileWindow(profile);
+  const fertileLabel = useMemo(() => {
+    if (!fertile) return "—";
+    const t = new Date();
+    t.setHours(0, 0, 0, 0);
+    // Never show "Now" while the user is on their menstrual period.
+    if (hero.kind !== "period" && t >= fertile.start && t <= fertile.end) return "Now";
+    const fmt = (d: Date) =>
+      d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return `${fmt(fertile.start)} – ${fmt(fertile.end)}`;
+  }, [fertile?.start.getTime(), fertile?.end.getTime(), hero.kind]);
 
   const ringProgress = useMemo(() => (cycleDay / cycleLength) * 100, [cycleDay, cycleLength]);
 
@@ -193,7 +204,10 @@ function CycleScreen() {
         note: selectedDetail.note,
         onPeriod: selectedDetail.kind === "period",
       };
-    let next = sharedLabel ? { ...base, mood: sharedLabel } : base;
+    // Period toggle always initializes from the shared cycle calculation so
+    // opening any day reflects the current engine (user can still toggle it).
+    let next = { ...base, onPeriod: selectedDetail.kind === "period" };
+    if (sharedLabel) next = { ...next, mood: sharedLabel };
     if (isToday) next = { ...next, symptoms: todaySymptoms };
     setDraft(next);
     setSaved(false);
@@ -441,7 +455,7 @@ function CycleScreen() {
             <InsightTile
               icon={<Flower2 className="h-3.5 w-3.5" />}
               label="Fertile window"
-              value="Now"
+              value={fertileLabel}
               tone="from-lavender/70 to-secondary/40"
             />
             <InsightTile
