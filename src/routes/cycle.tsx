@@ -455,7 +455,7 @@ function CycleScreen() {
             <InsightTile
               icon={<Flower2 className="h-3.5 w-3.5" />}
               label="Fertile window"
-              value="Now"
+              value={fertileLabel}
               tone="from-lavender/70 to-secondary/40"
             />
             <InsightTile
