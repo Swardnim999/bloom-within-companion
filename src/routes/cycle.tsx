@@ -25,10 +25,11 @@ import {
   Check,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useTodayMood, setMoodFor, labelToMood, moodToLabel, todayKey } from "@/lib/mood-store";
 import { useTodaySymptoms, setSymptomsFor, getSymptomsFor } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
-import { useProfile } from "@/lib/profile-store";
+import { useProfile, saveProfile, readProfile } from "@/lib/profile-store";
 import {
   kindFor as sharedKindFor,
   cycleDayFor as sharedCycleDayFor,
@@ -100,6 +101,12 @@ function CycleScreen() {
   const [saved, setSaved] = useState(false);
   // Bump to re-read per-day cache after hydration / external changes.
   const [cacheTick, setCacheTick] = useState(0);
+  // Pending "Start Period" confirmation for the currently-selected day.
+  const [pendingPeriod, setPendingPeriod] = useState<{
+    kind: "today" | "earlier" | "later" | "historical";
+    selectedDate: Date;
+    predictedDate: Date | null;
+  } | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -254,6 +261,84 @@ function CycleScreen() {
     setSaved(true);
     setTimeout(() => setSelectedDate(null), 900);
   };
+
+  /* ─── Start-Period confirmation flow ───────────────────────────────── */
+
+  const startOfDayMs = (d: Date) => {
+    const x = new Date(d);
+    x.setHours(0, 0, 0, 0);
+    return x.getTime();
+  };
+
+  const categorizePeriodDate = (
+    selected: Date,
+  ): "today" | "earlier" | "later" | "historical" => {
+    const s = startOfDayMs(selected);
+    const t = startOfDayMs(new Date());
+    const yesterday = t - 86400000;
+    if (s === t || s === yesterday) return "today";
+    if (s < yesterday) return "historical";
+    const predicted = profile.nextPeriodDate
+      ? startOfDayMs(profile.nextPeriodDate)
+      : t;
+    return s < predicted ? "earlier" : "later";
+  };
+
+  const requestPeriodConfirm = () => {
+    if (selectedDate === null) return;
+    const dateObj = new Date(viewYear, viewMonth, selectedDate);
+    setPendingPeriod({
+      kind: categorizePeriodDate(dateObj),
+      selectedDate: dateObj,
+      predictedDate: profile.lastPeriod ? profile.nextPeriodDate : null,
+    });
+  };
+
+  const confirmPeriodStart = () => {
+    if (!pendingPeriod || selectedDate === null || !draft) return;
+    const key = dateKey(selectedDate);
+    // Capture previous state for undo.
+    const prev = readProfile();
+    const prevOn = getOnPeriodFor(key);
+    const prevLastPeriod = prev.lastPeriod;
+    // Apply: mark day + move the cycle anchor to the selected date.
+    setDraft({ ...draft, onPeriod: true });
+    setOnPeriodFor(key, true);
+    saveProfile({ ...prev, lastPeriod: pendingPeriod.selectedDate });
+    setPendingPeriod(null);
+    toast.success("Cycle updated successfully.", {
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setOnPeriodFor(key, prevOn);
+          saveProfile({ ...readProfile(), lastPeriod: prevLastPeriod });
+          setDraft((d) => (d ? { ...d, onPeriod: prevOn } : d));
+        },
+      },
+    });
+  };
+
+  const cancelPeriodConfirm = () => {
+    setPendingPeriod(null);
+  };
+
+  const handlePeriodToggle = (next: boolean) => {
+    if (!draft) return;
+    // Turning off just clears the flag for that day; no dialog per spec.
+    if (!next) {
+      setDraft({ ...draft, onPeriod: false });
+      if (selectedDate !== null) setOnPeriodFor(dateKey(selectedDate), false);
+      return;
+    }
+    // Not today → On my period: confirm before mutating the cycle engine.
+    requestPeriodConfirm();
+  };
+
+  const fmtDate = (d: Date) =>
+    d.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+
+
 
 
 
@@ -653,7 +738,7 @@ function CycleScreen() {
                           return (
                             <button
                               key={String(opt.key)}
-                              onClick={() => setDraft({ ...draft, onPeriod: opt.key })}
+                              onClick={() => handlePeriodToggle(opt.key)}
                               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${
                                 active
                                   ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
@@ -780,6 +865,97 @@ function CycleScreen() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Start-Period confirmation dialog */}
+      <AnimatePresence>
+        {pendingPeriod && (
+          <motion.div
+            key="period-confirm"
+            className="fixed inset-0 z-40 flex items-center justify-center px-6"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              onClick={cancelPeriodConfirm}
+              className="absolute inset-0 bg-foreground/30 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.96 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="glass relative z-10 w-full max-w-sm overflow-hidden rounded-[2rem] p-6 shadow-float"
+            >
+              <div className="pointer-events-none absolute inset-0 opacity-80 [background:radial-gradient(120%_70%_at_10%_0%,oklch(0.92_0.06_15/0.35),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.88_0.08_300/0.3),transparent_60%)] dark:[background:radial-gradient(120%_70%_at_10%_0%,oklch(0.55_0.12_15/0.22),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.5_0.14_295/0.22),transparent_60%)]" />
+              <div className="relative">
+                <div className="flex items-center gap-2 text-primary">
+                  <Droplet className="h-4 w-4" strokeWidth={1.8} />
+                  <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+                    Cycle update
+                  </p>
+                </div>
+                {(() => {
+                  const { kind, selectedDate: sd, predictedDate } = pendingPeriod;
+                  const sel = fmtDate(sd);
+                  const pred = predictedDate ? fmtDate(predictedDate) : "your predicted date";
+                  let title = "";
+                  let message = "";
+                  let confirmLabel = "Start Period";
+                  if (kind === "today") {
+                    title = "Start a new period?";
+                    message =
+                      "This will mark today as the first day of your new cycle and update your future cycle predictions.";
+                    confirmLabel = "Start Period";
+                  } else if (kind === "earlier") {
+                    title = "Your period started earlier than expected.";
+                    message = `No worries — cycles naturally vary.\n\nBloom Within predicted your next period for ${pred}. If your period actually started on ${sel}, we'll gently update your cycle and future predictions.`;
+                    confirmLabel = "Update Cycle";
+                  } else if (kind === "later") {
+                    title = "Your period started later than expected.";
+                    message = `That's completely normal — cycles can shift from month to month.\n\nWe'll use ${sel} as the beginning of your new cycle and update future predictions.`;
+                    confirmLabel = "Update Cycle";
+                  } else {
+                    title = "Update your cycle history?";
+                    message = `Recording a period on ${sel} will recalculate your cycle history and future predictions.`;
+                    confirmLabel = "Update History";
+                  }
+                  return (
+                    <>
+                      <h3 className="mt-3 font-display text-xl font-medium leading-snug">
+                        {title}
+                      </h3>
+                      <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-foreground/75">
+                        {message}
+                      </p>
+                      <div className="mt-6 flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={cancelPeriodConfirm}
+                          className="glass rounded-full px-5 py-2.5 text-[12px] text-foreground/80 shadow-soft transition hover:text-foreground"
+                        >
+                          Cancel
+                        </button>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.97 }}
+                          onClick={confirmPeriodStart}
+                          className="rounded-full bg-gradient-hero px-5 py-2.5 text-[12px] font-medium text-primary-foreground shadow-float"
+                        >
+                          {confirmLabel}
+                        </motion.button>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+
 
 
       {/* Bottom nav */}
