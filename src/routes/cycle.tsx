@@ -866,6 +866,97 @@ function CycleScreen() {
         )}
       </AnimatePresence>
 
+      {/* Start-Period confirmation dialog */}
+      <AnimatePresence>
+        {pendingPeriod && (
+          <motion.div
+            key="period-confirm"
+            className="fixed inset-0 z-40 flex items-center justify-center px-6"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              onClick={cancelPeriodConfirm}
+              className="absolute inset-0 bg-foreground/30 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.96 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="glass relative z-10 w-full max-w-sm overflow-hidden rounded-[2rem] p-6 shadow-float"
+            >
+              <div className="pointer-events-none absolute inset-0 opacity-80 [background:radial-gradient(120%_70%_at_10%_0%,oklch(0.92_0.06_15/0.35),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.88_0.08_300/0.3),transparent_60%)] dark:[background:radial-gradient(120%_70%_at_10%_0%,oklch(0.55_0.12_15/0.22),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.5_0.14_295/0.22),transparent_60%)]" />
+              <div className="relative">
+                <div className="flex items-center gap-2 text-primary">
+                  <Droplet className="h-4 w-4" strokeWidth={1.8} />
+                  <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+                    Cycle update
+                  </p>
+                </div>
+                {(() => {
+                  const { kind, selectedDate: sd, predictedDate } = pendingPeriod;
+                  const sel = fmtDate(sd);
+                  const pred = predictedDate ? fmtDate(predictedDate) : "your predicted date";
+                  let title = "";
+                  let message = "";
+                  let confirmLabel = "Start Period";
+                  if (kind === "today") {
+                    title = "Start a new period?";
+                    message =
+                      "This will mark today as the first day of your new cycle and update your future cycle predictions.";
+                    confirmLabel = "Start Period";
+                  } else if (kind === "earlier") {
+                    title = "Your period started earlier than expected.";
+                    message = `No worries — cycles naturally vary.\n\nBloom Within predicted your next period for ${pred}. If your period actually started on ${sel}, we'll gently update your cycle and future predictions.`;
+                    confirmLabel = "Update Cycle";
+                  } else if (kind === "later") {
+                    title = "Your period started later than expected.";
+                    message = `That's completely normal — cycles can shift from month to month.\n\nWe'll use ${sel} as the beginning of your new cycle and update future predictions.`;
+                    confirmLabel = "Update Cycle";
+                  } else {
+                    title = "Update your cycle history?";
+                    message = `Recording a period on ${sel} will recalculate your cycle history and future predictions.`;
+                    confirmLabel = "Update History";
+                  }
+                  return (
+                    <>
+                      <h3 className="mt-3 font-display text-xl font-medium leading-snug">
+                        {title}
+                      </h3>
+                      <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-foreground/75">
+                        {message}
+                      </p>
+                      <div className="mt-6 flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={cancelPeriodConfirm}
+                          className="glass rounded-full px-5 py-2.5 text-[12px] text-foreground/80 shadow-soft transition hover:text-foreground"
+                        >
+                          Cancel
+                        </button>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.97 }}
+                          onClick={confirmPeriodStart}
+                          className="rounded-full bg-gradient-hero px-5 py-2.5 text-[12px] font-medium text-primary-foreground shadow-float"
+                        >
+                          {confirmLabel}
+                        </motion.button>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+
+
 
       {/* Bottom nav */}
       <motion.nav
