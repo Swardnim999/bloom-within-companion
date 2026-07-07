@@ -113,6 +113,7 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
     ...(partial.symptoms !== undefined ? { symptoms: partial.symptoms } : {}),
     ...(partial.notes !== undefined ? { notes: partial.notes } : {}),
     ...(partial.on_period !== undefined ? { on_period: partial.on_period } : {}),
+    ...(partial.water_glasses !== undefined ? { water_glasses: partial.water_glasses } : {}),
   };
   await supabase.from("daily_logs").upsert(row, { onConflict: "user_id,log_date" });
 }
