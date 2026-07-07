@@ -345,7 +345,7 @@ function HomeDashboard() {
             </div>
             <motion.button
               whileTap={{ scale: 0.9 }}
-              onClick={() => setWater((w) => Math.min(8, w + 1))}
+              onClick={() => setWater(Math.min(8, water + 1))}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-lavender text-primary-foreground shadow-soft"
               aria-label="Add a glass"
             >
