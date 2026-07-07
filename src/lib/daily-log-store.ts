@@ -152,6 +152,7 @@ type DailyLogRow = {
   symptoms: string[] | null;
   notes: string | null;
   on_period: boolean | null;
+  water_glasses: number | null;
 };
 
 export async function hydrateDailyLogsFromCloud(): Promise<void> {
@@ -159,36 +160,41 @@ export async function hydrateDailyLogsFromCloud(): Promise<void> {
   if (!userId) return;
   const { data, error } = await supabase
     .from("daily_logs")
-    .select("log_date, mood, symptoms, notes, on_period")
+    .select("log_date, mood, symptoms, notes, on_period, water_glasses")
     .eq("user_id", userId);
   if (error || !data) return;
   const moods: Record<string, string> = {};
   const symptoms: Record<string, string[]> = {};
   const notes: Record<string, string> = {};
   const periods: Record<string, boolean> = {};
+  const waters: Record<string, number> = {};
   for (const row of data as DailyLogRow[]) {
     const key = isoToDateKey(row.log_date);
     if (row.mood) moods[key] = row.mood;
     if (row.symptoms && row.symptoms.length) symptoms[key] = row.symptoms;
     if (row.notes) notes[key] = row.notes;
     if (row.on_period) periods[key] = true;
+    if (row.water_glasses && row.water_glasses > 0) waters[key] = row.water_glasses;
   }
   if (typeof window === "undefined") return;
   window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
   window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
   window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
   window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
+  window.localStorage.setItem(WATER_KEY, JSON.stringify(waters));
   // Nudge listeners in the existing hooks.
   window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
   window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
   // Storage events so per-key listeners refresh from cache.
   try {
     window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
     window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
     window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
     window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
   } catch {
     /* ignore */
   }
@@ -200,10 +206,12 @@ export function clearLocalDailyLogs() {
   window.localStorage.removeItem(SYMPTOMS_KEY);
   window.localStorage.removeItem(NOTES_KEY);
   window.localStorage.removeItem(PERIOD_KEY);
+  window.localStorage.removeItem(WATER_KEY);
   window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
   window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
 }
 
 /* ─── hooks ──────────────────────────────────────────────────────────── */
