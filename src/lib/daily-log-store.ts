@@ -12,8 +12,10 @@ import { supabase } from "@/integrations/supabase/client";
 
 const NOTES_KEY = "bloom.notes.byDay.v1";
 const PERIOD_KEY = "bloom.onPeriod.byDay.v1";
+const WATER_KEY = "bloom.water.byDay.v1";
 const NOTES_EVENT = "bloom-notes-change";
 const PERIOD_EVENT = "bloom-period-change";
+const WATER_EVENT = "bloom-water-change";
 // Mirrors keys defined in mood-store / symptoms-store. Kept in sync here so
 // hydration can write straight to those caches without circular imports.
 const MOOD_KEY = "bloom.mood.byDay.v1";
