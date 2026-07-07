@@ -99,6 +99,7 @@ type LogPartial = {
   symptoms?: string[];
   notes?: string;
   on_period?: boolean;
+  water_glasses?: number;
 };
 
 export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<void> {
