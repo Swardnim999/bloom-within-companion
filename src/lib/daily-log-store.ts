@@ -92,6 +92,32 @@ export function setOnPeriodFor(dateKey: string, on: boolean, sync = true) {
   if (sync) void upsertDailyLog(dateKey, { on_period: on });
 }
 
+/* ─── water glasses ──────────────────────────────────────────────────── */
+
+function readWaterAll(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(WATER_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function getWaterFor(dateKey: string): number {
+  return Number(readWaterAll()[dateKey] ?? 0);
+}
+
+export function setWaterFor(dateKey: string, glasses: number, sync = true) {
+  if (typeof window === "undefined") return;
+  const all = readWaterAll();
+  const n = Math.max(0, Math.floor(glasses));
+  if (n > 0) all[dateKey] = n;
+  else delete all[dateKey];
+  window.localStorage.setItem(WATER_KEY, JSON.stringify(all));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey, glasses: n } }));
+  if (sync) void upsertDailyLog(dateKey, { water_glasses: n });
+}
+
 /* ─── cloud upsert ──────────────────────────────────────────────────── */
 
 type LogPartial = {
