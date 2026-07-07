@@ -734,7 +734,17 @@ function CycleScreen() {
                   </button>
                 </div>
 
-                {draft && (
+                {draft && isFutureSelected && (
+                  <div className="mt-6">
+                    <div className="glass rounded-3xl border border-white/40 p-5 text-center shadow-soft dark:border-white/10">
+                      <p className="font-display text-sm italic leading-relaxed text-foreground/75">
+                        When this day arrives, you'll be able to record how you're feeling.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {draft && !isFutureSelected && (
                   <div className="mt-4 max-h-[60vh] overflow-y-auto no-scrollbar pr-1">
                     {/* Period toggle */}
                     <div>
