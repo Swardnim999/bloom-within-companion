@@ -193,6 +193,15 @@ function CycleScreen() {
     return { kind, cycleDay: cd, dateObj, ...buildDayPlaceholder(selectedDate, kind, cd) };
   }, [selectedDate, viewYear, viewMonth]);
 
+  // Is the selected date in the future (strictly after today)?
+  const isFutureSelected = useMemo(() => {
+    if (selectedDate === null) return false;
+    const d = new Date(viewYear, viewMonth, selectedDate);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime() > today.getTime();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, viewYear, viewMonth]);
+
   // Initialize draft when a date is selected
   useEffect(() => {
     if (selectedDate === null || !selectedDetail) {
@@ -204,22 +213,25 @@ function CycleScreen() {
     const cached = loadDayFromCache(key);
     const isToday = isViewingCurrentMonth && selectedDate === todayDate;
     const sharedLabel = isToday && mood ? moodToLabel(mood) : null;
-    const base =
-      cached ?? {
-        mood: selectedDetail.mood,
-        symptoms: selectedDetail.symptoms,
-        note: selectedDetail.note,
-        onPeriod: selectedDetail.kind === "period",
-      };
+    // Never seed with placeholder mood/symptoms/notes. Past dates use their
+    // saved log (cached) or start empty; future dates always start empty.
+    const empty: DayDraft = {
+      mood: "",
+      symptoms: [],
+      note: "",
+      onPeriod: selectedDetail.kind === "period",
+    };
+    const base = isFutureSelected ? empty : (cached ?? empty);
     // Period toggle always initializes from the shared cycle calculation so
     // opening any day reflects the current engine (user can still toggle it).
-    let next = { ...base, onPeriod: selectedDetail.kind === "period" };
-    if (sharedLabel) next = { ...next, mood: sharedLabel };
+    let next: DayDraft = { ...base, onPeriod: selectedDetail.kind === "period" };
+    if (!isFutureSelected && sharedLabel) next = { ...next, mood: sharedLabel };
     if (isToday) next = { ...next, symptoms: todaySymptoms };
     setDraft(next);
     setSaved(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate, cacheTick]);
+  }, [selectedDate, cacheTick, isFutureSelected]);
+
 
   // Live-sync: when editing today's sheet, propagate mood changes to shared store
   useEffect(() => {
@@ -722,7 +734,17 @@ function CycleScreen() {
                   </button>
                 </div>
 
-                {draft && (
+                {draft && isFutureSelected && (
+                  <div className="mt-6">
+                    <div className="glass rounded-3xl border border-white/40 p-5 text-center shadow-soft dark:border-white/10">
+                      <p className="font-display text-sm italic leading-relaxed text-foreground/75">
+                        When this day arrives, you'll be able to record how you're feeling.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {draft && !isFutureSelected && (
                   <div className="mt-4 max-h-[60vh] overflow-y-auto no-scrollbar pr-1">
                     {/* Period toggle */}
                     <div>
