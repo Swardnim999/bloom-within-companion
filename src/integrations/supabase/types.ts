@@ -24,6 +24,7 @@ export type Database = {
           symptoms: string[]
           updated_at: string
           user_id: string
+          water_glasses: number
         }
         Insert: {
           created_at?: string
@@ -34,6 +35,7 @@ export type Database = {
           symptoms?: string[]
           updated_at?: string
           user_id: string
+          water_glasses?: number
         }
         Update: {
           created_at?: string
@@ -44,6 +46,7 @@ export type Database = {
           symptoms?: string[]
           updated_at?: string
           user_id?: string
+          water_glasses?: number
         }
         Relationships: []
       }

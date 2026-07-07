@@ -17,8 +17,9 @@ import {
   CloudRain,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useTodayMood } from "@/lib/mood-store";
+import { useTodayMood, todayKey } from "@/lib/mood-store";
 import { useTodaySymptoms } from "@/lib/symptoms-store";
+import { useWaterFor } from "@/lib/daily-log-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile, displayName } from "@/lib/profile-store";
 import { heroFor, fertileWindow } from "@/lib/cycle";
@@ -50,7 +51,7 @@ export const Route = createFileRoute("/dashboard")({
 
 function HomeDashboard() {
   const [mood, setMood] = useTodayMood();
-  const [water, setWater] = useState(5);
+  const [water, setWater] = useWaterFor(todayKey());
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const name = displayName(profile, "love");
@@ -344,7 +345,7 @@ function HomeDashboard() {
             </div>
             <motion.button
               whileTap={{ scale: 0.9 }}
-              onClick={() => setWater((w) => Math.min(8, w + 1))}
+              onClick={() => setWater(Math.min(8, water + 1))}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-lavender text-primary-foreground shadow-soft"
               aria-label="Add a glass"
             >

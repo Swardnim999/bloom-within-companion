@@ -12,8 +12,10 @@ import { supabase } from "@/integrations/supabase/client";
 
 const NOTES_KEY = "bloom.notes.byDay.v1";
 const PERIOD_KEY = "bloom.onPeriod.byDay.v1";
+const WATER_KEY = "bloom.water.byDay.v1";
 const NOTES_EVENT = "bloom-notes-change";
 const PERIOD_EVENT = "bloom-period-change";
+const WATER_EVENT = "bloom-water-change";
 // Mirrors keys defined in mood-store / symptoms-store. Kept in sync here so
 // hydration can write straight to those caches without circular imports.
 const MOOD_KEY = "bloom.mood.byDay.v1";
@@ -90,6 +92,32 @@ export function setOnPeriodFor(dateKey: string, on: boolean, sync = true) {
   if (sync) void upsertDailyLog(dateKey, { on_period: on });
 }
 
+/* ─── water glasses ──────────────────────────────────────────────────── */
+
+function readWaterAll(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(WATER_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function getWaterFor(dateKey: string): number {
+  return Number(readWaterAll()[dateKey] ?? 0);
+}
+
+export function setWaterFor(dateKey: string, glasses: number, sync = true) {
+  if (typeof window === "undefined") return;
+  const all = readWaterAll();
+  const n = Math.max(0, Math.floor(glasses));
+  if (n > 0) all[dateKey] = n;
+  else delete all[dateKey];
+  window.localStorage.setItem(WATER_KEY, JSON.stringify(all));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey, glasses: n } }));
+  if (sync) void upsertDailyLog(dateKey, { water_glasses: n });
+}
+
 /* ─── cloud upsert ──────────────────────────────────────────────────── */
 
 type LogPartial = {
@@ -97,6 +125,7 @@ type LogPartial = {
   symptoms?: string[];
   notes?: string;
   on_period?: boolean;
+  water_glasses?: number;
 };
 
 export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<void> {
@@ -110,6 +139,7 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
     ...(partial.symptoms !== undefined ? { symptoms: partial.symptoms } : {}),
     ...(partial.notes !== undefined ? { notes: partial.notes } : {}),
     ...(partial.on_period !== undefined ? { on_period: partial.on_period } : {}),
+    ...(partial.water_glasses !== undefined ? { water_glasses: partial.water_glasses } : {}),
   };
   await supabase.from("daily_logs").upsert(row, { onConflict: "user_id,log_date" });
 }
@@ -122,6 +152,7 @@ type DailyLogRow = {
   symptoms: string[] | null;
   notes: string | null;
   on_period: boolean | null;
+  water_glasses: number | null;
 };
 
 export async function hydrateDailyLogsFromCloud(): Promise<void> {
@@ -129,36 +160,41 @@ export async function hydrateDailyLogsFromCloud(): Promise<void> {
   if (!userId) return;
   const { data, error } = await supabase
     .from("daily_logs")
-    .select("log_date, mood, symptoms, notes, on_period")
+    .select("log_date, mood, symptoms, notes, on_period, water_glasses")
     .eq("user_id", userId);
   if (error || !data) return;
   const moods: Record<string, string> = {};
   const symptoms: Record<string, string[]> = {};
   const notes: Record<string, string> = {};
   const periods: Record<string, boolean> = {};
+  const waters: Record<string, number> = {};
   for (const row of data as DailyLogRow[]) {
     const key = isoToDateKey(row.log_date);
     if (row.mood) moods[key] = row.mood;
     if (row.symptoms && row.symptoms.length) symptoms[key] = row.symptoms;
     if (row.notes) notes[key] = row.notes;
     if (row.on_period) periods[key] = true;
+    if (row.water_glasses && row.water_glasses > 0) waters[key] = row.water_glasses;
   }
   if (typeof window === "undefined") return;
   window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
   window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
   window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
   window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
+  window.localStorage.setItem(WATER_KEY, JSON.stringify(waters));
   // Nudge listeners in the existing hooks.
   window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
   window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
   // Storage events so per-key listeners refresh from cache.
   try {
     window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
     window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
     window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
     window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
   } catch {
     /* ignore */
   }
@@ -170,10 +206,12 @@ export function clearLocalDailyLogs() {
   window.localStorage.removeItem(SYMPTOMS_KEY);
   window.localStorage.removeItem(NOTES_KEY);
   window.localStorage.removeItem(PERIOD_KEY);
+  window.localStorage.removeItem(WATER_KEY);
   window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
   window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
 }
 
 /* ─── hooks ──────────────────────────────────────────────────────────── */
@@ -220,4 +258,26 @@ export function useOnPeriodFor(dateKey: string): [boolean, (v: boolean) => void]
   }, [dateKey]);
   const set = useCallback((v: boolean) => setOnPeriodFor(dateKey, v), [dateKey]);
   return [on, set];
+}
+
+export function useWaterFor(dateKey: string): [number, (n: number) => void] {
+  const [glasses, setGlasses] = useState<number>(0);
+  useEffect(() => {
+    setGlasses(getWaterFor(dateKey));
+    const onChange = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { dateKey: string; glasses: number };
+      if (detail?.dateKey === dateKey || detail?.dateKey === "*") setGlasses(getWaterFor(dateKey));
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WATER_KEY) setGlasses(getWaterFor(dateKey));
+    };
+    window.addEventListener(WATER_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(WATER_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [dateKey]);
+  const set = useCallback((n: number) => setWaterFor(dateKey, n), [dateKey]);
+  return [glasses, set];
 }
