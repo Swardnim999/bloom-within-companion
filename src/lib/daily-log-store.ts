@@ -259,3 +259,25 @@ export function useOnPeriodFor(dateKey: string): [boolean, (v: boolean) => void]
   const set = useCallback((v: boolean) => setOnPeriodFor(dateKey, v), [dateKey]);
   return [on, set];
 }
+
+export function useWaterFor(dateKey: string): [number, (n: number) => void] {
+  const [glasses, setGlasses] = useState<number>(0);
+  useEffect(() => {
+    setGlasses(getWaterFor(dateKey));
+    const onChange = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { dateKey: string; glasses: number };
+      if (detail?.dateKey === dateKey || detail?.dateKey === "*") setGlasses(getWaterFor(dateKey));
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WATER_KEY) setGlasses(getWaterFor(dateKey));
+    };
+    window.addEventListener(WATER_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(WATER_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [dateKey]);
+  const set = useCallback((n: number) => setWaterFor(dateKey, n), [dateKey]);
+  return [glasses, set];
+}
