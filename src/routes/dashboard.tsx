@@ -51,7 +51,7 @@ export const Route = createFileRoute("/dashboard")({
 
 function HomeDashboard() {
   const [mood, setMood] = useTodayMood();
-  const [water, setWater] = useState(5);
+  const [water, setWater] = useWaterFor(todayKey());
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const name = displayName(profile, "love");
