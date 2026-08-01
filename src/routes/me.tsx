@@ -74,14 +74,6 @@ const habits: {
 
 
 
-const selfCareTimeline = [
-  { time: "This morning", activity: "5 minutes of stillness", icon: Wind },
-  { time: "Yesterday evening", activity: "Warm bath with lavender", icon: Droplets },
-  { time: "Yesterday", activity: "Journaled before bed", icon: BookHeart },
-  { time: "2 days ago", activity: "Said no, gently", icon: Heart },
-  { time: "3 days ago", activity: "Phone-free hour", icon: Feather },
-  { time: "4 days ago", activity: "Slow morning, no alarm", icon: Moon },
-];
 
 const restfulDays = [
   { date: "Sun", note: "Slept 8h. Woke without an alarm." },
