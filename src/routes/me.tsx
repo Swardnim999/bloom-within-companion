@@ -66,15 +66,8 @@ const habits: {
   { key: "rest", icon: Moon, label: "Restful days", value: "5", tone: "from-secondary/70 to-lavender/40" },
 ];
 
-const hydrationHistory = [
-  { day: "Mon", glasses: 7, goal: 8 },
-  { day: "Tue", glasses: 8, goal: 8 },
-  { day: "Wed", glasses: 6, goal: 8 },
-  { day: "Thu", glasses: 8, goal: 8 },
-  { day: "Fri", glasses: 5, goal: 8 },
-  { day: "Sat", glasses: 8, goal: 8 },
-  { day: "Sun", glasses: 7, goal: 8 },
-];
+
+
 
 
 const selfCareTimeline = [
