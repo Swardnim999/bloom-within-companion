@@ -21,6 +21,8 @@ import {
 import { useProfile, displayName } from "@/lib/profile-store";
 import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMonthJournalDays } from "@/lib/journal-store";
 import { moodToLabel } from "@/lib/mood-store";
+import { useHydrationStats } from "@/lib/daily-log-store";
+
 
 export const Route = createFileRoute("/me")({
   component: MeScreen,
