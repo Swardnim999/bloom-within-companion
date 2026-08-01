@@ -424,6 +424,17 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
 };
 
 function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; onClose: () => void; journal: JournalEntry[] }) {
+  const hydration = useHydrationStats();
+  const metaFor = (key: HabitKey) =>
+    key === "hydration"
+      ? {
+          ...habitMeta.hydration,
+          subtitle: hydration.hasData
+            ? `7-day flow · current streak ${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
+            : "Your hydration story starts with one glass",
+        }
+      : habitMeta[key];
+
   return (
     <AnimatePresence>
       {openKey && (
