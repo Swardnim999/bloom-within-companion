@@ -605,16 +605,39 @@ function JournalView({ entries }: { entries: JournalEntry[] }) {
   );
 }
 
+const TIMELINE_ICONS: Record<TimelineIcon, typeof Heart> = {
+  journal: BookHeart,
+  wellness: Heart,
+  water: Droplets,
+  mood: Sparkles,
+  symptoms: Feather,
+  period: Flower2,
+};
+
 function SelfCareView() {
+  const timeline = useSelfCareTimeline();
+
+  if (timeline.length === 0) {
+    return (
+      <div className="rounded-2xl bg-white/55 p-5 text-center shadow-soft dark:bg-white/5">
+        <Heart className="mx-auto h-5 w-5 text-primary" strokeWidth={1.6} />
+        <p className="mt-2 text-[13px] italic leading-relaxed text-foreground/85">
+          Your timeline is still a blank page. Log a mood, a glass of water, or a few words —
+          it will gather here, gently.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="relative pl-4">
       <div className="absolute left-1.5 top-2 bottom-2 w-px bg-foreground/15" />
       <div className="space-y-3">
-        {selfCareTimeline.map((s, i) => {
-          const Icon = s.icon;
+        {timeline.map((s, i) => {
+          const Icon = TIMELINE_ICONS[s.icon];
           return (
             <motion.div
-              key={i}
+              key={s.id}
               initial={{ opacity: 0, x: -6 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.05 * i, duration: 0.4 }}
@@ -627,7 +650,7 @@ function SelfCareView() {
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{s.time}</p>
-                  <p className="text-[13px] italic text-foreground/85">{s.activity}</p>
+                  <p className="text-[13px] italic text-foreground/85">{s.text}</p>
                 </div>
               </div>
             </motion.div>
@@ -637,6 +660,7 @@ function SelfCareView() {
     </div>
   );
 }
+
 
 function RestView() {
   return (
