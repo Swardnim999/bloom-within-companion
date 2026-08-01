@@ -21,6 +21,8 @@ import {
 import { useProfile, displayName } from "@/lib/profile-store";
 import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMonthJournalDays } from "@/lib/journal-store";
 import { moodToLabel } from "@/lib/mood-store";
+import { useHydrationStats } from "@/lib/daily-log-store";
+
 
 export const Route = createFileRoute("/me")({
   component: MeScreen,
@@ -66,15 +68,8 @@ const habits: {
   { key: "rest", icon: Moon, label: "Restful days", value: "5", tone: "from-secondary/70 to-lavender/40" },
 ];
 
-const hydrationHistory = [
-  { day: "Mon", glasses: 7, goal: 8 },
-  { day: "Tue", glasses: 8, goal: 8 },
-  { day: "Wed", glasses: 6, goal: 8 },
-  { day: "Thu", glasses: 8, goal: 8 },
-  { day: "Fri", glasses: 5, goal: 8 },
-  { day: "Sat", glasses: 8, goal: 8 },
-  { day: "Sun", glasses: 7, goal: 8 },
-];
+
+
 
 
 const selfCareTimeline = [
@@ -117,17 +112,28 @@ function MeScreen() {
   const { entries: journal } = useJournalEntries();
   const journalDays = countCurrentMonthJournalDays(journal);
   const navigate = useNavigate();
-  const habitItems = habits.map((h) =>
-    h.key === "journal"
-      ? {
-          ...h,
-          value:
-            journalDays === 0
-              ? "No journal moments yet"
-              : `${journalDays} journal days`,
-        }
-      : h,
-  );
+  const hydration = useHydrationStats();
+  const habitItems = habits.map((h) => {
+    if (h.key === "journal") {
+      return {
+        ...h,
+        value:
+          journalDays === 0 ? "No journal moments yet" : `${journalDays} journal days`,
+      };
+    }
+    if (h.key === "hydration") {
+      return {
+        ...h,
+        value: !hydration.hasData
+          ? "No sips yet"
+          : hydration.streak > 0
+            ? `${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
+            : `${hydration.weeklyAverage} avg / day`,
+      };
+    }
+    return h;
+  });
+
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
       {/* ambient glows */}
@@ -418,6 +424,17 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
 };
 
 function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; onClose: () => void; journal: JournalEntry[] }) {
+  const hydration = useHydrationStats();
+  const metaFor = (key: HabitKey) =>
+    key === "hydration"
+      ? {
+          ...habitMeta.hydration,
+          subtitle: hydration.hasData
+            ? `7-day flow · current streak ${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
+            : "Your hydration story starts with one glass",
+        }
+      : habitMeta[key];
+
   return (
     <AnimatePresence>
       {openKey && (
@@ -442,7 +459,7 @@ function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; o
             <div
               className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${habitMeta[openKey].tone} opacity-60`}
             />
-            <SheetHeader meta={habitMeta[openKey]} onClose={onClose} />
+            <SheetHeader meta={metaFor(openKey)} onClose={onClose} />
             <div className="relative z-10 mt-5 max-h-[58vh] overflow-y-auto pr-1">
               {openKey === "hydration" && <HydrationView />}
               {openKey === "journal" && <JournalView entries={journal} />}
@@ -488,10 +505,21 @@ function SheetHeader({
 
 function HydrationView() {
   const max = 8;
+  const { history, streak, weeklyAverage, today, hasData } = useHydrationStats();
+  if (!hasData) {
+    return (
+      <div className="rounded-2xl bg-white/55 p-6 text-center shadow-soft dark:bg-white/5">
+        <p className="font-display text-base">No sips recorded yet</p>
+        <p className="mt-2 text-[12px] italic text-muted-foreground">
+          Add a glass on your Home screen and your hydration will gather here.
+        </p>
+      </div>
+    );
+  }
   return (
     <div>
       <div className="flex items-end justify-between gap-2 rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
-        {hydrationHistory.map((d, i) => {
+        {history.map((d, i) => {
           const pct = Math.min(1, d.glasses / max);
           return (
             <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
@@ -512,19 +540,24 @@ function HydrationView() {
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Current streak</p>
-          <p className="mt-1 font-display text-lg">4 days</p>
+          <p className="mt-1 font-display text-lg">
+            {streak === 1 ? "1 day" : `${streak} days`}
+          </p>
         </div>
         <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Weekly average</p>
-          <p className="mt-1 font-display text-lg">7 / 8</p>
+          <p className="mt-1 font-display text-lg">{weeklyAverage} / {max}</p>
         </div>
       </div>
       <p className="mt-4 text-center text-[12px] italic text-muted-foreground">
-        Sips of care add up. You're tending well to yourself.
+        {today > 0
+          ? `${today} ${today === 1 ? "glass" : "glasses"} today. Sips of care add up.`
+          : "No sips yet today. Be gentle — there's still time."}
       </p>
     </div>
   );
 }
+
 
 function JournalView({ entries }: { entries: JournalEntry[] }) {
   const recent = entries.slice(0, 6);

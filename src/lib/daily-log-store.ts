@@ -281,3 +281,72 @@ export function useWaterFor(dateKey: string): [number, (n: number) => void] {
   const set = useCallback((n: number) => setWaterFor(dateKey, n), [dateKey]);
   return [glasses, set];
 }
+
+/* ─── hydration analytics ────────────────────────────────────────────── */
+
+export type HydrationStats = {
+  today: number;
+  weeklyAverage: number;
+  streak: number;
+  history: { day: string; glasses: number }[];
+  hasData: boolean;
+};
+
+const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function keyForDate(d: Date): string {
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+export function computeHydrationStats(all: Record<string, number>): HydrationStats {
+  const now = new Date();
+  const history: { day: string; glasses: number }[] = [];
+  let sum = 0;
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const glasses = Number(all[keyForDate(d)] ?? 0);
+    sum += glasses;
+    history.push({ day: DAY_LABELS[d.getDay()], glasses });
+  }
+  const today = Number(all[keyForDate(now)] ?? 0);
+
+  // Streak: consecutive days with > 0, counting back from today (or yesterday
+  // if today has no intake logged yet).
+  let streak = 0;
+  const start = today > 0 ? 0 : 1;
+  for (let i = start; i < 365; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    if (Number(all[keyForDate(d)] ?? 0) > 0) streak++;
+    else break;
+  }
+
+  const hasData = Object.values(all).some((v) => Number(v) > 0);
+  return {
+    today,
+    weeklyAverage: Math.round((sum / 7) * 10) / 10,
+    streak,
+    history,
+    hasData,
+  };
+}
+
+export function useHydrationStats(): HydrationStats {
+  const [stats, setStats] = useState<HydrationStats>(() =>
+    computeHydrationStats(readWaterAll()),
+  );
+  useEffect(() => {
+    const refresh = () => setStats(computeHydrationStats(readWaterAll()));
+    refresh();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WATER_KEY) refresh();
+    };
+    window.addEventListener(WATER_EVENT, refresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(WATER_EVENT, refresh);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  return stats;
+}
+
