@@ -112,17 +112,28 @@ function MeScreen() {
   const { entries: journal } = useJournalEntries();
   const journalDays = countCurrentMonthJournalDays(journal);
   const navigate = useNavigate();
-  const habitItems = habits.map((h) =>
-    h.key === "journal"
-      ? {
-          ...h,
-          value:
-            journalDays === 0
-              ? "No journal moments yet"
-              : `${journalDays} journal days`,
-        }
-      : h,
-  );
+  const hydration = useHydrationStats();
+  const habitItems = habits.map((h) => {
+    if (h.key === "journal") {
+      return {
+        ...h,
+        value:
+          journalDays === 0 ? "No journal moments yet" : `${journalDays} journal days`,
+      };
+    }
+    if (h.key === "hydration") {
+      return {
+        ...h,
+        value: !hydration.hasData
+          ? "No sips yet"
+          : hydration.streak > 0
+            ? `${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
+            : `${hydration.weeklyAverage} avg / day`,
+      };
+    }
+    return h;
+  });
+
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
       {/* ambient glows */}
