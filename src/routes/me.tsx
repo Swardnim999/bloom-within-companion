@@ -481,10 +481,21 @@ function SheetHeader({
 
 function HydrationView() {
   const max = 8;
+  const { history, streak, weeklyAverage, today, hasData } = useHydrationStats();
+  if (!hasData) {
+    return (
+      <div className="rounded-2xl bg-white/55 p-6 text-center shadow-soft dark:bg-white/5">
+        <p className="font-display text-base">No sips recorded yet</p>
+        <p className="mt-2 text-[12px] italic text-muted-foreground">
+          Add a glass on your Home screen and your hydration will gather here.
+        </p>
+      </div>
+    );
+  }
   return (
     <div>
       <div className="flex items-end justify-between gap-2 rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
-        {hydrationHistory.map((d, i) => {
+        {history.map((d, i) => {
           const pct = Math.min(1, d.glasses / max);
           return (
             <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
@@ -505,19 +516,24 @@ function HydrationView() {
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Current streak</p>
-          <p className="mt-1 font-display text-lg">4 days</p>
+          <p className="mt-1 font-display text-lg">
+            {streak === 1 ? "1 day" : `${streak} days`}
+          </p>
         </div>
         <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
           <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Weekly average</p>
-          <p className="mt-1 font-display text-lg">7 / 8</p>
+          <p className="mt-1 font-display text-lg">{weeklyAverage} / {max}</p>
         </div>
       </div>
       <p className="mt-4 text-center text-[12px] italic text-muted-foreground">
-        Sips of care add up. You're tending well to yourself.
+        {today > 0
+          ? `${today} ${today === 1 ? "glass" : "glasses"} today. Sips of care add up.`
+          : "No sips yet today. Be gentle — there's still time."}
       </p>
     </div>
   );
 }
+
 
 function JournalView({ entries }: { entries: JournalEntry[] }) {
   const recent = entries.slice(0, 6);
