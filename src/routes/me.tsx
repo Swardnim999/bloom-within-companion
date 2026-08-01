@@ -459,7 +459,7 @@ function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; o
             <div
               className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${habitMeta[openKey].tone} opacity-60`}
             />
-            <SheetHeader meta={habitMeta[openKey]} onClose={onClose} />
+            <SheetHeader meta={metaFor(openKey)} onClose={onClose} />
             <div className="relative z-10 mt-5 max-h-[58vh] overflow-y-auto pr-1">
               {openKey === "hydration" && <HydrationView />}
               {openKey === "journal" && <JournalView entries={journal} />}
