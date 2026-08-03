@@ -117,7 +117,7 @@ function MeScreen() {
         value: !hydration.hasData
           ? "No sips yet"
           : hydration.streak > 0
-            ? `${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
+            ? `Streak: ${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
             : `${hydration.weeklyAverage} avg / day`,
       };
     }
