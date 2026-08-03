@@ -433,7 +433,7 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
   },
   rest: {
     title: "Restful days, softly counted",
-    subtitle: "Gentle days from your last 30",
+    subtitle: "Gentle days from your last 30\u00a0days.",
     tone: "from-secondary/60 to-lavender/30",
     icon: Moon,
   },
