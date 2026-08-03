@@ -22,7 +22,7 @@ import { useProfile, displayName } from "@/lib/profile-store";
 import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMonthJournalDays } from "@/lib/journal-store";
 import { moodToLabel } from "@/lib/mood-store";
 import { useHydrationStats } from "@/lib/daily-log-store";
-import { useSelfCareTimeline, type TimelineIcon } from "@/lib/self-care-timeline";
+import { useSelfCareTimeline, useTodaySelfCareCheckIns, type TimelineIcon } from "@/lib/self-care-timeline";
 
 
 
