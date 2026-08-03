@@ -96,7 +96,15 @@ function MeScreen() {
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
   const [index, setIndex] = useState(0);
   const profile = useProfile();
-  const name = displayName(profile, "friend");
+  const [isHydrated, setIsHydrated] = useState(false);
+  
+  useState(() => {
+    if (typeof window !== "undefined") {
+      setIsHydrated(true);
+    }
+  });
+
+  const name = isHydrated ? displayName(profile, "friend") : "friend";
   const { entries: journal } = useJournalEntries();
   const journalDays = countCurrentMonthJournalDays(journal);
   const navigate = useNavigate();
@@ -117,7 +125,7 @@ function MeScreen() {
         value: !hydration.hasData
           ? "No sips yet"
           : hydration.streak > 0
-            ? `${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
+            ? `Streak: ${hydration.streak} ${hydration.streak === 1 ? "day" : "days"}`
             : `${hydration.weeklyAverage} avg / day`,
       };
     }
