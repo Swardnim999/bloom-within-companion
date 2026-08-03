@@ -102,6 +102,7 @@ function MeScreen() {
   const navigate = useNavigate();
   const hydration = useHydrationStats();
   const todaySelfCare = useTodaySelfCareCheckIns();
+  const restfulDays = useRestfulDays(30);
   const habitItems = habits.map((h) => {
     if (h.key === "journal") {
       return {
@@ -126,6 +127,15 @@ function MeScreen() {
         value: todaySelfCare === 0
           ? "No check-ins yet"
           : `${todaySelfCare} ${todaySelfCare === 1 ? "check-in" : "check-ins"}`,
+      };
+    }
+    if (h.key === "rest") {
+      return {
+        ...h,
+        value:
+          restfulDays.length === 0
+            ? "No restful days yet"
+            : `${restfulDays.length} ${restfulDays.length === 1 ? "day" : "days"}`,
       };
     }
     return h;
