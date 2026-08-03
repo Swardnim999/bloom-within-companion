@@ -107,6 +107,7 @@ function MeScreen() {
   const journalDays = countCurrentMonthJournalDays(journal);
   const navigate = useNavigate();
   const hydration = useHydrationStats();
+  const todaySelfCare = useTodaySelfCareCheckIns();
   const habitItems = habits.map((h) => {
     if (h.key === "journal") {
       return {
@@ -125,8 +126,17 @@ function MeScreen() {
             : `${hydration.weeklyAverage} avg / day`,
       };
     }
+    if (h.key === "selfcare") {
+      return {
+        ...h,
+        value: todaySelfCare === 0
+          ? "No check-ins yet"
+          : `${todaySelfCare} ${todaySelfCare === 1 ? "check-in" : "check-ins"}`,
+      };
+    }
     return h;
   });
+
 
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
