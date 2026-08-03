@@ -425,7 +425,7 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
   },
   rest: {
     title: "Restful days, softly counted",
-    subtitle: "Days with 7+ hours of sleep and low stress",
+    subtitle: "Gentle days from your last 30",
     tone: "from-secondary/60 to-lavender/30",
     icon: Moon,
   },
