@@ -143,7 +143,7 @@ function MeScreen() {
         value:
           restfulDays.length === 0
             ? "No restful days yet"
-            : `${restfulDays.length} ${restfulDays.length === 1 ? "day" : "days"}`,
+            : `${restfulDays.length} ${restfulDays.length === 1 ? "restful day" : "restful days"}`,
       };
     }
     return h;
