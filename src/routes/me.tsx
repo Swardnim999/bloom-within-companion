@@ -23,6 +23,7 @@ import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMo
 import { moodToLabel } from "@/lib/mood-store";
 import { useHydrationStats } from "@/lib/daily-log-store";
 import { useSelfCareTimeline, useTodaySelfCareCheckIns, type TimelineIcon } from "@/lib/self-care-timeline";
+import { useRestfulDays, RESTFUL_EXPLANATION } from "@/lib/restful-days";
 
 
 
