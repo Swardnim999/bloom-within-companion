@@ -199,3 +199,26 @@ export function useSelfCareTimeline(limit = 24): TimelineEvent[] {
   }, [limit]);
   return events;
 }
+
+export function countTodaySelfCareCheckIns(): number {
+  if (typeof window === "undefined") return 0;
+  const today = startOfDay(new Date());
+  return buildSelfCareTimeline(1000).filter((ev) => startOfDay(new Date(ev.ts)) === today).length;
+}
+
+export function useTodaySelfCareCheckIns(): number {
+  const [count, setCount] = useState<number>(0);
+  useEffect(() => {
+    const refresh = () => setCount(countTodaySelfCareCheckIns());
+    refresh();
+    const onStorage = () => refresh();
+    EVENTS.forEach((e) => window.addEventListener(e, refresh));
+    window.addEventListener("storage", onStorage);
+    return () => {
+      EVENTS.forEach((e) => window.removeEventListener(e, refresh));
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  return count;
+}
+
