@@ -75,13 +75,6 @@ const habits: {
 
 
 
-const restfulDays = [
-  { date: "Sun", note: "Slept 8h. Woke without an alarm." },
-  { date: "Fri", note: "Early night. Read instead of scrolled." },
-  { date: "Wed", note: "Afternoon nap. No guilt." },
-  { date: "Tue", note: "Quiet evening. Soft lighting only." },
-  { date: "Sat (last week)", note: "Whole day at slow pace." },
-];
 
 const affirmations = [
   "I bloom in my own time, and that is enough.",
