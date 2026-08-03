@@ -125,8 +125,8 @@ function MeScreen() {
       return {
         ...h,
         value: todaySelfCare === 0
-          ? "No check-ins yet"
-          : `${todaySelfCare} ${todaySelfCare === 1 ? "check-in" : "check-ins"}`,
+          ? "No moments today"
+          : `${todaySelfCare} ${todaySelfCare === 1 ? "moment" : "moments"} today`,
       };
     }
     if (h.key === "rest") {
