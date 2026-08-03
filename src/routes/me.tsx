@@ -23,6 +23,7 @@ import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMo
 import { moodToLabel } from "@/lib/mood-store";
 import { useHydrationStats } from "@/lib/daily-log-store";
 import { useSelfCareTimeline, useTodaySelfCareCheckIns, type TimelineIcon } from "@/lib/self-care-timeline";
+import { useRestfulDays, RESTFUL_EXPLANATION } from "@/lib/restful-days";
 
 
 
@@ -75,13 +76,6 @@ const habits: {
 
 
 
-const restfulDays = [
-  { date: "Sun", note: "Slept 8h. Woke without an alarm." },
-  { date: "Fri", note: "Early night. Read instead of scrolled." },
-  { date: "Wed", note: "Afternoon nap. No guilt." },
-  { date: "Tue", note: "Quiet evening. Soft lighting only." },
-  { date: "Sat (last week)", note: "Whole day at slow pace." },
-];
 
 const affirmations = [
   "I bloom in my own time, and that is enough.",
@@ -108,6 +102,7 @@ function MeScreen() {
   const navigate = useNavigate();
   const hydration = useHydrationStats();
   const todaySelfCare = useTodaySelfCareCheckIns();
+  const restfulDays = useRestfulDays(30);
   const habitItems = habits.map((h) => {
     if (h.key === "journal") {
       return {
@@ -132,6 +127,15 @@ function MeScreen() {
         value: todaySelfCare === 0
           ? "No check-ins yet"
           : `${todaySelfCare} ${todaySelfCare === 1 ? "check-in" : "check-ins"}`,
+      };
+    }
+    if (h.key === "rest") {
+      return {
+        ...h,
+        value:
+          restfulDays.length === 0
+            ? "No restful days yet"
+            : `${restfulDays.length} ${restfulDays.length === 1 ? "day" : "days"}`,
       };
     }
     return h;
@@ -421,7 +425,7 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
   },
   rest: {
     title: "Restful days, softly counted",
-    subtitle: "Days with 7+ hours of sleep and low stress",
+    subtitle: "Gentle days from your last 30",
     tone: "from-secondary/60 to-lavender/30",
     icon: Moon,
   },
@@ -667,21 +671,32 @@ function SelfCareView() {
 
 
 function RestView() {
+  const restfulDays = useRestfulDays(30);
   return (
     <div>
       <div className="rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
         <p className="text-[12px] italic leading-relaxed text-foreground/85">
-          A day counts as restful when you've slept at least 7 hours, logged a low-stress mood, and
-          taken at least one gentle pause during the day.
+          {RESTFUL_EXPLANATION}
         </p>
       </div>
       <p className="mt-4 px-1 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
         Recent restful days
       </p>
+      {restfulDays.length === 0 ? (
+        <div className="mt-2 rounded-2xl bg-white/55 p-5 text-center shadow-soft dark:bg-white/5">
+          <Moon className="mx-auto h-5 w-5 text-primary/70" strokeWidth={1.4} />
+          <p className="mt-2 text-[13px] italic text-foreground/80">
+            No restful days yet — your first gentle one is waiting.
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Log a mood, a sip of water or a soft moment, and it will appear here.
+          </p>
+        </div>
+      ) : (
       <div className="mt-2 space-y-2">
         {restfulDays.map((d, i) => (
           <motion.div
-            key={i}
+            key={d.dayStart}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.05 * i, duration: 0.4 }}
@@ -697,6 +712,8 @@ function RestView() {
           </motion.div>
         ))}
       </div>
+      )}
     </div>
   );
 }
+
