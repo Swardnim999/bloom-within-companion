@@ -24,6 +24,13 @@ import { moodToLabel } from "@/lib/mood-store";
 import { useHydrationStats } from "@/lib/daily-log-store";
 import { useSelfCareTimeline, useTodaySelfCareCheckIns, type TimelineIcon } from "@/lib/self-care-timeline";
 import { useRestfulDays, RESTFUL_EXPLANATION } from "@/lib/restful-days";
+import {
+  usePhaseInsights,
+  NOT_ENOUGH_YET,
+  type PhaseName,
+  type PhaseInsight,
+  type Tally,
+} from "@/lib/emotional-patterns";
 
 
 
@@ -86,14 +93,16 @@ const affirmations = [
   "I am learning to receive as easily as I give.",
 ];
 
-const emotionalPatterns = [
-  { phase: "Follicular", note: "Light and curious — you reach outward.", tone: "from-peach/50 to-blush/30" },
-  { phase: "Ovulation", note: "Radiant clarity. Your voice feels warm.", tone: "from-blush/50 to-petal/30" },
-  { phase: "Luteal", note: "Inward seasons. Tenderness is welcome here.", tone: "from-lavender/50 to-secondary/30" },
+const emotionalPatterns: { phase: PhaseName; tone: string }[] = [
+  { phase: "Follicular", tone: "from-peach/50 to-blush/30" },
+  { phase: "Ovulation", tone: "from-blush/50 to-petal/30" },
+  { phase: "Luteal", tone: "from-lavender/50 to-secondary/30" },
+  { phase: "Menstrual", tone: "from-secondary/50 to-lavender/30" },
 ];
 
 function MeScreen() {
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
+  const [openPhase, setOpenPhase] = useState<PhaseName | null>(null);
   const [index, setIndex] = useState(0);
   const profile = useProfile();
   const [isHydrated, setIsHydrated] = useState(false);
@@ -111,6 +120,7 @@ function MeScreen() {
   const hydration = useHydrationStats();
   const todaySelfCare = useTodaySelfCareCheckIns();
   const restfulDays = useRestfulDays(30);
+  const phaseInsights = usePhaseInsights(profile);
   const habitItems = habits.map((h) => {
     if (h.key === "journal") {
       return {
@@ -320,23 +330,32 @@ function MeScreen() {
           </p>
           <div className="mt-3 space-y-2.5">
             {emotionalPatterns.map((p, i) => (
-              <div
+              <button
                 key={i}
-                className={`relative flex items-center justify-between rounded-2xl bg-gradient-to-br ${p.tone} p-3.5 shadow-soft`}
+                type="button"
+                onClick={() => setOpenPhase(p.phase)}
+                aria-label={`Open ${p.phase} reflection`}
+                className={`relative flex w-full items-center justify-between rounded-2xl bg-gradient-to-br ${p.tone} p-3.5 text-left shadow-soft transition hover:brightness-[1.03] active:scale-[0.99]`}
               >
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
                     {p.phase}
                   </p>
                   <p className="mt-0.5 text-[13px] italic leading-snug text-foreground/85">
-                    {p.note}
+                    {phaseInsights[p.phase].cardNote}
                   </p>
                 </div>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70" />
-              </div>
+              </button>
             ))}
           </div>
         </motion.section>
+
+        <PhaseSheet
+          insight={openPhase ? phaseInsights[openPhase] : null}
+          onClose={() => setOpenPhase(null)}
+        />
+
 
         {/* Gentle affirmation */}
         <motion.section
@@ -725,3 +744,133 @@ function RestView() {
   );
 }
 
+
+function TallyRow({ label, items, empty }: { label: string; items: Tally[]; empty: string }) {
+  return (
+    <div className="mt-3">
+      <p className="px-1 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">{label}</p>
+      {items.length === 0 ? (
+        <p className="mt-1 px-1 text-[12px] italic text-muted-foreground">{empty}</p>
+      ) : (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {items.map((t) => (
+            <span
+              key={t.label}
+              className="rounded-full bg-white/65 px-3 py-1 text-[11px] text-foreground/80 shadow-soft dark:bg-white/10"
+            >
+              {t.label} · {t.count}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PhaseSheet({
+  insight,
+  onClose,
+}: {
+  insight: PhaseInsight | null;
+  onClose: () => void;
+}) {
+  return (
+    <AnimatePresence>
+      {insight && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.3 }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/20 px-4 pb-4 backdrop-blur-sm sm:items-center"
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            initial={{ y: 40, opacity: 0, scale: 0.98 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 30, opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="glass relative max-h-[82vh] w-full max-w-md overflow-hidden rounded-3xl p-6 shadow-float"
+          >
+            <div className="pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br from-lavender/60 to-secondary/30 opacity-60" />
+            <SheetHeader
+              meta={{
+                title: `Your ${insight.phase.toLowerCase()} phase`,
+                subtitle: insight.hasData
+                  ? `${insight.daysLogged} ${insight.daysLogged === 1 ? "day" : "days"} of check-ins, softly gathered`
+                  : "Your patterns are still unfolding",
+                icon: Moon,
+              }}
+              onClose={onClose}
+            />
+            <div className="relative z-10 mt-5 max-h-[58vh] overflow-y-auto pr-1">
+              {!insight.hasData ? (
+                <div className="rounded-2xl bg-white/55 p-6 text-center shadow-soft dark:bg-white/5">
+                  <Flower2 className="mx-auto h-5 w-5 text-primary/70" strokeWidth={1.4} />
+                  <p className="mt-2 text-[13px] italic leading-relaxed text-foreground/80">
+                    {NOT_ENOUGH_YET}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
+                    <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                      Gentle reflection
+                    </p>
+                    <p className="mt-1.5 text-[12px] italic leading-relaxed text-foreground/85">
+                      {insight.reflection}
+                    </p>
+                  </div>
+
+                  <TallyRow
+                    label="Common moods"
+                    items={insight.moods}
+                    empty="No moods logged in this phase yet."
+                  />
+                  <TallyRow
+                    label="Common symptoms"
+                    items={insight.symptoms}
+                    empty="No symptoms logged in this phase yet."
+                  />
+                  <TallyRow
+                    label="Self-care habits"
+                    items={insight.wellness}
+                    empty="No self-care habits logged in this phase yet."
+                  />
+
+                  <div className="mt-4 rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
+                    <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                      Journaling pattern
+                    </p>
+                    <p className="mt-1.5 text-[12px] italic text-foreground/85">
+                      {insight.journalSummary}
+                    </p>
+                  </div>
+
+                  {insight.gentleInsight && (
+                    <div className="mt-3 flex items-start gap-3 rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
+                        <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                          Gentle insight
+                        </p>
+                        <p className="mt-0.5 text-[12px] italic text-foreground/85">
+                          {insight.gentleInsight}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
