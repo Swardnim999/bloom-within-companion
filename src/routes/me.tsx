@@ -328,23 +328,32 @@ function MeScreen() {
           </p>
           <div className="mt-3 space-y-2.5">
             {emotionalPatterns.map((p, i) => (
-              <div
+              <button
                 key={i}
-                className={`relative flex items-center justify-between rounded-2xl bg-gradient-to-br ${p.tone} p-3.5 shadow-soft`}
+                type="button"
+                onClick={() => setOpenPhase(p.phase)}
+                aria-label={`Open ${p.phase} reflection`}
+                className={`relative flex w-full items-center justify-between rounded-2xl bg-gradient-to-br ${p.tone} p-3.5 text-left shadow-soft transition hover:brightness-[1.03] active:scale-[0.99]`}
               >
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
                     {p.phase}
                   </p>
                   <p className="mt-0.5 text-[13px] italic leading-snug text-foreground/85">
-                    {p.note}
+                    {phaseInsights[p.phase].cardNote}
                   </p>
                 </div>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70" />
-              </div>
+              </button>
             ))}
           </div>
         </motion.section>
+
+        <PhaseSheet
+          insight={openPhase ? phaseInsights[openPhase] : null}
+          onClose={() => setOpenPhase(null)}
+        />
+
 
         {/* Gentle affirmation */}
         <motion.section
