@@ -86,10 +86,11 @@ const affirmations = [
   "I am learning to receive as easily as I give.",
 ];
 
-const emotionalPatterns = [
-  { phase: "Follicular", note: "Light and curious — you reach outward.", tone: "from-peach/50 to-blush/30" },
-  { phase: "Ovulation", note: "Radiant clarity. Your voice feels warm.", tone: "from-blush/50 to-petal/30" },
-  { phase: "Luteal", note: "Inward seasons. Tenderness is welcome here.", tone: "from-lavender/50 to-secondary/30" },
+const emotionalPatterns: { phase: PhaseName; tone: string }[] = [
+  { phase: "Follicular", tone: "from-peach/50 to-blush/30" },
+  { phase: "Ovulation", tone: "from-blush/50 to-petal/30" },
+  { phase: "Luteal", tone: "from-lavender/50 to-secondary/30" },
+  { phase: "Menstrual", tone: "from-secondary/50 to-lavender/30" },
 ];
 
 function MeScreen() {
