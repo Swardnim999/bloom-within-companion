@@ -102,6 +102,7 @@ const emotionalPatterns: { phase: PhaseName; tone: string }[] = [
 
 function MeScreen() {
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
+  const [openPhase, setOpenPhase] = useState<PhaseName | null>(null);
   const [index, setIndex] = useState(0);
   const profile = useProfile();
   const [isHydrated, setIsHydrated] = useState(false);
