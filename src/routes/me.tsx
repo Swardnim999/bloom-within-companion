@@ -120,6 +120,7 @@ function MeScreen() {
   const hydration = useHydrationStats();
   const todaySelfCare = useTodaySelfCareCheckIns();
   const restfulDays = useRestfulDays(30);
+  const phaseInsights = usePhaseInsights(profile);
   const habitItems = habits.map((h) => {
     if (h.key === "journal") {
       return {
