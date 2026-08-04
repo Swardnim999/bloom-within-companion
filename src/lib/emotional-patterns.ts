@@ -307,9 +307,13 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
 export function usePhaseInsights(
   profile: DerivedProfile,
 ): Record<PhaseName, PhaseInsight> {
-  const [insights, setInsights] = useState<Record<PhaseName, PhaseInsight>>(() =>
-    computePhaseInsights(profile),
-  );
+  // Start from the empty (no-data) shape so SSR and first client render match;
+  // real data lands in the effect below.
+  const [insights, setInsights] = useState<Record<PhaseName, PhaseInsight>>(() => {
+    const out = {} as Record<PhaseName, PhaseInsight>;
+    for (const phase of PHASES) out[phase] = buildInsight(phase, emptyBucket());
+    return out;
+  });
   useEffect(() => {
     const refresh = () => setInsights(computePhaseInsights(profile));
     refresh();
