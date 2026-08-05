@@ -111,6 +111,14 @@ function list(items: Tally[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+function listCap(items: Tally[]): string {
+  const names = items.map((i) => i.label);
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+
 type Bucket = {
   days: number;
   moods: Map<string, number>;
