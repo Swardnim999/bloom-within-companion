@@ -35,8 +35,6 @@ export const SYMPTOM_GROUPS: SymptomGroup[] = [
     label: "Emotional",
     whisper: "What your heart is holding",
     items: [
-      "calm",
-      "tender",
       "anxious",
       "irritable",
       "tearful",
@@ -72,6 +70,15 @@ const CATEGORY_OF = new Map<string, SymptomCategory>(
   ),
 );
 
+// Retired options that may still exist in historical logs. They are no longer
+// offered in the pickers, but keep their original category so past entries
+// continue to render and group correctly.
+const LEGACY_CATEGORY_OF = new Map<string, SymptomCategory>([
+  ["calm", "emotional"],
+  ["tender", "emotional"],
+]);
+
 export function categorizeSymptom(s: string): SymptomCategory {
-  return CATEGORY_OF.get(s.toLowerCase()) ?? "physical";
+  const key = s.toLowerCase();
+  return CATEGORY_OF.get(key) ?? LEGACY_CATEGORY_OF.get(key) ?? "physical";
 }
