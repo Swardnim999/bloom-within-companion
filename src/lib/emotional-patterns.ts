@@ -111,6 +111,14 @@ function list(items: Tally[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+function listCap(items: Tally[]): string {
+  const names = items.map((i) => i.label);
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+
 type Bucket = {
   days: number;
   moods: Map<string, number>;
@@ -225,6 +233,10 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
     };
   }
 
+  /* Deterministic variety: pick a template using stable data, never randomness. */
+  const variant = (options: string[]) =>
+    options[(PHASES.indexOf(phase) + b.days) % options.length];
+
   /* ── gentle reflection ── */
   const sentences: string[] = [];
   sentences.push(
@@ -233,23 +245,39 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   if (moods.length) {
     sentences.push(
       moods.length === 1
-        ? `${moods[0].label} is the feeling you've named most here.`
-        : `You most often feel ${list(moods.slice(0, 2))} in this season.`,
+        ? variant([
+            `You've often checked in as ${moods[0].label} during this phase.`,
+            `${moods[0].label} is the mood you've named most here.`,
+          ])
+        : variant([
+            `Your check-ins during this phase most often reflect ${listCap(moods.slice(0, 2))} moods.`,
+            `${listCap(moods.slice(0, 2))} are the moods that return most in this season.`,
+          ]),
     );
   }
   if (b.calmMoodDays >= 2 && b.calmMoodDays >= b.brightMoodDays) {
-    sentences.push("You've often chosen calmer moments during this phase.");
+    sentences.push("Your quieter, calmer days seem to gather in this stretch.");
   } else if (b.brightMoodDays >= 2 && b.brightMoodDays > b.calmMoodDays) {
-    sentences.push("Your brighter, more outward moods tend to gather here.");
+    sentences.push("Your brighter, more outward days tend to gather here.");
   }
   if (wellness.length) {
-    sentences.push(`Gentle routines like ${list(wellness)} show up again and again.`);
+    sentences.push(
+      variant([
+        `Gentle care like ${list(wellness)} appears again and again.`,
+        `You often make room for ${list(wellness)} during these days.`,
+      ]),
+    );
   }
   if (symptoms.length) {
-    sentences.push(`Your body often mentions ${list(symptoms.slice(0, 2))}.`);
+    sentences.push(
+      variant([
+        `Your body and heart often note ${list(symptoms.slice(0, 2))}.`,
+        `${listCap(symptoms.slice(0, 2))} show up most often in what you log here.`,
+      ]),
+    );
   }
   if (b.journalDays >= 2) {
-    sentences.push("You tend to reach for your journal in this phase.");
+    sentences.push("You tend to reach for your journal during this phase.");
   }
 
   /* ── journaling pattern ── */
@@ -263,32 +291,47 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   /* ── gentle insight (only when the data supports it) ── */
   let gentleInsight: string | null = null;
   if (b.hydratedDays >= 2 && b.hydratedDays >= Math.ceil(b.days / 2)) {
-    gentleInsight = "Hydration appears consistently through your days in this phase.";
+    gentleInsight = "Hydration stays steady through most of your days in this phase.";
   } else if (wellness.length && b.calmMoodDays >= 2) {
-    gentleInsight = `You often feel calmer after choosing ${wellness[0].label.toLowerCase()}.`;
+    gentleInsight = `Your calmer days here often include ${wellness[0].label.toLowerCase()}.`;
   } else if (wellness.length >= 1 && wellness[0].count >= 2) {
-    gentleInsight = `${wellness[0].label} is the kindness you return to most here.`;
+    gentleInsight = `${wellness[0].label} is the kindness you return to most in this phase.`;
   } else if (b.journalDays >= 2) {
     gentleInsight = "Writing seems to steady you during this stretch of your cycle.";
   } else if (moods.length && moods[0].count >= 2) {
-    gentleInsight = `${moods[0].label} keeps returning — your body seems to know this rhythm.`;
+    gentleInsight = `${moods[0].label} keeps returning here — a rhythm your body seems to know.`;
   }
 
   /* ── short card note ── */
   let cardNote: string;
   if (moods.length && wellness.length) {
-    cardNote = `Often ${moods[0].label.toLowerCase()} — you lean on ${wellness[0].label.toLowerCase()}.`;
+    cardNote = variant([
+      `${moods[0].label} days often pair with ${moods[0].label.toLowerCase() === wellness[0].label.toLowerCase() ? "gentle care" : wellness[0].label.toLowerCase()}.`,
+      `Your ${moods[0].label.toLowerCase()} days often include ${wellness[0].label.toLowerCase()}.`,
+      `${wellness[0].label} shows up often on your ${moods[0].label.toLowerCase()} days.`,
+    ]);
   } else if (moods.length) {
-    cardNote = `${moods[0].label} is your most-logged feeling here.`;
+    cardNote = variant([
+      `${moods[0].label} is the mood you return to most here.`,
+      `You've often checked in as ${moods[0].label.toLowerCase()} during this phase.`,
+    ]);
   } else if (wellness.length) {
-    cardNote = `You reach for ${wellness[0].label.toLowerCase()} in this phase.`;
+    cardNote = variant([
+      `${wellness[0].label} appears often during this phase.`,
+      `You make room for ${wellness[0].label.toLowerCase()} in these days.`,
+    ]);
   } else if (symptoms.length) {
-    cardNote = `Your body often mentions ${symptoms[0].label.toLowerCase()}.`;
+    cardNote = variant([
+      `${symptoms[0].label} shows up most often in what you log here.`,
+      `Your body often notes ${symptoms[0].label.toLowerCase()} in this phase.`,
+    ]);
   } else if (b.journalDays > 0) {
-    cardNote = "You've kept words for yourself in this phase.";
+    cardNote = "You've kept words for yourself during this phase.";
   } else {
     cardNote = NOT_ENOUGH_YET;
   }
+
+
 
   return {
     phase,
