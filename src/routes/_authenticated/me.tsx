@@ -34,7 +34,7 @@ import {
 
 
 
-export const Route = createFileRoute("/me")({
+export const Route = createFileRoute("/_authenticated/me")({
   component: MeScreen,
   head: () => ({
     meta: [

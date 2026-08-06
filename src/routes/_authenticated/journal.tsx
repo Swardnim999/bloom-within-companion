@@ -25,7 +25,7 @@ import { useTodayMood } from "@/lib/mood-store";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
 
-export const Route = createFileRoute("/journal")({
+export const Route = createFileRoute("/_authenticated/journal")({
   component: JournalScreen,
   head: () => ({
     meta: [

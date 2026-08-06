@@ -24,7 +24,7 @@ import { clearLocalDailyLogs } from "@/lib/daily-log-store";
 import { supabase } from "@/integrations/supabase/client";
 
 
-export const Route = createFileRoute("/settings")({
+export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsScreen,
   head: () => ({
     meta: [

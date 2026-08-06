@@ -48,7 +48,7 @@ import {
 } from "@/lib/daily-log-store";
 import { getMoodFor } from "@/lib/mood-store";
 
-export const Route = createFileRoute("/cycle")({
+export const Route = createFileRoute("/_authenticated/cycle")({
   component: CycleScreen,
   head: () => ({
     meta: [

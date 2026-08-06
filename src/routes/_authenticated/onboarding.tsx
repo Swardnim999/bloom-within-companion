@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength, markOnboardingComplete, saveProfile } from "@/lib/profile-store";
 
-export const Route = createFileRoute("/onboarding")({
+export const Route = createFileRoute("/_authenticated/onboarding")({
   component: OnboardingFlow,
   head: () => ({
     meta: [
