@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft, Check, Sparkles, Heart, Flower2 } from "lucide-react";
 
-export const Route = createFileRoute("/symptoms")({
+export const Route = createFileRoute("/_authenticated/symptoms")({
   component: SymptomsScreen,
   head: () => ({
     meta: [

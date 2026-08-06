@@ -6,7 +6,7 @@ import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 import { useProfile } from "@/lib/profile-store";
 import { cycleInfoAt } from "@/lib/cycle";
 
-export const Route = createFileRoute("/moments-kept")({
+export const Route = createFileRoute("/_authenticated/moments-kept")({
   component: MomentsKeptScreen,
   head: () => ({
     meta: [

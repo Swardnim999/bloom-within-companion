@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -24,7 +25,7 @@ import { clearLocalDailyLogs } from "@/lib/daily-log-store";
 import { supabase } from "@/integrations/supabase/client";
 
 
-export const Route = createFileRoute("/settings")({
+export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsScreen,
   head: () => ({
     meta: [
@@ -410,13 +411,16 @@ function ComfortRow({
 
 function LogOutBlock() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const onLogOut = async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
     await supabase.auth.signOut();
     clearProfile();
     clearLocalJournal();
     clearLocalDailyLogs();
-    navigate({ to: "/welcome" });
+    navigate({ to: "/welcome", replace: true });
   };
   return (
     <motion.section

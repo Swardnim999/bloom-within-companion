@@ -19,7 +19,7 @@ import {
 } from "@/lib/profile-store";
 import { Minus, Plus } from "lucide-react";
 
-export const Route = createFileRoute("/profile")({
+export const Route = createFileRoute("/_authenticated/profile")({
   component: ProfileScreen,
   head: () => ({
     meta: [
