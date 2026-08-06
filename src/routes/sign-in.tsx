@@ -29,6 +29,7 @@ export const Route = createFileRoute("/sign-in")({
 
 function SignInScreen() {
   const navigate = useNavigate();
+  const { redirect: redirectTo } = Route.useSearch();
   const [form, setForm] = useState({ email: "", password: "" });
 
   const onChange = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -49,8 +50,18 @@ function SignInScreen() {
       return;
     }
     const { onboardingComplete } = await hydrateProfileFromCloud();
+    // Only same-origin in-app paths are honoured as a return destination.
+    const safeRedirect =
+      onboardingComplete && redirectTo && redirectTo.startsWith("/") && !redirectTo.startsWith("//")
+        ? redirectTo
+        : null;
+    if (safeRedirect) {
+      navigate({ to: safeRedirect, replace: true });
+      return;
+    }
     navigate({ to: onboardingComplete ? "/dashboard" : "/onboarding" });
   };
+
 
   return (
     <AuthShell
