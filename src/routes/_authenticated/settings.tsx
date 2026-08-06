@@ -410,13 +410,16 @@ function ComfortRow({
 
 function LogOutBlock() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const onLogOut = async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
     await supabase.auth.signOut();
     clearProfile();
     clearLocalJournal();
     clearLocalDailyLogs();
-    navigate({ to: "/welcome" });
+    navigate({ to: "/welcome", replace: true });
   };
   return (
     <motion.section
