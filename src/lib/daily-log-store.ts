@@ -1,5 +1,11 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  reportSaveFailure,
+  saveFailed,
+  saveOk,
+  type SaveResult,
+} from "@/lib/save-feedback";
 
 /**
  * Daily log persistence.
@@ -64,7 +70,7 @@ export function setNotesFor(dateKey: string, note: string, sync = true) {
   else delete all[dateKey];
   window.localStorage.setItem(NOTES_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey, note } }));
-  if (sync) void upsertDailyLog(dateKey, { notes: note });
+  if (sync) void syncDailyLog(dateKey, { notes: note }, "note");
 }
 
 /* ─── period flag ────────────────────────────────────────────────────── */
@@ -89,7 +95,7 @@ export function setOnPeriodFor(dateKey: string, on: boolean, sync = true) {
   else delete all[dateKey];
   window.localStorage.setItem(PERIOD_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on } }));
-  if (sync) void upsertDailyLog(dateKey, { on_period: on });
+  if (sync) void syncDailyLog(dateKey, { on_period: on }, "check-in");
 }
 
 /* ─── water glasses ──────────────────────────────────────────────────── */
@@ -115,7 +121,7 @@ export function setWaterFor(dateKey: string, glasses: number, sync = true) {
   else delete all[dateKey];
   window.localStorage.setItem(WATER_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey, glasses: n } }));
-  if (sync) void upsertDailyLog(dateKey, { water_glasses: n });
+  if (sync) void syncDailyLog(dateKey, { water_glasses: n }, "hydration");
 }
 
 /* ─── cloud upsert ──────────────────────────────────────────────────── */
@@ -128,9 +134,14 @@ type LogPartial = {
   water_glasses?: number;
 };
 
-export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<void> {
+export async function upsertDailyLog(
+  dateKey: string,
+  partial: LogPartial,
+): Promise<SaveResult> {
   const userId = await getUserId();
-  if (!userId) return;
+  if (!userId) {
+    return saveFailed("auth", "You need to be signed in to save your check-in.");
+  }
   const log_date = dateKeyToISO(dateKey);
   const row = {
     user_id: userId,
@@ -141,7 +152,29 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
     ...(partial.on_period !== undefined ? { on_period: partial.on_period } : {}),
     ...(partial.water_glasses !== undefined ? { water_glasses: partial.water_glasses } : {}),
   };
-  await supabase.from("daily_logs").upsert(row, { onConflict: "user_id,log_date" });
+  try {
+    const { error } = await supabase
+      .from("daily_logs")
+      .upsert(row, { onConflict: "user_id,log_date" });
+    if (error) return saveFailed("error", error.message);
+    return saveOk;
+  } catch (e) {
+    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+  }
+}
+
+/**
+ * Write-through helper used by the per-field stores: saves to the backend and
+ * surfaces a toast if it fails. The local cache keeps the user's input intact.
+ */
+export async function syncDailyLog(
+  dateKey: string,
+  partial: LogPartial,
+  what = "check-in",
+): Promise<SaveResult> {
+  const result = await upsertDailyLog(dateKey, partial);
+  if (!result.ok) reportSaveFailure(what, result);
+  return result;
 }
 
 /* ─── hydration ──────────────────────────────────────────────────────── */
