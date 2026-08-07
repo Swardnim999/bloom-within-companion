@@ -46,6 +46,7 @@ function ProfileScreen() {
   const navigate = useNavigate();
   const [form, setForm] = useState<Profile>({ name: "", goals: [] });
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setForm(readProfile());
@@ -62,8 +63,13 @@ function ProfileScreen() {
         : [...f.goals, goal],
     }));
 
-  const onSave = () => {
-    saveProfile(form);
+  const onSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    const result = await saveProfile(form);
+    setSaving(false);
+    // Only confirm and leave the page once the backend has stored the profile.
+    if (!result.ok) return;
     setSaved(true);
     setTimeout(() => navigate({ to: "/me" }), 650);
   };
@@ -254,7 +260,7 @@ function ProfileScreen() {
             className="bg-gradient-hero shadow-float relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-full py-4 text-[15px] font-medium text-primary-foreground"
           >
             <span className="relative z-10">
-              {saved ? "Saved, gently" : "Save changes"}
+              {saved ? "Saved, gently" : saving ? "Saving…" : "Save changes"}
             </span>
             <span className="relative z-10">
               <Check className="h-4 w-4" />

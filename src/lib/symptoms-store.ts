@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { upsertDailyLog } from "@/lib/daily-log-store";
+import { syncDailyLog } from "@/lib/daily-log-store";
 
 const STORAGE_KEY = "bloom.symptoms.byDay.v1";
 const LEGACY_KEY = "bloom-symptoms-today";
@@ -49,7 +49,7 @@ export function setSymptomsFor(dateKey: string, symptoms: string[], sync = true)
   window.dispatchEvent(
     new CustomEvent(EVENT, { detail: { dateKey, symptoms } }),
   );
-  if (sync) void upsertDailyLog(dateKey, { symptoms });
+  if (sync) void syncDailyLog(dateKey, { symptoms }, "symptoms");
 }
 
 export function useSymptomsFor(

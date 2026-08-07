@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
 
 export type JournalEntry = {
   id: string;
@@ -79,28 +80,75 @@ export async function hydrateJournalFromCloud(): Promise<void> {
   writeLocal(data.map(fromRow));
 }
 
-export async function addJournalEntry(input: { mood: string | null; text: string }): Promise<JournalEntry | null> {
+export async function addJournalEntry(input: {
+  mood: string | null;
+  text: string;
+}): Promise<JournalEntry | null> {
   const text = input.text.trim();
   if (!text) return null;
   const userId = await getUserId();
-  if (!userId) return null;
-  const { data, error } = await supabase
-    .from("journal_entries")
-    .insert({ user_id: userId, mood: input.mood, text })
-    .select("id, mood, text, created_at")
-    .single();
-  if (error || !data) return null;
-  const entry = fromRow(data);
-  writeLocal([entry, ...readLocal()]);
-  return entry;
+  if (!userId) {
+    reportSaveFailure("entry", { ok: false, reason: "auth", message: "Not signed in" });
+    return null;
+  }
+  try {
+    const { data, error } = await supabase
+      .from("journal_entries")
+      .insert({ user_id: userId, mood: input.mood, text })
+      .select("id, mood, text, created_at")
+      .single();
+    if (error || !data) {
+      reportSaveFailure("entry", {
+        ok: false,
+        reason: "error",
+        message: error?.message ?? "No row returned",
+      });
+      return null;
+    }
+    const entry = fromRow(data);
+    writeLocal([entry, ...readLocal()]);
+    return entry;
+  } catch (e) {
+    reportSaveFailure("entry", {
+      ok: false,
+      reason: "error",
+      message: e instanceof Error ? e.message : "Unknown error",
+    });
+    return null;
+  }
 }
 
-export async function deleteJournalEntry(id: string): Promise<void> {
+export async function deleteJournalEntry(id: string): Promise<SaveResult> {
+  const before = readLocal();
   // optimistic local removal
-  writeLocal(readLocal().filter((e) => e.id !== id));
+  writeLocal(before.filter((e) => e.id !== id));
+  const restore = () => writeLocal(before);
   const userId = await getUserId();
-  if (!userId) return;
-  await supabase.from("journal_entries").delete().eq("id", id).eq("user_id", userId);
+  if (!userId) {
+    restore();
+    const result = saveFailed("auth", "Not signed in");
+    reportSaveFailure("entry", result);
+    return result;
+  }
+  try {
+    const { error } = await supabase
+      .from("journal_entries")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", userId);
+    if (error) {
+      restore();
+      const result = saveFailed("error", error.message);
+      reportSaveFailure("entry", result);
+      return result;
+    }
+    return saveOk;
+  } catch (e) {
+    restore();
+    const result = saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+    reportSaveFailure("entry", result);
+    return result;
+  }
 }
 
 export function clearLocalJournal() {
@@ -153,7 +201,7 @@ export function useJournalEntries() {
   }, []);
 
   const remove = useCallback(async (id: string) => {
-    await deleteJournalEntry(id);
+    return deleteJournalEntry(id);
   }, []);
 
   return { entries, hydrated, add, remove };

@@ -44,7 +44,7 @@ import {
   setNotesFor,
   getOnPeriodFor,
   setOnPeriodFor,
-  upsertDailyLog,
+  syncDailyLog,
 } from "@/lib/daily-log-store";
 import { getMoodFor } from "@/lib/mood-store";
 
@@ -99,6 +99,7 @@ function CycleScreen() {
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
   const [draft, setDraft] = useState<DayDraft | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   // Bump to re-read per-day cache after hydration / external changes.
   const [cacheTick, setCacheTick] = useState(0);
   // Pending "Start Period" confirmation for the currently-selected day.
@@ -254,8 +255,9 @@ function CycleScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.symptoms, selectedDate]);
 
-  const handleSave = () => {
-    if (selectedDate === null || !draft) return;
+  const handleSave = async () => {
+    if (selectedDate === null || !draft || saving) return;
+    setSaving(true);
     const key = dateKey(selectedDate);
     const moodKey = labelToMood(draft.mood);
     // Persist all three facets — write locally first for snappy UI, then
@@ -264,12 +266,19 @@ function CycleScreen() {
     setSymptomsFor(key, draft.symptoms, false);
     setNotesFor(key, draft.note, false);
     setOnPeriodFor(key, draft.onPeriod, false);
-    void upsertDailyLog(key, {
-      mood: moodKey,
-      symptoms: draft.symptoms,
-      notes: draft.note,
-      on_period: draft.onPeriod,
-    });
+    const result = await syncDailyLog(
+      key,
+      {
+        mood: moodKey,
+        symptoms: draft.symptoms,
+        notes: draft.note,
+        on_period: draft.onPeriod,
+      },
+      "check-in",
+    );
+    setSaving(false);
+    // Only confirm and close once the backend has accepted the write.
+    if (!result.ok) return;
     setSaved(true);
     setTimeout(() => setSelectedDate(null), 900);
   };
@@ -306,7 +315,7 @@ function CycleScreen() {
     });
   };
 
-  const confirmPeriodStart = () => {
+  const confirmPeriodStart = async () => {
     if (!pendingPeriod || selectedDate === null || !draft) return;
     const key = dateKey(selectedDate);
     // Capture previous state for undo.
@@ -316,15 +325,16 @@ function CycleScreen() {
     // Apply: mark day + move the cycle anchor to the selected date.
     setDraft({ ...draft, onPeriod: true });
     setOnPeriodFor(key, true);
-    saveProfile({ ...prev, lastPeriod: pendingPeriod.selectedDate });
+    const result = await saveProfile({ ...prev, lastPeriod: pendingPeriod.selectedDate });
     setPendingPeriod(null);
+    if (!result.ok) return;
     toast.success("Cycle updated successfully.", {
       duration: 6000,
       action: {
         label: "Undo",
         onClick: () => {
           setOnPeriodFor(key, prevOn);
-          saveProfile({ ...readProfile(), lastPeriod: prevLastPeriod });
+          void saveProfile({ ...readProfile(), lastPeriod: prevLastPeriod });
           setDraft((d) => (d ? { ...d, onPeriod: prevOn } : d));
         },
       },

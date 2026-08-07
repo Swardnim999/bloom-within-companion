@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { reportSaveFailure } from "@/lib/save-feedback";
 import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength, markOnboardingComplete, saveProfile } from "@/lib/profile-store";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
@@ -63,6 +64,7 @@ const GOAL_OPTIONS = [
 
 function OnboardingFlow() {
   const navigate = useNavigate();
+  const [saving, setSaving] = useState(false);
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState<Answers>({ name: "", goals: [] });
   const step = STEPS[i];
@@ -87,10 +89,11 @@ function OnboardingFlow() {
     }
   }, [step.key, answers]);
 
-  const next = () => {
-    if (!canContinue) return;
+  const next = async () => {
+    if (!canContinue || saving) return;
     if (isLast) {
-      saveProfile({
+      setSaving(true);
+      const result = await saveProfile({
         name: answers.name,
         dob: answers.dob,
         lastPeriod: answers.lastPeriod,
@@ -99,7 +102,16 @@ function OnboardingFlow() {
         goals: answers.goals,
         reminders: answers.reminders,
       });
-      markOnboardingComplete();
+      if (!result.ok) {
+        setSaving(false);
+        return;
+      }
+      const done = await markOnboardingComplete();
+      setSaving(false);
+      if (!done.ok) {
+        reportSaveFailure("details", done);
+        return;
+      }
       navigate({ to: "/dashboard" });
     } else {
       setI((n) => n + 1);
