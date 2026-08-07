@@ -15,7 +15,9 @@ export type SaveResult =
 
 export const saveOk: SaveResult = { ok: true };
 
-export function saveFailed(reason: SaveFailureReason, message: string): SaveResult {
+export type SaveFailure = { ok: false; reason: SaveFailureReason; message: string };
+
+export function saveFailed(reason: SaveFailureReason, message: string): SaveFailure {
   return { ok: false, reason, message };
 }
 

@@ -99,6 +99,7 @@ function CycleScreen() {
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
   const [draft, setDraft] = useState<DayDraft | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   // Bump to re-read per-day cache after hydration / external changes.
   const [cacheTick, setCacheTick] = useState(0);
   // Pending "Start Period" confirmation for the currently-selected day.
