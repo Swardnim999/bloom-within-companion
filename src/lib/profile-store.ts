@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
 
 const KEY = "bloom-onboarding";
 const DONE_KEY = "bloom-onboarding-complete";
@@ -14,13 +15,13 @@ export function isOnboardingComplete(): boolean {
   }
 }
 
-export function markOnboardingComplete() {
-  if (typeof window === "undefined") return;
+export async function markOnboardingComplete(): Promise<SaveResult> {
+  if (typeof window === "undefined") return saveOk;
   try {
     window.localStorage.setItem(DONE_KEY, "1");
     window.dispatchEvent(new Event(EVENT));
   } catch {}
-  void pushOnboardingCompleteToCloud(true);
+  return pushOnboardingCompleteToCloud(true);
 }
 
 export function clearOnboardingComplete() {
@@ -136,9 +137,16 @@ function writeLocal(p: Profile) {
   } catch {}
 }
 
-export function saveProfile(p: Profile) {
+/**
+ * Saves the profile locally (so nothing the user typed is ever lost) and
+ * confirms the backend write. Callers should only show success / navigate
+ * away when the returned result is ok.
+ */
+export async function saveProfile(p: Profile): Promise<SaveResult> {
   writeLocal(p);
-  void pushProfileToCloud(p);
+  const result = await pushProfileToCloud(p);
+  if (!result.ok) reportSaveFailure("profile", result);
+  return result;
 }
 
 export function clearProfile() {
@@ -167,11 +175,11 @@ function fromDateOnly(s: string | null): Date | undefined {
   return new Date(y, m - 1, d);
 }
 
-export async function pushProfileToCloud(p: Profile): Promise<void> {
+export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
   try {
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    await supabase.from("profiles").upsert(
+    if (!user) return saveFailed("auth", "Not signed in");
+    const { error } = await supabase.from("profiles").upsert(
       {
         user_id: user.id,
         name: p.name ?? "",
@@ -184,21 +192,27 @@ export async function pushProfileToCloud(p: Profile): Promise<void> {
       },
       { onConflict: "user_id" },
     );
+    if (error) return saveFailed("error", error.message);
+    return saveOk;
   } catch (e) {
     console.error("pushProfileToCloud failed", e);
+    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
 
-export async function pushOnboardingCompleteToCloud(value: boolean): Promise<void> {
+export async function pushOnboardingCompleteToCloud(value: boolean): Promise<SaveResult> {
   try {
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    await supabase.from("profiles").upsert(
+    if (!user) return saveFailed("auth", "Not signed in");
+    const { error } = await supabase.from("profiles").upsert(
       { user_id: user.id, onboarding_complete: value },
       { onConflict: "user_id" },
     );
+    if (error) return saveFailed("error", error.message);
+    return saveOk;
   } catch (e) {
     console.error("pushOnboardingCompleteToCloud failed", e);
+    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
 
