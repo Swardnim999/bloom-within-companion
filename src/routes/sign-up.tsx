@@ -84,7 +84,7 @@ function SignUpScreen() {
       footer={
         <p className="text-center text-[13px] text-muted-foreground">
           Already with us?{" "}
-          <Link to="/sign-in" className="font-medium text-primary">
+          <Link to="/sign-in" search={{ redirect: undefined }} className="font-medium text-primary">
             Sign in
           </Link>
         </p>

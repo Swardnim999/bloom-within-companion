@@ -48,7 +48,7 @@ function ForgotPasswordScreen() {
       footer={
         <p className="text-center text-[13px] text-muted-foreground">
           Remembered it?{" "}
-          <Link to="/sign-in" className="font-medium text-primary">
+          <Link to="/sign-in" search={{ redirect: undefined }} className="font-medium text-primary">
             Back to sign in
           </Link>
         </p>

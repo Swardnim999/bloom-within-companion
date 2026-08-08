@@ -1,6 +1,19 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import { getSessionState, isNetworkError } from "@/lib/session";
+
+async function noUserFailure() {
+  const state = await getSessionState();
+  return state.status === "offline"
+    ? saveFailed("offline", "You're offline")
+    : saveFailed("auth", "Not signed in");
+}
+
+async function currentUserId(): Promise<string | null> {
+  const state = await getSessionState();
+  return state.status === "authenticated" ? state.userId : null;
+}
 
 const KEY = "bloom-onboarding";
 const DONE_KEY = "bloom-onboarding-complete";
@@ -177,11 +190,11 @@ function fromDateOnly(s: string | null): Date | undefined {
 
 export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return saveFailed("auth", "Not signed in");
+    const userId = await currentUserId();
+    if (!userId) return noUserFailure();
     const { error } = await supabase.from("profiles").upsert(
       {
-        user_id: user.id,
+        user_id: userId,
         name: p.name ?? "",
         dob: toDateOnly(p.dob),
         last_period: toDateOnly(p.lastPeriod),
@@ -192,27 +205,39 @@ export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
       },
       { onConflict: "user_id" },
     );
-    if (error) return saveFailed("error", error.message);
+    if (error) {
+      return isNetworkError(error)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
     return saveOk;
   } catch (e) {
     console.error("pushProfileToCloud failed", e);
-    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+    return isNetworkError(e)
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
 
 export async function pushOnboardingCompleteToCloud(value: boolean): Promise<SaveResult> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return saveFailed("auth", "Not signed in");
+    const userId = await currentUserId();
+    if (!userId) return noUserFailure();
     const { error } = await supabase.from("profiles").upsert(
-      { user_id: user.id, onboarding_complete: value },
+      { user_id: userId, onboarding_complete: value },
       { onConflict: "user_id" },
     );
-    if (error) return saveFailed("error", error.message);
+    if (error) {
+      return isNetworkError(error)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
     return saveOk;
   } catch (e) {
     console.error("pushOnboardingCompleteToCloud failed", e);
-    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+    return isNetworkError(e)
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
 
@@ -223,12 +248,12 @@ export async function pushOnboardingCompleteToCloud(value: boolean): Promise<Sav
 export async function hydrateProfileFromCloud(): Promise<{ found: boolean; onboardingComplete: boolean }> {
   if (typeof window === "undefined") return { found: false, onboardingComplete: false };
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return { found: false, onboardingComplete: false };
+    const userId = await currentUserId();
+    if (!userId) return { found: false, onboardingComplete: false };
     const { data, error } = await supabase
       .from("profiles")
       .select("name, dob, last_period, cycle_length, period_length, goals, reminders, onboarding_complete")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .maybeSingle();
     if (error || !data) return { found: false, onboardingComplete: false };
     const profile: Profile = {

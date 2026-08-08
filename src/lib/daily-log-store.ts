@@ -6,6 +6,8 @@ import {
   saveOk,
   type SaveResult,
 } from "@/lib/save-feedback";
+import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
+
 
 /**
  * Daily log persistence.
@@ -40,13 +42,16 @@ export function isoToDateKey(iso: string): string {
 }
 
 async function getUserId(): Promise<string | null> {
-  try {
-    const { data } = await supabase.auth.getUser();
-    return data.user?.id ?? null;
-  } catch {
-    return null;
-  }
+  return getCurrentUserId();
 }
+
+async function noUserFailure() {
+  const state = await getSessionState();
+  return state.status === "offline"
+    ? saveFailed("offline", "You're offline")
+    : saveFailed("auth", "You need to be signed in to save your check-in.");
+}
+
 
 /* ─── notes ──────────────────────────────────────────────────────────── */
 
@@ -140,7 +145,7 @@ export async function upsertDailyLog(
 ): Promise<SaveResult> {
   const userId = await getUserId();
   if (!userId) {
-    return saveFailed("auth", "You need to be signed in to save your check-in.");
+    return noUserFailure();
   }
   const log_date = dateKeyToISO(dateKey);
   const row = {
@@ -156,12 +161,19 @@ export async function upsertDailyLog(
     const { error } = await supabase
       .from("daily_logs")
       .upsert(row, { onConflict: "user_id,log_date" });
-    if (error) return saveFailed("error", error.message);
+    if (error) {
+      return isNetworkError(error)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
     return saveOk;
   } catch (e) {
-    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+    return isNetworkError(e)
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
+
 
 /**
  * Write-through helper used by the per-field stores: saves to the backend and

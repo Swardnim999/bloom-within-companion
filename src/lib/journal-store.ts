@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import { reportSaveFailure, saveFailed, saveOk, type SaveFailure, type SaveResult } from "@/lib/save-feedback";
+import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
+
 
 export type JournalEntry = {
   id: string;
@@ -54,13 +56,18 @@ export function getEntries(): JournalEntry[] {
 }
 
 async function getUserId(): Promise<string | null> {
-  try {
-    const { data } = await supabase.auth.getUser();
-    return data.user?.id ?? null;
-  } catch {
-    return null;
-  }
+  return getCurrentUserId();
 }
+
+/** Failure to use when we can't identify the signed-in user. */
+async function noUserFailure(): Promise<SaveFailure> {
+  const state = await getSessionState();
+  if (state.status === "offline") {
+    return saveFailed("offline", "You're offline");
+  }
+  return saveFailed("auth", "Not signed in");
+}
+
 
 function fromRow(row: { id: string; mood: string | null; text: string; created_at: string }): JournalEntry {
   const ts = new Date(row.created_at).getTime();
@@ -88,7 +95,7 @@ export async function addJournalEntry(input: {
   if (!text) return null;
   const userId = await getUserId();
   if (!userId) {
-    reportSaveFailure("entry", { ok: false, reason: "auth", message: "Not signed in" });
+    reportSaveFailure("entry", await noUserFailure());
     return null;
   }
   try {
@@ -98,22 +105,24 @@ export async function addJournalEntry(input: {
       .select("id, mood, text, created_at")
       .single();
     if (error || !data) {
-      reportSaveFailure("entry", {
-        ok: false,
-        reason: "error",
-        message: error?.message ?? "No row returned",
-      });
+      reportSaveFailure(
+        "entry",
+        isNetworkError(error)
+          ? saveFailed("offline", "You're offline")
+          : saveFailed("error", error?.message ?? "No row returned"),
+      );
       return null;
     }
     const entry = fromRow(data);
     writeLocal([entry, ...readLocal()]);
     return entry;
   } catch (e) {
-    reportSaveFailure("entry", {
-      ok: false,
-      reason: "error",
-      message: e instanceof Error ? e.message : "Unknown error",
-    });
+    reportSaveFailure(
+      "entry",
+      isNetworkError(e)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", e instanceof Error ? e.message : "Unknown error"),
+    );
     return null;
   }
 }
@@ -126,7 +135,7 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
   const userId = await getUserId();
   if (!userId) {
     restore();
-    const result = saveFailed("auth", "Not signed in");
+    const result = await noUserFailure();
     reportSaveFailure("entry", result);
     return result;
   }
@@ -138,18 +147,23 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
       .eq("user_id", userId);
     if (error) {
       restore();
-      const result = saveFailed("error", error.message);
+      const result = isNetworkError(error)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
       reportSaveFailure("entry", result);
       return result;
     }
     return saveOk;
   } catch (e) {
     restore();
-    const result = saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+    const result = isNetworkError(e)
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
     reportSaveFailure("entry", result);
     return result;
   }
 }
+
 
 export function clearLocalJournal() {
   if (typeof window === "undefined") return;
