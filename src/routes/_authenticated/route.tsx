@@ -1,14 +1,16 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
+import { getSessionState } from "@/lib/session";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ location }) => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
+    const state = await getSessionState();
+    // A network failure is not a sign-out: keep the user where they are.
+    if (state.status === "unauthenticated") {
       throw redirect({ to: "/sign-in", search: { redirect: location.href } });
     }
-    return { user: data.user };
+    return { userId: state.status === "authenticated" ? state.userId : null };
   },
   component: () => <Outlet />,
 });
+
