@@ -145,7 +145,7 @@ export async function upsertDailyLog(
 ): Promise<SaveResult> {
   const userId = await getUserId();
   if (!userId) {
-    return saveFailed("auth", "You need to be signed in to save your check-in.");
+    return noUserFailure();
   }
   const log_date = dateKeyToISO(dateKey);
   const row = {
@@ -161,12 +161,19 @@ export async function upsertDailyLog(
     const { error } = await supabase
       .from("daily_logs")
       .upsert(row, { onConflict: "user_id,log_date" });
-    if (error) return saveFailed("error", error.message);
+    if (error) {
+      return isNetworkError(error)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
     return saveOk;
   } catch (e) {
-    return saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+    return isNetworkError(e)
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
+
 
 /**
  * Write-through helper used by the per-field stores: saves to the backend and
