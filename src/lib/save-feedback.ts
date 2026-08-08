@@ -7,7 +7,7 @@ import { toast } from "sonner";
  * decide what to do, and no failure is ever swallowed silently.
  */
 
-export type SaveFailureReason = "auth" | "error";
+export type SaveFailureReason = "auth" | "offline" | "error";
 
 export type SaveResult =
   | { ok: true }
@@ -33,11 +33,19 @@ export function reportSaveFailure(
     });
     return;
   }
+  if (result.reason === "offline") {
+    toast.error("You're offline", {
+      id: "save-offline",
+      description: `Your ${what} is still here. Reconnect and try again.`,
+    });
+    return;
+  }
   toast.error("We couldn't save that just yet", {
     id: "save-error",
     description: `Your ${what} is safe on this device. Please check your connection and try again.`,
   });
 }
+
 
 /** Convenience: run a save and toast when it fails. Returns the result. */
 export async function withSaveFeedback(
