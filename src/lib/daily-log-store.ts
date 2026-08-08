@@ -6,6 +6,8 @@ import {
   saveOk,
   type SaveResult,
 } from "@/lib/save-feedback";
+import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
+
 
 /**
  * Daily log persistence.
