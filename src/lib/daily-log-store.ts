@@ -42,13 +42,16 @@ export function isoToDateKey(iso: string): string {
 }
 
 async function getUserId(): Promise<string | null> {
-  try {
-    const { data } = await supabase.auth.getUser();
-    return data.user?.id ?? null;
-  } catch {
-    return null;
-  }
+  return getCurrentUserId();
 }
+
+async function noUserFailure() {
+  const state = await getSessionState();
+  return state.status === "offline"
+    ? saveFailed("offline", "You're offline")
+    : saveFailed("auth", "You need to be signed in to save your check-in.");
+}
+
 
 /* ─── notes ──────────────────────────────────────────────────────────── */
 
