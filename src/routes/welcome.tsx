@@ -111,6 +111,7 @@ function WelcomeScreen() {
           >
             <Link
               to="/sign-in"
+              search={{ redirect: undefined }}
               className="glass shadow-soft flex w-full items-center justify-center rounded-full py-4 text-[15px] font-medium text-foreground"
             >
               Sign in
