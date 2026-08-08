@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import { reportSaveFailure, saveFailed, saveOk, type SaveFailure, type SaveResult } from "@/lib/save-feedback";
+import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
+
 
 export type JournalEntry = {
   id: string;
