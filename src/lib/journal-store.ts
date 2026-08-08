@@ -54,13 +54,18 @@ export function getEntries(): JournalEntry[] {
 }
 
 async function getUserId(): Promise<string | null> {
-  try {
-    const { data } = await supabase.auth.getUser();
-    return data.user?.id ?? null;
-  } catch {
-    return null;
-  }
+  return getCurrentUserId();
 }
+
+/** Failure to use when we can't identify the signed-in user. */
+async function noUserFailure(): Promise<SaveFailure> {
+  const state = await getSessionState();
+  if (state.status === "offline") {
+    return saveFailed("offline", "You're offline");
+  }
+  return saveFailed("auth", "Not signed in");
+}
+
 
 function fromRow(row: { id: string; mood: string | null; text: string; created_at: string }): JournalEntry {
   const ts = new Date(row.created_at).getTime();
