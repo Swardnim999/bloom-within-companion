@@ -203,6 +203,15 @@ export async function syncDailyLog(
 
 /* ─── hydration ──────────────────────────────────────────────────────── */
 
+function readJsonRecord<T>(key: string): Record<string, T> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(key) || "{}");
+  } catch {
+    return {};
+  }
+}
+
 type DailyLogRow = {
   log_date: string;
   mood: string | null;
