@@ -176,6 +176,13 @@ export async function upsertDailyLog(
 
 
 /**
+ * Date keys with a cloud write currently in flight. Hydration must never
+ * overwrite these local values, since the local edit is newer than whatever
+ * the cloud currently holds for that day.
+ */
+const pendingSyncs = new Set<string>();
+
+/**
  * Write-through helper used by the per-field stores: saves to the backend and
  * surfaces a toast if it fails. The local cache keeps the user's input intact.
  */
@@ -184,12 +191,26 @@ export async function syncDailyLog(
   partial: LogPartial,
   what = "check-in",
 ): Promise<SaveResult> {
-  const result = await upsertDailyLog(dateKey, partial);
-  if (!result.ok) reportSaveFailure(what, result);
-  return result;
+  pendingSyncs.add(dateKey);
+  try {
+    const result = await upsertDailyLog(dateKey, partial);
+    if (!result.ok) reportSaveFailure(what, result);
+    return result;
+  } finally {
+    pendingSyncs.delete(dateKey);
+  }
 }
 
 /* ─── hydration ──────────────────────────────────────────────────────── */
+
+function readJsonRecord<T>(key: string): Record<string, T> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(key) || "{}");
+  } catch {
+    return {};
+  }
+}
 
 type DailyLogRow = {
   log_date: string;
@@ -200,6 +221,16 @@ type DailyLogRow = {
   water_glasses: number | null;
 };
 
+/**
+ * Merge cloud rows into the local caches instead of replacing them.
+ *
+ * Local storage holds no per-entry timestamps, so there is no reliable way to
+ * compare a local value against the cloud's `updated_at`. The merge is
+ * therefore local-first: an existing local value for a date always wins over
+ * the cloud value for that same date, and dates with a save currently in
+ * flight are left untouched. Cloud-only dates are added locally; local-only
+ * dates are preserved. A failed fetch leaves local data completely intact.
+ */
 export async function hydrateDailyLogsFromCloud(): Promise<void> {
   const userId = await getUserId();
   if (!userId) return;
@@ -208,20 +239,26 @@ export async function hydrateDailyLogsFromCloud(): Promise<void> {
     .select("log_date, mood, symptoms, notes, on_period, water_glasses")
     .eq("user_id", userId);
   if (error || !data) return;
-  const moods: Record<string, string> = {};
-  const symptoms: Record<string, string[]> = {};
-  const notes: Record<string, string> = {};
-  const periods: Record<string, boolean> = {};
-  const waters: Record<string, number> = {};
+  if (typeof window === "undefined") return;
+
+  // Start from the current local state and add cloud-only dates.
+  const moods = readJsonRecord<string>(MOOD_KEY);
+  const symptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);
+  const notes = readJsonRecord<string>(NOTES_KEY);
+  const periods = readJsonRecord<boolean>(PERIOD_KEY);
+  const waters = readJsonRecord<number>(WATER_KEY);
+
   for (const row of data as DailyLogRow[]) {
     const key = isoToDateKey(row.log_date);
-    if (row.mood) moods[key] = row.mood;
-    if (row.symptoms && row.symptoms.length) symptoms[key] = row.symptoms;
-    if (row.notes) notes[key] = row.notes;
-    if (row.on_period) periods[key] = true;
-    if (row.water_glasses && row.water_glasses > 0) waters[key] = row.water_glasses;
+    if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
+    if (moods[key] === undefined && row.mood) moods[key] = row.mood;
+    if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
+      symptoms[key] = row.symptoms;
+    if (notes[key] === undefined && row.notes) notes[key] = row.notes;
+    if (periods[key] === undefined && row.on_period) periods[key] = true;
+    if (waters[key] === undefined && row.water_glasses && row.water_glasses > 0)
+      waters[key] = row.water_glasses;
   }
-  if (typeof window === "undefined") return;
   window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
   window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
   window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
