@@ -176,6 +176,13 @@ export async function upsertDailyLog(
 
 
 /**
+ * Date keys with a cloud write currently in flight. Hydration must never
+ * overwrite these local values, since the local edit is newer than whatever
+ * the cloud currently holds for that day.
+ */
+const pendingSyncs = new Set<string>();
+
+/**
  * Write-through helper used by the per-field stores: saves to the backend and
  * surfaces a toast if it fails. The local cache keeps the user's input intact.
  */
@@ -184,9 +191,14 @@ export async function syncDailyLog(
   partial: LogPartial,
   what = "check-in",
 ): Promise<SaveResult> {
-  const result = await upsertDailyLog(dateKey, partial);
-  if (!result.ok) reportSaveFailure(what, result);
-  return result;
+  pendingSyncs.add(dateKey);
+  try {
+    const result = await upsertDailyLog(dateKey, partial);
+    if (!result.ok) reportSaveFailure(what, result);
+    return result;
+  } finally {
+    pendingSyncs.delete(dateKey);
+  }
 }
 
 /* ─── hydration ──────────────────────────────────────────────────────── */
