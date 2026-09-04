@@ -49,7 +49,7 @@ export function getMoodFor(dateKey: string): string | null {
 export function clearLocalMoods() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(STORAGE_KEY);
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: { dateKey: null, mood: null } }));
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { dateKey: "*", mood: null } }));
 }
 
 export function setMoodFor(dateKey: string, mood: string | null, sync = true) {
