@@ -45,6 +45,13 @@ export function getMoodFor(dateKey: string): string | null {
   return all[dateKey] ?? null;
 }
 
+/** Local-only reset (e.g. on logout). Does not touch cloud data. */
+export function clearLocalMoods() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(STORAGE_KEY);
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { dateKey: "*", mood: null } }));
+}
+
 export function setMoodFor(dateKey: string, mood: string | null, sync = true) {
   if (typeof window === "undefined") return;
   const all = readAll();
