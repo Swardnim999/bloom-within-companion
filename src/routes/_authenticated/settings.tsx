@@ -22,6 +22,8 @@ import { useEffect, useState } from "react";
 import { clearProfile } from "@/lib/profile-store";
 import { clearLocalJournal } from "@/lib/journal-store";
 import { clearLocalDailyLogs } from "@/lib/daily-log-store";
+import { clearLocalMoods } from "@/lib/mood-store";
+import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { supabase } from "@/integrations/supabase/client";
 
 
@@ -414,13 +416,18 @@ function LogOutBlock() {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const onLogOut = async () => {
+    // Stop in-flight queries, then drop every cached authenticated payload.
     await queryClient.cancelQueries();
     queryClient.clear();
+    // End the session, then wipe local copies of private per-user data.
     await supabase.auth.signOut();
     clearProfile();
     clearLocalJournal();
     clearLocalDailyLogs();
-    navigate({ to: "/welcome", replace: true });
+    clearLocalMoods();
+    clearLocalSymptoms();
+    // Replace history so Back cannot restore a usable protected screen.
+    navigate({ to: "/sign-in", search: { redirect: undefined }, replace: true });
   };
   return (
     <motion.section

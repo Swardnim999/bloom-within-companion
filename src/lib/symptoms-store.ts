@@ -41,6 +41,14 @@ export function getSymptomsFor(dateKey: string): string[] {
   return readAll()[dateKey] ?? [];
 }
 
+/** Local-only reset (e.g. on logout). Does not touch cloud data. */
+export function clearLocalSymptoms() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(STORAGE_KEY);
+  window.localStorage.removeItem(LEGACY_KEY);
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { dateKey: null, symptoms: [] } }));
+}
+
 export function setSymptomsFor(dateKey: string, symptoms: string[], sync = true) {
   if (typeof window === "undefined") return;
   const all = readAll();
