@@ -6,8 +6,6 @@ import {
   AuthShell,
   SoftField,
   PrimaryButton,
-  OrDivider,
-  SocialButtons,
 } from "@/components/auth-shell";
 
 export const Route = createFileRoute("/sign-up")({
@@ -124,9 +122,6 @@ function SignUpScreen() {
         />
         <PrimaryButton type="submit" disabled={loading}>{loading ? "Creating..." : "Continue"}</PrimaryButton>
       </form>
-
-      <OrDivider label="or sign up with" />
-      <SocialButtons />
     </AuthShell>
   );
 }
