@@ -7,8 +7,6 @@ import {
   AuthShell,
   SoftField,
   PrimaryButton,
-  OrDivider,
-  SocialButtons,
 } from "@/components/auth-shell";
 
 export const Route = createFileRoute("/sign-in")({
