@@ -70,8 +70,9 @@ function HomeDashboard() {
   const fertileLabel = fertile
     ? `${fertile.start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fertile.end.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
     : "—";
-  const fertileHeadline =
-    hero.kind === "ovulation"
+  const fertileHeadline = !profile.lastPeriod
+    ? "—"
+    : hero.kind === "ovulation"
       ? "Peak"
       : hero.kind === "fertile"
       ? "High"
@@ -156,13 +157,13 @@ function HomeDashboard() {
                   strokeLinecap="round"
                   className="fill-none stroke-white"
                   initial={{ pathLength: 0 }}
-                  animate={{ pathLength: profile.cycleDay / profile.cycleLengthDays }}
+                  animate={{ pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0 }}
                   transition={{ duration: 1.4, ease: "easeOut" }}
-                  style={{ pathLength: profile.cycleDay / profile.cycleLengthDays }}
+                  style={{ pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0 }}
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-primary-foreground">
-                <span className="font-display text-3xl font-medium leading-none">{profile.cycleDay}</span>
+                <span className="font-display text-3xl font-medium leading-none">{profile.lastPeriod ? profile.cycleDay : "—"}</span>
                 <span className="mt-1 text-[10px] uppercase tracking-[0.18em] opacity-80">
                   Day
                 </span>
@@ -197,8 +198,17 @@ function HomeDashboard() {
               <Droplet className="h-3.5 w-3.5 text-petal" />
               <span className="text-[11px] uppercase tracking-wider">Next period</span>
             </div>
-            <p className="mt-3 font-display text-2xl">in {profile.daysToNextPeriod} days</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{nextPeriodLabel} · {profile.periodLengthDays} day flow</p>
+            {profile.lastPeriod ? (
+              <>
+                <p className="mt-3 font-display text-2xl">in {profile.daysToNextPeriod} days</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{nextPeriodLabel} · {profile.periodLengthDays} day flow</p>
+              </>
+            ) : (
+              <>
+                <p className="mt-3 font-display text-2xl">Not yet</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Record your last period to begin</p>
+              </>
+            )}
           </motion.div>
 
           <motion.div
