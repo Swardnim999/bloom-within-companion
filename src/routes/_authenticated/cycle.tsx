@@ -163,7 +163,10 @@ function CycleScreen() {
     return `${fmt(fertile.start)} – ${fmt(fertile.end)}`;
   }, [fertile?.start.getTime(), fertile?.end.getTime(), hero.kind]);
 
-  const ringProgress = useMemo(() => (cycleDay / cycleLength) * 100, [cycleDay, cycleLength]);
+  const ringProgress = useMemo(
+    () => (profile.lastPeriod ? (cycleDay / cycleLength) * 100 : 0),
+    [cycleDay, cycleLength, profile.lastPeriod],
+  );
 
   const dateKey = (d: number) => `${viewYear}-${viewMonth + 1}-${d}`;
 
@@ -439,8 +442,8 @@ function CycleScreen() {
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-primary-foreground">
                 <span className="text-[10px] uppercase tracking-[0.22em] opacity-80">Day</span>
-                <span className="font-display text-4xl font-medium leading-none">{cycleDay}</span>
-                <span className="mt-1 text-[10px] opacity-80">of {cycleLength}</span>
+                <span className="font-display text-4xl font-medium leading-none">{profile.lastPeriod ? cycleDay : "—"}</span>
+                <span className="mt-1 text-[10px] opacity-80">{profile.lastPeriod ? `of ${cycleLength}` : "not yet"}</span>
               </div>
             </div>
             <div className="flex-1 text-primary-foreground">
@@ -452,7 +455,9 @@ function CycleScreen() {
               </p>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] backdrop-blur">
                 <Sparkles className="h-3 w-3" />
-                Next period in {daysToNext} days
+                {profile.lastPeriod
+                  ? `Next period in ${daysToNext} days`
+                  : "Tap a past day below to record your period"}
               </div>
             </div>
           </div>
@@ -732,7 +737,9 @@ function CycleScreen() {
                       {selectedDate}
                     </h2>
                     <p className="mt-1 text-[11px] text-muted-foreground">
-                      Cycle day {selectedDetail.cycleDay} · {selectedDetail.phaseLabel}
+                      {profile.lastPeriod
+                        ? `Cycle day ${selectedDetail.cycleDay} · ${selectedDetail.phaseLabel}`
+                        : "No cycle data yet — record your last period to unlock insights"}
                     </p>
                   </div>
                   <button
