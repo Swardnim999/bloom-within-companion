@@ -122,9 +122,6 @@ function SignUpScreen() {
         />
         <PrimaryButton type="submit" disabled={loading}>{loading ? "Creating..." : "Continue"}</PrimaryButton>
       </form>
-
-      <OrDivider label="or sign up with" />
-      <SocialButtons />
     </AuthShell>
   );
 }

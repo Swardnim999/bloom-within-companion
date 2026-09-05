@@ -103,9 +103,6 @@ function SignInScreen() {
         </div>
         <PrimaryButton type="submit" disabled={loading}>{loading ? "Signing in..." : "Sign in"}</PrimaryButton>
       </form>
-
-      <OrDivider />
-      <SocialButtons />
     </AuthShell>
   );
 }
