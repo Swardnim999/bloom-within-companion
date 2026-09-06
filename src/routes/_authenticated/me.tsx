@@ -57,10 +57,10 @@ const fadeUp = {
   }),
 };
 
-const reflections = [
-  { icon: Feather, text: "You've been choosing softness lately.", tone: "from-blush/60 to-petal/30" },
-  { icon: Wind, text: "Your calm moments increased this week.", tone: "from-lavender/60 to-secondary/30" },
-  { icon: Heart, text: "You've shown up for yourself beautifully.", tone: "from-peach/60 to-accent/30" },
+const reflectionStyles = [
+  { icon: Feather, tone: "from-blush/60 to-petal/30" },
+  { icon: Wind, tone: "from-lavender/60 to-secondary/30" },
+  { icon: Heart, tone: "from-peach/60 to-accent/30" },
 ];
 
 type HabitKey = "hydration" | "journal" | "selfcare" | "rest";
@@ -121,6 +121,16 @@ function MeScreen() {
   const todaySelfCare = useTodaySelfCareCheckIns();
   const restfulDays = useRestfulDays(30);
   const phaseInsights = usePhaseInsights(profile);
+  const supportedReflections = Object.values(phaseInsights)
+    .filter((insight) => insight.hasData)
+    .slice(0, reflectionStyles.length)
+    .map((insight, i) => ({
+      ...reflectionStyles[i],
+      text: insight.gentleInsight ?? insight.cardNote,
+    }));
+  const reflections = supportedReflections.length
+    ? supportedReflections
+    : [{ ...reflectionStyles[0], text: NOT_ENOUGH_YET }];
   const habitItems = habits.map((h) => {
     if (h.key === "journal") {
       return {
