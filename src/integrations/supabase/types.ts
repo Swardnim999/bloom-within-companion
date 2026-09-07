@@ -88,6 +88,7 @@ export type Database = {
           onboarding_complete: boolean
           period_length: string | null
           reminders: string | null
+          settings: Json
           updated_at: string
           user_id: string
         }
@@ -101,6 +102,7 @@ export type Database = {
           onboarding_complete?: boolean
           period_length?: string | null
           reminders?: string | null
+          settings?: Json
           updated_at?: string
           user_id: string
         }
@@ -114,6 +116,7 @@ export type Database = {
           onboarding_complete?: boolean
           period_length?: string | null
           reminders?: string | null
+          settings?: Json
           updated_at?: string
           user_id?: string
         }
