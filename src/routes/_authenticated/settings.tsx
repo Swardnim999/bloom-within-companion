@@ -27,6 +27,7 @@ import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { supabase } from "@/integrations/supabase/client";
 import { useSettings, type AffirmationFrequency, type ReminderTime } from "@/lib/settings-store";
 import { downloadBloomArchive } from "@/lib/data-export";
+import { clearLocalSettings } from "@/lib/settings-store";
 import { toast } from "sonner";
 
 
@@ -388,18 +389,23 @@ function ComfortRow({
   label,
   hint,
   active,
+  disabled = false,
   onToggle,
 }: {
   icon: React.ReactNode;
   label: string;
   hint: string;
   active: boolean;
+  disabled?: boolean;
   onToggle: () => void;
 }) {
   return (
     <button
+      type="button"
+      disabled={disabled}
       onClick={onToggle}
-      className="flex w-full items-center gap-3 rounded-2xl bg-white/40 p-3 text-left shadow-soft ring-1 ring-white/40 backdrop-blur-md transition hover:bg-white/55 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10"
+      aria-pressed={active}
+      className="flex w-full items-center gap-3 rounded-2xl bg-white/40 p-3 text-left shadow-soft ring-1 ring-white/40 backdrop-blur-md transition hover:bg-white/55 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10"
     >
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blush/60 to-lavender/40 text-primary shadow-soft">
         {icon}
@@ -433,6 +439,7 @@ function LogOutBlock() {
     // End the session, then wipe local copies of private per-user data.
     await supabase.auth.signOut();
     clearProfile();
+    clearLocalSettings();
     clearLocalJournal();
     clearLocalDailyLogs();
     clearLocalMoods();
