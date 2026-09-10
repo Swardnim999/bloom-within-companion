@@ -8,6 +8,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { MotionConfig } from "motion/react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
@@ -15,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { hydrateJournalFromCloud } from "@/lib/journal-store";
 import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
+import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
 
 function NotFoundComponent() {
   return (
@@ -129,25 +131,38 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const { settings } = useSettings();
 
   useEffect(() => {
     // Keep the local profile cache in sync with Supabase across sessions.
     void hydrateProfileFromCloud();
     void hydrateJournalFromCloud();
     void hydrateDailyLogsFromCloud();
+    void hydrateSettingsFromCloud();
+    const onVisibilityChange = () => {
+      document.documentElement.classList.toggle("bloom-hidden", document.hidden);
+    };
+    onVisibilityChange();
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
         void hydrateProfileFromCloud();
         void hydrateJournalFromCloud();
         void hydrateDailyLogsFromCloud();
+        void hydrateSettingsFromCloud();
       }
     });
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      sub.subscription.unsubscribe();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
+      <MotionConfig reducedMotion={settings.reducedMotion ? "always" : "never"}>
+        <Outlet />
+      </MotionConfig>
       <Toaster />
     </QueryClientProvider>
   );
