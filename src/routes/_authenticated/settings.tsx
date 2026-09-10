@@ -25,6 +25,9 @@ import { clearLocalDailyLogs } from "@/lib/daily-log-store";
 import { clearLocalMoods } from "@/lib/mood-store";
 import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { supabase } from "@/integrations/supabase/client";
+import { useSettings, type AffirmationFrequency, type ReminderTime } from "@/lib/settings-store";
+import { downloadBloomArchive } from "@/lib/data-export";
+import { toast } from "sonner";
 
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -73,14 +76,10 @@ const fadeUp = {
 
 function SettingsScreen() {
   const { theme, toggle } = useTheme();
-  const [comfortMode, setComfortMode] = useState(true);
-  const [reminders, setReminders] = useState(true);
-  const [calming, setCalming] = useState(true);
-  const [reduced, setReduced] = useState(false);
-  const [biometrics, setBiometrics] = useState(false);
-  const [privateMode, setPrivateMode] = useState(true);
-  const [affirmFreq, setAffirmFreq] = useState<"daily" | "gentle" | "quiet">("daily");
-  const [reminderTime, setReminderTime] = useState<"morning" | "midday" | "evening">("morning");
+  const { settings, update } = useSettings();
+  const change = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
+    void update(key, value);
+  };
 
   return (
     <div className="relative min-h-screen overflow-hidden pb-24">
@@ -175,16 +174,16 @@ function SettingsScreen() {
             <ComfortRow
               icon={<Feather className="h-4 w-4" />}
               label="Comfort mode"
-              hint="Softer language and gentler pacing"
-              active={comfortMode}
-              onToggle={() => setComfortMode((v) => !v)}
+               hint="Softer visual tone and gentler pacing"
+               active={settings.comfortMode}
+               onToggle={() => change("comfortMode", !settings.comfortMode)}
             />
             <ComfortRow
               icon={<Waves className="h-4 w-4" />}
               label="Reduced motion"
               hint="Lower motion, fewer accents"
-              active={reduced}
-              onToggle={() => setReduced((v) => !v)}
+               active={settings.reducedMotion}
+               onToggle={() => change("reducedMotion", !settings.reducedMotion)}
             />
           </div>
         </motion.section>
@@ -206,22 +205,27 @@ function SettingsScreen() {
               icon={<Bell className="h-4 w-4" />}
               label="Gentle reminders"
               hint="Whispered nudges, never loud"
-              active={reminders}
-              onToggle={() => setReminders((v) => !v)}
+               active={false}
+               disabled
+               hint="Not available in this web app yet"
+               onToggle={() => undefined}
             />
             <ComfortRow
               icon={<Wind className="h-4 w-4" />}
               label="Calming notifications"
               hint="Sound and vibration kept soft"
-              active={calming}
-              onToggle={() => setCalming((v) => !v)}
+               active={false}
+               disabled
+               hint="Not available in this web app yet"
+               onToggle={() => undefined}
             />
             <ComfortRow
               icon={<BellOff className="h-4 w-4" />}
               label="Quiet hours"
-              hint="Pause all whispers overnight"
-              active={!calming}
-              onToggle={() => setCalming((v) => !v)}
+               hint="Not available in this web app yet"
+               active={false}
+               disabled
+               onToggle={() => undefined}
             />
           </div>
 
@@ -234,14 +238,15 @@ function SettingsScreen() {
               </p>
             </div>
             <div className="mt-2 flex gap-2">
-              {(["morning", "midday", "evening"] as const).map((t) => {
-                const active = reminderTime === t;
+              {(["morning", "midday", "evening"] as ReminderTime[]).map((t) => {
+                const active = settings.reminderTime === t;
                 return (
                   <motion.button
                     key={t}
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => setReminderTime(t)}
-                    className={`relative flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium capitalize transition-all ${
+                    onClick={() => undefined}
+                    disabled
+                    className={`relative flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium capitalize transition-all opacity-50 ${
                       active
                         ? "text-primary-foreground"
                         : "bg-white/50 text-muted-foreground dark:bg-white/5"
@@ -266,14 +271,15 @@ function SettingsScreen() {
               Affirmation frequency
             </p>
             <div className="mt-2 flex gap-2">
-              {(["daily", "gentle", "quiet"] as const).map((f) => {
-                const active = affirmFreq === f;
+              {(["daily", "gentle", "quiet"] as AffirmationFrequency[]).map((f) => {
+                const active = settings.affirmationFrequency === f;
                 return (
                   <motion.button
                     key={f}
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => setAffirmFreq(f)}
-                    className={`relative flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium capitalize transition-all ${
+                    onClick={() => undefined}
+                    disabled
+                    className={`relative flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium capitalize transition-all opacity-50 ${
                       active
                         ? "text-primary-foreground"
                         : "bg-white/50 text-muted-foreground dark:bg-white/5"
@@ -310,15 +316,16 @@ function SettingsScreen() {
               icon={<Lock className="h-4 w-4" />}
               label="Private mode"
               hint="Hide sensitive content from previews"
-              active={privateMode}
-              onToggle={() => setPrivateMode((v) => !v)}
+               active={settings.privateMode}
+               onToggle={() => change("privateMode", !settings.privateMode)}
             />
             <ComfortRow
               icon={<Fingerprint className="h-4 w-4" />}
               label="Biometric unlock"
-              hint="Open Bloom with a touch or glance"
-              active={biometrics}
-              onToggle={() => setBiometrics((v) => !v)}
+               hint="Not available in this web app yet"
+               active={false}
+               disabled
+               onToggle={() => undefined}
             />
           </div>
         </motion.section>
@@ -343,12 +350,16 @@ function SettingsScreen() {
             A gentle archive of your reflections, cycles, and care — yours to keep.
           </p>
           <motion.button
+            type="button"
             whileTap={{ scale: 0.97 }}
             whileHover={{ y: -1 }}
+            onClick={() => {
+              if (downloadBloomArchive()) toast.success("Your Bloom archive is ready to download.");
+            }}
             className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/40 px-4 py-2 text-[12px] font-medium text-secondary-foreground shadow-soft backdrop-blur-md ring-1 ring-white/40 dark:bg-white/10 dark:ring-white/10"
           >
             <Download className="h-3.5 w-3.5" strokeWidth={1.7} />
-            Prepare my archive
+            Download my archive
           </motion.button>
         </motion.section>
 

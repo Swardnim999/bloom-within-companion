@@ -154,6 +154,28 @@
     transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
+  html.bloom-reduced-motion *,
+  html.bloom-reduced-motion *::before,
+  html.bloom-reduced-motion *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  html.bloom-comfort .shadow-float {
+    box-shadow: var(--shadow-soft);
+  }
+
+  html.bloom-comfort body {
+    transition-duration: 800ms;
+  }
+
+  html.bloom-private.bloom-hidden body {
+    filter: blur(14px);
+    user-select: none;
+  }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
     letter-spacing: -0.01em;
