@@ -205,7 +205,6 @@ function SettingsScreen() {
             <ComfortRow
               icon={<Bell className="h-4 w-4" />}
               label="Gentle reminders"
-              hint="Whispered nudges, never loud"
                active={false}
                disabled
                hint="Not available in this web app yet"
@@ -214,7 +213,6 @@ function SettingsScreen() {
             <ComfortRow
               icon={<Wind className="h-4 w-4" />}
               label="Calming notifications"
-              hint="Sound and vibration kept soft"
                active={false}
                disabled
                hint="Not available in this web app yet"

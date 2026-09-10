@@ -99,7 +99,7 @@ export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
   const userId = await currentUserId();
   if (!userId) {
     const result = await noUserFailure();
-    reportSaveFailure("settings", result);
+    if (!result.ok) reportSaveFailure("settings", result);
     return result;
   }
   try {
