@@ -1,0 +1,3 @@
+- [x] Make Settings preferences persistent and functional
+- [x] Make unsupported capabilities explicit
+- [x] Add export archive and validate the build
