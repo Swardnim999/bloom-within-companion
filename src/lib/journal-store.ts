@@ -1,8 +1,14 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { reportSaveFailure, saveFailed, saveOk, type SaveFailure, type SaveResult } from "@/lib/save-feedback";
+import {
+  reportSaveFailure,
+  saveFailed,
+  saveOk,
+  type SaveFailure,
+  type SaveResult,
+} from "@/lib/save-feedback";
 import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
-
+import { emitJournalSaved } from "@/lib/companion/events";
 
 export type JournalEntry = {
   id: string;
@@ -68,10 +74,20 @@ async function noUserFailure(): Promise<SaveFailure> {
   return saveFailed("auth", "Not signed in");
 }
 
-
-function fromRow(row: { id: string; mood: string | null; text: string; created_at: string }): JournalEntry {
+function fromRow(row: {
+  id: string;
+  mood: string | null;
+  text: string;
+  created_at: string;
+}): JournalEntry {
   const ts = new Date(row.created_at).getTime();
-  return { id: row.id, createdAt: ts, dateLabel: formatShortDate(ts), mood: row.mood, text: row.text };
+  return {
+    id: row.id,
+    createdAt: ts,
+    dateLabel: formatShortDate(ts),
+    mood: row.mood,
+    text: row.text,
+  };
 }
 
 export async function hydrateJournalFromCloud(): Promise<void> {
@@ -115,6 +131,7 @@ export async function addJournalEntry(input: {
     }
     const entry = fromRow(data);
     writeLocal([entry, ...readLocal()]);
+    emitJournalSaved(input.mood);
     return entry;
   } catch (e) {
     reportSaveFailure(
@@ -163,7 +180,6 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
     return result;
   }
 }
-
 
 export function clearLocalJournal() {
   if (typeof window === "undefined") return;

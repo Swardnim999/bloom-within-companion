@@ -73,7 +73,9 @@ function ForgotPasswordScreen() {
               autoComplete="email"
               required
             />
-            <PrimaryButton type="submit" disabled={loading}>{loading ? "Sending..." : "Send reset link"}</PrimaryButton>
+            <PrimaryButton type="submit" disabled={loading}>
+              {loading ? "Sending..." : "Send reset link"}
+            </PrimaryButton>
           </motion.form>
         ) : (
           <motion.div
@@ -87,9 +89,8 @@ function ForgotPasswordScreen() {
             </div>
             <p className="font-display text-lg text-foreground">Check your inbox</p>
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              If an account exists for{" "}
-              <span className="font-medium text-foreground">{email}</span>, a
-              gentle reset link is on its way.
+              If an account exists for <span className="font-medium text-foreground">{email}</span>,
+              a gentle reset link is on its way.
             </p>
           </motion.div>
         )}

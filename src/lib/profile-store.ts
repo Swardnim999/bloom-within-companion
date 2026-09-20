@@ -88,11 +88,16 @@ function parseCycleLength(s?: string): number {
   }
   // Legacy buckets
   switch (s) {
-    case "21–24 days": return 22;
-    case "25–28 days": return 28;
-    case "29–32 days": return 30;
-    case "33+ days": return 34;
-    default: return DEFAULT_CYCLE;
+    case "21–24 days":
+      return 22;
+    case "25–28 days":
+      return 28;
+    case "29–32 days":
+      return 30;
+    case "33+ days":
+      return 34;
+    default:
+      return DEFAULT_CYCLE;
   }
 }
 
@@ -100,14 +105,18 @@ export function formatCycleLength(n: number): string {
   return `${n} days`;
 }
 
-
 function parsePeriodLength(s?: string): number {
   switch (s) {
-    case "2–3 days": return 3;
-    case "4–5 days": return 5;
-    case "6–7 days": return 7;
-    case "8+ days": return 8;
-    default: return DEFAULT_PERIOD;
+    case "2–3 days":
+      return 3;
+    case "4–5 days":
+      return 5;
+    case "6–7 days":
+      return 7;
+    case "8+ days":
+      return 8;
+    default:
+      return DEFAULT_PERIOD;
   }
 }
 
@@ -223,10 +232,9 @@ export async function pushOnboardingCompleteToCloud(value: boolean): Promise<Sav
   try {
     const userId = await currentUserId();
     if (!userId) return noUserFailure();
-    const { error } = await supabase.from("profiles").upsert(
-      { user_id: userId, onboarding_complete: value },
-      { onConflict: "user_id" },
-    );
+    const { error } = await supabase
+      .from("profiles")
+      .upsert({ user_id: userId, onboarding_complete: value }, { onConflict: "user_id" });
     if (error) {
       return isNetworkError(error)
         ? saveFailed("offline", "You're offline")
@@ -245,14 +253,19 @@ export async function pushOnboardingCompleteToCloud(value: boolean): Promise<Sav
  * Pull the signed-in user's profile from Supabase, hydrate localStorage,
  * and return whether onboarding has been completed in the cloud.
  */
-export async function hydrateProfileFromCloud(): Promise<{ found: boolean; onboardingComplete: boolean }> {
+export async function hydrateProfileFromCloud(): Promise<{
+  found: boolean;
+  onboardingComplete: boolean;
+}> {
   if (typeof window === "undefined") return { found: false, onboardingComplete: false };
   try {
     const userId = await currentUserId();
     if (!userId) return { found: false, onboardingComplete: false };
     const { data, error } = await supabase
       .from("profiles")
-      .select("name, dob, last_period, cycle_length, period_length, goals, reminders, onboarding_complete")
+      .select(
+        "name, dob, last_period, cycle_length, period_length, goals, reminders, onboarding_complete",
+      )
       .eq("user_id", userId)
       .maybeSingle();
     if (error || !data) return { found: false, onboardingComplete: false };

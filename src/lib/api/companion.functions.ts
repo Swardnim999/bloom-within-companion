@@ -1,0 +1,340 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { buildCompanionContext, type CompanionContext } from "@/lib/companion/context";
+import {
+  mergeDailyRecords,
+  deriveHistoricalContext,
+  type DailyRecordInput,
+} from "@/lib/companion/historical-context";
+import { analyzeRelevance } from "@/lib/companion/context-relevance";
+import { getCompanionProvider } from "@/lib/companion/provider";
+import { sanitizeWriteSuccessClaims } from "@/lib/companion/persona";
+import {
+  activeConversationContextSchema,
+  validateActiveConversationContext,
+  advanceActiveContextTurns,
+  updateActiveTopic,
+  createActiveContextFromActionResult,
+  isContextActive,
+  type ActiveConversationContext,
+  type ActiveConversationTopic,
+} from "@/lib/companion/conversation-context";
+import {
+  type CompanionActionProposal,
+  type CompanionActionResult,
+  type CompanionReadAction,
+  type CompanionWriteAction,
+  COMPANION_READ_ACTIONS,
+  COMPANION_WRITE_ACTIONS,
+  companionActionProposalSchema,
+  validateCompanionActionProposal,
+} from "@/lib/companion/actions";
+import {
+  executeCompanionReadAction,
+  formatReadActionResponse,
+} from "@/lib/companion/read-action-executor";
+import type { Profile } from "@/lib/profile-store";
+
+/* ─── Validation Schemas ──────────────────────────────────────────────── */
+
+export const companionMessageRoleSchema = z.enum(["user", "companion"]);
+
+export const companionHistoryItemSchema = z.object({
+  role: companionMessageRoleSchema,
+  content: z.string().trim().min(1).max(1500),
+});
+
+export const companionInputSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .min(1, "Message cannot be empty")
+    .max(1500, "Message exceeds 1500 characters"),
+  history: z
+    .array(companionHistoryItemSchema)
+    .max(15, "History exceeds limit of 15 messages")
+    .default([]),
+  activeContext: activeConversationContextSchema,
+  actionProposal: companionActionProposalSchema.optional().nullable(),
+  /**
+   * Client-supplied daily log snapshot for today's check-in.
+   *
+   * Architectural Precedence:
+   * 1. Authenticated server identity
+   * 2. Server-fetched Supabase daily_logs (authoritative historical truth)
+   * 3. Client-provided current/today context ONLY when needed to bridge an unsynced local check-in
+   * 4. Arbitrary client history is never accepted or allowed to override server history
+   */
+  clientCheckIn: z
+    .object({
+      todayMood: z.string().nullable().optional(),
+      todaySymptoms: z.array(z.string()).optional(),
+      todayWaterGlasses: z.number().optional(),
+      hydrationStreak: z.number().optional(),
+      hydrationWeeklyAverage: z.number().nullable().optional(),
+      isRestfulDay: z.boolean().optional(),
+      restfulDaysCountPastMonth: z.number().optional(),
+      onPeriod: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export type CompanionInput = z.infer<typeof companionInputSchema>;
+
+export type CompanionResponse = {
+  reply: string;
+  ok: boolean;
+  activeContext?: ActiveConversationContext | null;
+};
+
+export const SAFE_FALLBACK_REPLY =
+  "I'm having a quiet moment and couldn't respond just now. Please try again in a little while. 🌸";
+
+/* ─── Server Function ─────────────────────────────────────────────────── */
+
+export const sendCompanionMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(companionInputSchema)
+  .handler(async ({ data, context }): Promise<CompanionResponse> => {
+    const { userId, supabase } = context;
+
+    try {
+      /* 1. Authoritative Identity Resolution from Supabase */
+      // Do NOT trust identity or profile claims from browser payload.
+      let authoritativeProfile: Profile | null = null;
+      if (supabase && userId) {
+        const { data: profileRow } = await supabase
+          .from("profiles")
+          .select("name, goals, last_period, cycle_length, period_length")
+          .eq("user_id", userId)
+          .maybeSingle();
+
+        if (profileRow) {
+          authoritativeProfile = {
+            name: profileRow.name ?? "",
+            goals: profileRow.goals ?? [],
+            lastPeriod: profileRow.last_period ? new Date(profileRow.last_period) : undefined,
+            cycleLength: profileRow.cycle_length ?? undefined,
+            periodLength: profileRow.period_length ?? undefined,
+          };
+        }
+      }
+
+      /* 2. Authoritative Historical Logs from Supabase */
+      // Select ONLY: log_date, mood, symptoms, water_glasses, on_period
+      // Do NOT select: notes, journal content, arbitrary profile fields, auth info.
+      const now = new Date();
+      const thirtyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+      const thirtyDaysAgoISO = `${thirtyDaysAgo.getFullYear()}-${String(thirtyDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(thirtyDaysAgo.getDate()).padStart(2, "0")}`;
+      const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+      const serverDailyRecords: DailyRecordInput[] = [];
+      if (supabase && userId) {
+        const { data: dbLogs } = await supabase
+          .from("daily_logs")
+          .select("log_date, mood, symptoms, water_glasses, on_period")
+          .eq("user_id", userId)
+          .gte("log_date", thirtyDaysAgoISO)
+          .order("log_date", { ascending: false });
+
+        if (dbLogs) {
+          for (const row of dbLogs) {
+            serverDailyRecords.push({
+              date: row.log_date,
+              mood: row.mood,
+              symptoms: row.symptoms,
+              waterGlasses: row.water_glasses,
+              onPeriod: row.on_period,
+            });
+          }
+        }
+      }
+
+      /* 3. Deterministic Merge of Server & Unsynced Client Data */
+      // Server records are authoritative for all historical dates.
+      // Client data is accepted ONLY for todayISO to bridge an unsynced local check-in.
+      const mergedDailyRecords = mergeDailyRecords({
+        serverRecords: serverDailyRecords,
+        clientCheckIn: data.clientCheckIn,
+        todayISO,
+      });
+
+      /* 4. Derive Recent Patterns & Summaries */
+      const derivedHistorical = deriveHistoricalContext(mergedDailyRecords, {
+        periodDays: 30,
+        today: now,
+        profile: authoritativeProfile,
+      });
+
+      /* 5. Strict Context Assembly & Sanitization */
+      // Passes through the pure buildCompanionContext boundary.
+      // Guarantees zero leakage of UUIDs, emails, auth tokens, passwords, sessions, DOB, notes, or journal entries.
+      const sanitizedContext: CompanionContext = buildCompanionContext({
+        profile: authoritativeProfile,
+        todayDate: now,
+        todayMood: data.clientCheckIn?.todayMood,
+        todaySymptoms: data.clientCheckIn?.todaySymptoms,
+        todayWaterGlasses: data.clientCheckIn?.todayWaterGlasses,
+        hydrationStreak: data.clientCheckIn?.hydrationStreak,
+        hydrationWeeklyAverage: data.clientCheckIn?.hydrationWeeklyAverage,
+        isRestfulDay: data.clientCheckIn?.isRestfulDay,
+        restfulDaysCountPastMonth: data.clientCheckIn?.restfulDaysCountPastMonth,
+        historical: derivedHistorical,
+      });
+
+      /* 6. Validate & Authorize Client-Proposed Read Action */
+      let executedActionResult: CompanionActionResult | null = null;
+      let canonicalReadReply: string | null = null;
+
+      if (data.actionProposal) {
+        const proposalValidation = validateCompanionActionProposal(data.actionProposal);
+        if (proposalValidation.success) {
+          const proposal = proposalValidation.data;
+          // Verify it is strictly an approved read action from 1J-A
+          if ((COMPANION_READ_ACTIONS as readonly string[]).includes(proposal.action)) {
+            const readAction = proposal.action as CompanionReadAction;
+            const actionExec = executeCompanionReadAction(readAction, sanitizedContext, {
+              userMessage: data.message,
+              payload: proposal.payload,
+            });
+            executedActionResult = actionExec;
+            if (actionExec.status === "success") {
+              canonicalReadReply = formatReadActionResponse(readAction, actionExec.data, {
+                userMessage: data.message,
+              });
+            }
+          }
+        }
+      }
+
+      /* 7. Intent & Context Relevance Analysis */
+      const validatedActiveContext = validateActiveConversationContext(data.activeContext);
+      const relevancePlan = analyzeRelevance(data.message, data.history, validatedActiveContext);
+
+      /* 8. Provider Execution (with sanitized read action grounding or fallback) */
+      let reply: string;
+      try {
+        const provider = await getCompanionProvider();
+        reply = await provider.generateReply({
+          message: data.message,
+          history: data.history,
+          context: sanitizedContext,
+          relevancePlan,
+          activeContext: validatedActiveContext,
+          readActionResult: executedActionResult,
+        });
+      } catch (providerError) {
+        if (canonicalReadReply) {
+          reply = canonicalReadReply;
+        } else {
+          throw providerError;
+        }
+      }
+
+      /* 8b. False-Success Safety Rule: Sanitize any rogue write-claim completions */
+      reply = sanitizeWriteSuccessClaims(reply, data.message);
+
+      /* 9. Advance Ephemeral Active Conversation Context */
+      let nextActiveContext: ActiveConversationContext | null = null;
+      if (
+        relevancePlan.intent.requiresSafetyPriority ||
+        relevancePlan.intent.primaryIntent === "medical_concern" ||
+        relevancePlan.intent.primaryIntent === "privacy_question"
+      ) {
+        // Safety and privacy concerns immediately clear active conversational context
+        nextActiveContext = null;
+      } else if (executedActionResult !== null) {
+        // Milestone 1J-E: Seed active context from successful read action execution
+        if (executedActionResult.status === "success" && data.actionProposal) {
+          nextActiveContext = createActiveContextFromActionResult(
+            data.actionProposal,
+            executedActionResult,
+          );
+        } else {
+          nextActiveContext = null;
+        }
+      } else if (validatedActiveContext && isContextActive(validatedActiveContext)) {
+        // If explicit topic shift occurred, update the active topic
+        const topicUpdated = relevancePlan.shiftedTopic
+          ? updateActiveTopic(
+              validatedActiveContext,
+              relevancePlan.shiftedTopic as ActiveConversationTopic,
+            )
+          : validatedActiveContext;
+        // Advance turn count (expires to null after MAX_ACTIVE_TURNS = 3)
+        nextActiveContext = advanceActiveContextTurns(topicUpdated);
+      }
+
+      return {
+        reply,
+        ok: true,
+        activeContext: nextActiveContext,
+      };
+    } catch (error) {
+      // Server-only logging without exposing sensitive data
+      console.error(
+        "[sendCompanionMessage] Error processing companion request:",
+        error instanceof Error ? error.message : "Unknown error",
+      );
+
+      return {
+        reply: SAFE_FALLBACK_REPLY,
+        ok: false,
+        activeContext: null,
+      };
+    }
+  });
+
+/* ─── Write Action Authorization ───────────────────────────────────────── */
+
+export const authorizeCompanionWriteActionSchema = z.object({
+  proposal: companionActionProposalSchema,
+});
+
+export type AuthorizeCompanionWriteActionInput = z.infer<
+  typeof authorizeCompanionWriteActionSchema
+>;
+
+export type AuthorizeCompanionWriteActionResult = {
+  authorized: boolean;
+  action?: CompanionWriteAction;
+  error?: string;
+};
+
+/**
+ * Server authorization boundary for Companion write actions.
+ *
+ * Enforces:
+ * 1. Authenticated user session via requireSupabaseAuth
+ * 2. Strict proposal schema validation
+ * 3. Strict membership in COMPANION_WRITE_ACTIONS
+ * 4. Zero duplicate database writes (canonical client stores handle mutation & sync)
+ */
+export const authorizeCompanionWriteAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(authorizeCompanionWriteActionSchema)
+  .handler(async ({ data, context }): Promise<AuthorizeCompanionWriteActionResult> => {
+    const { userId } = context;
+    if (!userId) {
+      return { authorized: false, error: "Authentication required." };
+    }
+
+    const proposalValidation = validateCompanionActionProposal(data.proposal);
+    if (!proposalValidation.success) {
+      return { authorized: false, error: proposalValidation.error };
+    }
+
+    const proposal = proposalValidation.data;
+    if (!(COMPANION_WRITE_ACTIONS as readonly string[]).includes(proposal.action)) {
+      return {
+        authorized: false,
+        error: `Action '${proposal.action}' is not an approved write action.`,
+      };
+    }
+
+    return {
+      authorized: true,
+      action: proposal.action as CompanionWriteAction,
+    };
+  });

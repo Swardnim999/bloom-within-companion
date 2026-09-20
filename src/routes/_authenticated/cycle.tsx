@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Sun,
@@ -47,6 +47,7 @@ import {
   syncDailyLog,
 } from "@/lib/daily-log-store";
 import { getMoodFor } from "@/lib/mood-store";
+import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
 
 export const Route = createFileRoute("/_authenticated/cycle")({
   component: CycleScreen,
@@ -71,7 +72,6 @@ const fadeUp = {
   }),
 };
 
-
 type DayKind = SharedDayKind;
 
 type DayDraft = {
@@ -91,8 +91,8 @@ function loadDayFromCache(dateKey: string): DayDraft | null {
   return { mood: moodToLabel(mood) || "", symptoms, note, onPeriod };
 }
 
-
 function CycleScreen() {
+  const navigate = useNavigate();
   const [mood, setMood] = useTodayMood();
   const [todaySymptoms] = useTodaySymptoms();
   const profile = useProfile();
@@ -135,8 +135,7 @@ function CycleScreen() {
   // Viewable month state (defaults to current month)
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
-  const isViewingCurrentMonth =
-    viewYear === today.getFullYear() && viewMonth === today.getMonth();
+  const isViewingCurrentMonth = viewYear === today.getFullYear() && viewMonth === today.getMonth();
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstWeekday = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun
@@ -158,8 +157,7 @@ function CycleScreen() {
     t.setHours(0, 0, 0, 0);
     // Never show "Now" while the user is on their menstrual period.
     if (hero.kind !== "period" && t >= fertile.start && t <= fertile.end) return "Now";
-    const fmt = (d: Date) =>
-      d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     return `${fmt(fertile.start)} – ${fmt(fertile.end)}`;
   }, [fertile?.start.getTime(), fertile?.end.getTime(), hero.kind]);
 
@@ -228,14 +226,16 @@ function CycleScreen() {
     const base = isFutureSelected ? empty : (cached ?? empty);
     // Period toggle always initializes from the shared cycle calculation so
     // opening any day reflects the current engine (user can still toggle it).
-    let next: DayDraft = { ...base, onPeriod: selectedDetail.kind === "period" };
+    let next: DayDraft = {
+      ...base,
+      onPeriod: Boolean(base.onPeriod || selectedDetail.kind === "period"),
+    };
     if (!isFutureSelected && sharedLabel) next = { ...next, mood: sharedLabel };
     if (isToday) next = { ...next, symptoms: todaySymptoms };
     setDraft(next);
     setSaved(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate, cacheTick, isFutureSelected]);
-
 
   // Live-sync: when editing today's sheet, propagate mood changes to shared store
   useEffect(() => {
@@ -252,8 +252,7 @@ function CycleScreen() {
     if (!isViewingCurrentMonth || selectedDate !== todayDate) return;
     const a = draft.symptoms;
     const b = todaySymptoms;
-    const same =
-      a.length === b.length && a.every((x) => b.includes(x));
+    const same = a.length === b.length && a.every((x) => b.includes(x));
     if (!same) setSymptomsFor(todayKey(), a);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.symptoms, selectedDate]);
@@ -294,17 +293,13 @@ function CycleScreen() {
     return x.getTime();
   };
 
-  const categorizePeriodDate = (
-    selected: Date,
-  ): "today" | "earlier" | "later" | "historical" => {
+  const categorizePeriodDate = (selected: Date): "today" | "earlier" | "later" | "historical" => {
     const s = startOfDayMs(selected);
     const t = startOfDayMs(new Date());
     const yesterday = t - 86400000;
     if (s === t || s === yesterday) return "today";
     if (s < yesterday) return "historical";
-    const predicted = profile.nextPeriodDate
-      ? startOfDayMs(profile.nextPeriodDate)
-      : t;
+    const predicted = profile.nextPeriodDate ? startOfDayMs(profile.nextPeriodDate) : t;
     return s < predicted ? "earlier" : "later";
   };
 
@@ -330,6 +325,7 @@ function CycleScreen() {
     setOnPeriodFor(key, true);
     const result = await saveProfile({ ...prev, lastPeriod: pendingPeriod.selectedDate });
     setPendingPeriod(null);
+    setSelectedDate(null);
     if (!result.ok) return;
     toast.success("Cycle updated successfully.", {
       duration: 6000,
@@ -360,12 +356,7 @@ function CycleScreen() {
     requestPeriodConfirm();
   };
 
-  const fmtDate = (d: Date) =>
-    d.toLocaleDateString(undefined, { month: "long", day: "numeric" });
-
-
-
-
+  const fmtDate = (d: Date) => d.toLocaleDateString(undefined, { month: "long", day: "numeric" });
 
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
@@ -397,7 +388,6 @@ function CycleScreen() {
               {monthName} {viewYear}
             </h1>
           </div>
-
         </motion.div>
 
         {/* Current cycle day — hero ring */}
@@ -442,23 +432,44 @@ function CycleScreen() {
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-primary-foreground">
                 <span className="text-[10px] uppercase tracking-[0.22em] opacity-80">Day</span>
-                <span className="font-display text-4xl font-medium leading-none">{profile.lastPeriod ? cycleDay : "—"}</span>
-                <span className="mt-1 text-[10px] opacity-80">{profile.lastPeriod ? `of ${cycleLength}` : "not yet"}</span>
+                <span className="font-display text-4xl font-medium leading-none">
+                  {profile.lastPeriod ? cycleDay : "—"}
+                </span>
+                <span className="mt-1 text-[10px] opacity-80">
+                  {profile.lastPeriod ? `of ${cycleLength}` : "not yet"}
+                </span>
               </div>
             </div>
             <div className="flex-1 text-primary-foreground">
-              <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">
-                {hero.label}
-              </p>
-              <p className="mt-2 font-display text-lg leading-snug">
-                {hero.title}
-              </p>
+              <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">{hero.label}</p>
+              <p className="mt-2 font-display text-lg leading-snug">{hero.title}</p>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] backdrop-blur">
                 <Sparkles className="h-3 w-3" />
                 {profile.lastPeriod
                   ? `Next period in ${daysToNext} days`
                   : "Tap a past day below to record your period"}
               </div>
+              {profile.lastPeriod && (
+                <div className="mt-2.5">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => {
+                      setCompanionHandoff({
+                        source: "surface",
+                        surface: "cycle",
+                        phase: hero.label.replace(/ phase/i, "").trim(),
+                        cycleDay,
+                      });
+                      navigate({ to: "/companion" });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-primary-foreground backdrop-blur transition hover:bg-white/25 active:scale-[0.98] focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+                  >
+                    <Flower2 className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Explore this phase with Bloom ✿</span>
+                  </motion.button>
+                </div>
+              )}
             </div>
           </div>
         </motion.section>
@@ -473,8 +484,14 @@ function CycleScreen() {
         >
           <Legend dotClass="bg-gradient-to-br from-petal to-primary" label="Period" />
           <Legend dotClass="bg-gradient-to-br from-lavender to-secondary" label="Fertile" />
-          <Legend dotClass="bg-gradient-to-br from-peach to-accent ring-2 ring-white/60 dark:ring-white/20" label="Ovulation" />
-          <Legend dotClass="border border-dashed border-primary/60 bg-transparent" label="Predicted" />
+          <Legend
+            dotClass="bg-gradient-to-br from-peach to-accent ring-2 ring-white/60 dark:ring-white/20"
+            label="Ovulation"
+          />
+          <Legend
+            dotClass="border border-dashed border-primary/60 bg-transparent"
+            label="Predicted"
+          />
         </motion.div>
 
         {/* Calendar — soft living timeline */}
@@ -545,7 +562,6 @@ function CycleScreen() {
           </div>
         </motion.section>
 
-
         {/* Phase strip */}
         <motion.section
           variants={fadeUp}
@@ -592,12 +608,32 @@ function CycleScreen() {
           </p>
           <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
             {[
-              { key: "blooming", label: "Blooming", icon: Flower2, tone: "from-blush/70 to-petal/50" },
+              {
+                key: "blooming",
+                label: "Blooming",
+                icon: Flower2,
+                tone: "from-blush/70 to-petal/50",
+              },
               { key: "radiant", label: "Radiant", icon: Sun, tone: "from-peach/70 to-accent/50" },
               { key: "calm", label: "Calm", icon: Wind, tone: "from-lavender/70 to-secondary/50" },
-              { key: "tender", label: "Tender", icon: Heart, tone: "from-rose-300/70 to-pink-300/50" },
-              { key: "reflective", label: "Reflective", icon: Moon, tone: "from-indigo-300/70 to-lavender/50" },
-              { key: "heavy", label: "Heavy", icon: CloudRain, tone: "from-slate-400/70 to-slate-500/50" },
+              {
+                key: "tender",
+                label: "Tender",
+                icon: Heart,
+                tone: "from-rose-300/70 to-pink-300/50",
+              },
+              {
+                key: "reflective",
+                label: "Reflective",
+                icon: Moon,
+                tone: "from-indigo-300/70 to-lavender/50",
+              },
+              {
+                key: "heavy",
+                label: "Heavy",
+                icon: CloudRain,
+                tone: "from-slate-400/70 to-slate-500/50",
+              },
               { key: "low", label: "Low", icon: Frown, tone: "from-slate-300/70 to-slate-400/50" },
             ].map(({ key, label, icon: Icon, tone }) => {
               const active = mood === key;
@@ -643,7 +679,8 @@ function CycleScreen() {
               {mood === "calm" && "A peaceful day is a gift — breathe it in."}
               {mood === "tender" && "Honor your softness; it is a kind of strength."}
               {mood === "reflective" && "Stillness has its own quiet wisdom. Listen in."}
-              {mood === "heavy" && "It's okay to feel the weight. You don't have to carry it alone."}
+              {mood === "heavy" &&
+                "It's okay to feel the weight. You don't have to carry it alone."}
               {mood === "low" && "Rest is productive. Be tender with yourself."}
             </motion.p>
           )}
@@ -707,7 +744,7 @@ function CycleScreen() {
         {selectedDate !== null && selectedDetail && (
           <motion.div
             key="day-sheet"
-            className="fixed inset-0 z-30 flex items-end justify-center"
+            className="fixed inset-0 z-40 flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -715,18 +752,20 @@ function CycleScreen() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.35, ease: "easeOut" }}
               onClick={() => setSelectedDate(null)}
-              className="absolute inset-0 bg-foreground/20 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/40 backdrop-blur-sm dark:bg-black/60"
             />
             <motion.div
               initial={{ y: 60, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 60, opacity: 0 }}
               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="glass relative z-10 w-full max-w-md overflow-hidden rounded-t-[2.25rem] p-6 pb-10 shadow-float"
+              className="glass relative z-10 flex flex-col w-full max-w-md max-h-[88vh] sm:max-h-[85vh] overflow-hidden rounded-t-[2.25rem] sm:rounded-[2.25rem] bg-card/95 dark:bg-card/95 backdrop-blur-xl shadow-float"
             >
               <div className="pointer-events-none absolute inset-0 opacity-80 [background:radial-gradient(120%_70%_at_10%_0%,oklch(0.92_0.06_15/0.35),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.88_0.08_300/0.3),transparent_60%)] dark:[background:radial-gradient(120%_70%_at_10%_0%,oklch(0.55_0.12_15/0.22),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.5_0.14_295/0.22),transparent_60%)]" />
-              <div className="relative">
-                <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-foreground/15" />
+
+              {/* Pinned Sheet Header */}
+              <div className="relative shrink-0 px-6 pt-5 pb-3 border-b border-border/30">
+                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-foreground/15" />
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
@@ -750,9 +789,12 @@ function CycleScreen() {
                     <X className="h-4 w-4" strokeWidth={1.6} />
                   </button>
                 </div>
+              </div>
 
+              {/* Scrollable Content Body */}
+              <div className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 pb-8 sm:pb-6">
                 {draft && isFutureSelected && (
-                  <div className="mt-6">
+                  <div className="py-4">
                     <div className="glass rounded-3xl border border-white/40 p-5 text-center shadow-soft dark:border-white/10">
                       <p className="font-display text-sm italic leading-relaxed text-foreground/75">
                         When this day arrives, you'll be able to record how you're feeling.
@@ -762,7 +804,7 @@ function CycleScreen() {
                 )}
 
                 {draft && !isFutureSelected && (
-                  <div className="mt-4 max-h-[60vh] overflow-y-auto no-scrollbar pr-1">
+                  <>
                     {/* Period toggle */}
                     <div>
                       <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
@@ -830,35 +872,36 @@ function CycleScreen() {
                               {g.label}
                             </p>
                             <div className="flex flex-wrap gap-1.5">
-                              {[...g.items].sort(
-                                (a, b) =>
-                                  Number(draft.symptoms.includes(b)) -
-                                  Number(draft.symptoms.includes(a)),
-                              ).map((s) => {
-                                const active = draft.symptoms.includes(s);
-                                return (
-                                  <button
-                                    key={s}
-                                    onClick={() =>
-                                      setDraft({
-                                        ...draft,
-                                        symptoms: active
-                                          ? draft.symptoms.filter((x) => x !== s)
-                                          : [...draft.symptoms, s],
-                                      })
-                                    }
-                                    className={`rounded-full border px-3 py-1 text-[11px] transition-all ${
-                                      active
-                                        ? "border-transparent bg-gradient-to-br from-blush/70 to-peach/60 text-foreground shadow-soft"
-                                        : "glass border-white/40 text-foreground/70 dark:border-white/10"
-                                    }`}
-                                  >
-                                    {s}
-                                  </button>
-                                );
-                              })}
+                              {[...g.items]
+                                .sort(
+                                  (a, b) =>
+                                    Number(draft.symptoms.includes(b)) -
+                                    Number(draft.symptoms.includes(a)),
+                                )
+                                .map((s) => {
+                                  const active = draft.symptoms.includes(s);
+                                  return (
+                                    <button
+                                      key={s}
+                                      onClick={() =>
+                                        setDraft({
+                                          ...draft,
+                                          symptoms: active
+                                            ? draft.symptoms.filter((x) => x !== s)
+                                            : [...draft.symptoms, s],
+                                        })
+                                      }
+                                      className={`rounded-full border px-3 py-1 text-[11px] transition-all ${
+                                        active
+                                          ? "border-transparent bg-gradient-to-br from-blush/70 to-peach/60 text-foreground shadow-soft"
+                                          : "glass border-white/40 text-foreground/70 dark:border-white/10"
+                                      }`}
+                                    >
+                                      {s}
+                                    </button>
+                                  );
+                                })}
                             </div>
-
                           </div>
                         ))}
                       </div>
@@ -896,9 +939,8 @@ function CycleScreen() {
                         </>
                       )}
                     </motion.button>
-                  </div>
+                  </>
                 )}
-
               </div>
             </motion.div>
           </motion.div>
@@ -910,7 +952,7 @@ function CycleScreen() {
         {pendingPeriod && (
           <motion.div
             key="period-confirm"
-            className="fixed inset-0 z-40 flex items-center justify-center px-6"
+            className="fixed inset-0 z-50 flex items-center justify-center px-6"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -994,9 +1036,6 @@ function CycleScreen() {
         )}
       </AnimatePresence>
 
-
-
-
       {/* Bottom nav */}
       <motion.nav
         initial={{ y: 60, opacity: 0 }}
@@ -1010,12 +1049,13 @@ function CycleScreen() {
               { icon: Home, label: "Home", to: "/dashboard" as const },
               { icon: CalendarDays, label: "Cycle", to: "/cycle" as const, active: true },
               { icon: BookHeart, label: "Journal", to: "/journal" as const },
+              { icon: Sparkles, label: "Companion", to: "/companion" as const },
               { icon: User, label: "Me", to: "/me" as const },
             ].map(({ icon: Icon, label, to, active }) => (
               <Link
                 key={label}
                 to={to}
-                className={`relative flex flex-col items-center gap-0.5 rounded-full px-4 py-1.5 transition-all ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
                   active ? "text-primary-foreground" : "text-muted-foreground"
                 }`}
               >
@@ -1161,7 +1201,6 @@ const SYMPTOM_POOL: Record<DayKind, string[]> = {
   none: ["calm", "restful sleep", "hydrated", "mindful breath"],
 };
 
-
 const NOTES_POOL: Record<DayKind, string[]> = {
   period: [
     "Honoring my body with rest and a warm bath tonight.",
@@ -1172,10 +1211,7 @@ const NOTES_POOL: Record<DayKind, string[]> = {
     "Feeling open and creative — said yes to a long walk.",
     "Magnetic energy today. Cooked a beautiful dinner.",
   ],
-  ovulation: [
-    "Full bloom. Glowing from the inside.",
-    "Light, radiant, and softly powerful.",
-  ],
+  ovulation: ["Full bloom. Glowing from the inside.", "Light, radiant, and softly powerful."],
   predicted: [
     "Drawing inward — extra gentle with myself this week.",
     "Soft cravings; slowed down on purpose.",
@@ -1185,10 +1221,7 @@ const NOTES_POOL: Record<DayKind, string[]> = {
     "Quiet productivity and a good morning stretch.",
     "Long walk, deep breath, peaceful mind.",
   ],
-  follicular: [
-    "A fresh chapter — light and curious.",
-    "Reaching outward with soft courage today.",
-  ],
+  follicular: ["A fresh chapter — light and curious.", "Reaching outward with soft courage today."],
   luteal: [
     "Inward season. Tenderness is welcome here.",
     "Slower rhythms, warmer meals, kinder self-talk.",
@@ -1207,8 +1240,9 @@ function buildDayPlaceholder(date: number, kind: DayKind, cycleDay: number) {
   const mood = pick(MOOD_OPTIONS, seed);
   const symptomsAll = SYMPTOM_POOL[kind];
   const count = (seed % 2) + 2;
-  const symptoms = Array.from({ length: Math.min(count, symptomsAll.length) }, (_, i) =>
-    symptomsAll[(seed + i) % symptomsAll.length],
+  const symptoms = Array.from(
+    { length: Math.min(count, symptomsAll.length) },
+    (_, i) => symptomsAll[(seed + i) % symptomsAll.length],
   );
   const note = pick(NOTES_POOL[kind], seed);
   return {
@@ -1220,7 +1254,6 @@ function buildDayPlaceholder(date: number, kind: DayKind, cycleDay: number) {
     periodStatus: periodStatusFor(kind),
   };
 }
-
 
 function InsightTile({
   icon,

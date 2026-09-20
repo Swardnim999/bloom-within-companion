@@ -19,10 +19,19 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { useProfile, displayName } from "@/lib/profile-store";
-import { useJournalEntries, relativeDateLabel, type JournalEntry, countCurrentMonthJournalDays } from "@/lib/journal-store";
+import {
+  useJournalEntries,
+  relativeDateLabel,
+  type JournalEntry,
+  countCurrentMonthJournalDays,
+} from "@/lib/journal-store";
 import { moodToLabel } from "@/lib/mood-store";
 import { useHydrationStats } from "@/lib/daily-log-store";
-import { useSelfCareTimeline, useTodaySelfCareCheckIns, type TimelineIcon } from "@/lib/self-care-timeline";
+import {
+  useSelfCareTimeline,
+  useTodaySelfCareCheckIns,
+  type TimelineIcon,
+} from "@/lib/self-care-timeline";
 import { useRestfulDays, RESTFUL_EXPLANATION } from "@/lib/restful-days";
 import {
   usePhaseInsights,
@@ -31,8 +40,7 @@ import {
   type PhaseInsight,
   type Tally,
 } from "@/lib/emotional-patterns";
-
-
+import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
 
 export const Route = createFileRoute("/_authenticated/me")({
   component: MeScreen,
@@ -41,8 +49,7 @@ export const Route = createFileRoute("/_authenticated/me")({
       { title: "Bloom — your sanctuary" },
       {
         name: "description",
-        content:
-          "A gentle self-care sanctuary. Reflect on your wellness and feel held.",
+        content: "A gentle self-care sanctuary. Reflect on your wellness and feel held.",
       },
     ],
   }),
@@ -72,17 +79,35 @@ const habits: {
   value: string;
   tone: string;
 }[] = [
-  { key: "hydration", icon: Droplets, label: "Hydration", value: "6 days", tone: "from-lavender/70 to-secondary/40" },
-  { key: "journal", icon: BookHeart, label: "Journal moments", value: "12", tone: "from-blush/70 to-petal/40" },
-  { key: "selfcare", icon: Heart, label: "Self-care", value: "9 check-ins", tone: "from-peach/70 to-accent/40" },
-  { key: "rest", icon: Moon, label: "Restful days", value: "5", tone: "from-secondary/70 to-lavender/40" },
+  {
+    key: "hydration",
+    icon: Droplets,
+    label: "Hydration",
+    value: "6 days",
+    tone: "from-lavender/70 to-secondary/40",
+  },
+  {
+    key: "journal",
+    icon: BookHeart,
+    label: "Journal moments",
+    value: "12",
+    tone: "from-blush/70 to-petal/40",
+  },
+  {
+    key: "selfcare",
+    icon: Heart,
+    label: "Self-care",
+    value: "9 check-ins",
+    tone: "from-peach/70 to-accent/40",
+  },
+  {
+    key: "rest",
+    icon: Moon,
+    label: "Restful days",
+    value: "5",
+    tone: "from-secondary/70 to-lavender/40",
+  },
 ];
-
-
-
-
-
-
 
 const affirmations = [
   "I bloom in my own time, and that is enough.",
@@ -106,7 +131,7 @@ function MeScreen() {
   const [index, setIndex] = useState(0);
   const profile = useProfile();
   const [isHydrated, setIsHydrated] = useState(false);
-  
+
   useState(() => {
     if (typeof window !== "undefined") {
       setIsHydrated(true);
@@ -135,8 +160,7 @@ function MeScreen() {
     if (h.key === "journal") {
       return {
         ...h,
-        value:
-          journalDays === 0 ? "No journal moments yet" : `${journalDays} journal days`,
+        value: journalDays === 0 ? "No journal moments yet" : `${journalDays} journal days`,
       };
     }
     if (h.key === "hydration") {
@@ -152,9 +176,10 @@ function MeScreen() {
     if (h.key === "selfcare") {
       return {
         ...h,
-        value: todaySelfCare === 0
-          ? "No moments today"
-          : `${todaySelfCare} ${todaySelfCare === 1 ? "moment" : "moments"} today`,
+        value:
+          todaySelfCare === 0
+            ? "No moments today"
+            : `${todaySelfCare} ${todaySelfCare === 1 ? "moment" : "moments"} today`,
       };
     }
     if (h.key === "rest") {
@@ -168,7 +193,6 @@ function MeScreen() {
     }
     return h;
   });
-
 
   return (
     <div className="relative min-h-screen overflow-hidden pb-32">
@@ -248,7 +272,6 @@ function MeScreen() {
             </div>
           </Link>
         </motion.section>
-
 
         {/* Emotional reflections */}
         <motion.section
@@ -366,7 +389,6 @@ function MeScreen() {
           onClose={() => setOpenPhase(null)}
         />
 
-
         {/* Gentle affirmation */}
         <motion.section
           variants={fadeUp}
@@ -415,12 +437,13 @@ function MeScreen() {
               { icon: Home, label: "Home", to: "/dashboard" as const },
               { icon: CalendarDays, label: "Cycle", to: "/cycle" as const },
               { icon: BookHeart, label: "Journal", to: "/journal" as const },
+              { icon: Sparkles, label: "Companion", to: "/companion" as const },
               { icon: User, label: "Me", to: "/me" as const, active: true },
             ].map(({ icon: Icon, label, to, active }) => (
               <Link
                 key={label}
                 to={to}
-                className={`relative flex flex-col items-center gap-0.5 rounded-full px-4 py-1.5 transition-all ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
                   active ? "text-primary-foreground" : "text-muted-foreground"
                 }`}
               >
@@ -441,7 +464,10 @@ function MeScreen() {
   );
 }
 
-const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: string; icon: typeof Droplets }> = {
+const habitMeta: Record<
+  HabitKey,
+  { title: string; subtitle: string; tone: string; icon: typeof Droplets }
+> = {
   hydration: {
     title: "Your hydration, gently held",
     subtitle: "7-day flow · current streak 4 days",
@@ -468,7 +494,15 @@ const habitMeta: Record<HabitKey, { title: string; subtitle: string; tone: strin
   },
 };
 
-function HabitSheet({ openKey, onClose, journal }: { openKey: HabitKey | null; onClose: () => void; journal: JournalEntry[] }) {
+function HabitSheet({
+  openKey,
+  onClose,
+  journal,
+}: {
+  openKey: HabitKey | null;
+  onClose: () => void;
+  journal: JournalEntry[];
+}) {
   const hydration = useHydrationStats();
   const metaFor = (key: HabitKey) =>
     key === "hydration"
@@ -576,7 +610,9 @@ function HydrationView() {
                   className="w-3 rounded-full bg-gradient-to-t from-lavender to-secondary shadow-soft"
                 />
               </div>
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{d.day}</span>
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                {d.day}
+              </span>
               <span className="text-[10px] text-foreground/70">{d.glasses}</span>
             </div>
           );
@@ -584,14 +620,18 @@ function HydrationView() {
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Current streak</p>
-          <p className="mt-1 font-display text-lg">
-            {streak === 1 ? "1 day" : `${streak} days`}
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Current streak
           </p>
+          <p className="mt-1 font-display text-lg">{streak === 1 ? "1 day" : `${streak} days`}</p>
         </div>
         <div className="rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5">
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Weekly average</p>
-          <p className="mt-1 font-display text-lg">{weeklyAverage} / {max}</p>
+          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Weekly average
+          </p>
+          <p className="mt-1 font-display text-lg">
+            {weeklyAverage} / {max}
+          </p>
         </div>
       </div>
       <p className="mt-4 text-center text-[12px] italic text-muted-foreground">
@@ -602,7 +642,6 @@ function HydrationView() {
     </div>
   );
 }
-
 
 function JournalView({ entries }: { entries: JournalEntry[] }) {
   const recent = entries.slice(0, 6);
@@ -667,8 +706,8 @@ function SelfCareView() {
       <div className="rounded-2xl bg-white/55 p-5 text-center shadow-soft dark:bg-white/5">
         <Heart className="mx-auto h-5 w-5 text-primary" strokeWidth={1.6} />
         <p className="mt-2 text-[13px] italic leading-relaxed text-foreground/85">
-          Your timeline is still a blank page. Log a mood, a glass of water, or a few words —
-          it will gather here, gently.
+          Your timeline is still a blank page. Log a mood, a glass of water, or a few words — it
+          will gather here, gently.
         </p>
       </div>
     );
@@ -694,7 +733,9 @@ function SelfCareView() {
                   <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{s.time}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    {s.time}
+                  </p>
                   <p className="text-[13px] italic text-foreground/85">{s.text}</p>
                 </div>
               </div>
@@ -705,7 +746,6 @@ function SelfCareView() {
     </div>
   );
 }
-
 
 function RestView() {
   const restfulDays = useRestfulDays(30);
@@ -730,30 +770,31 @@ function RestView() {
           </p>
         </div>
       ) : (
-      <div className="mt-2 space-y-2">
-        {restfulDays.map((d, i) => (
-          <motion.div
-            key={d.dayStart}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 * i, duration: 0.4 }}
-            className="flex items-start gap-3 rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5"
-          >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
-              <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{d.date}</p>
-              <p className="text-[13px] italic text-foreground/85">{d.note}</p>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+        <div className="mt-2 space-y-2">
+          {restfulDays.map((d, i) => (
+            <motion.div
+              key={d.dayStart}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.05 * i, duration: 0.4 }}
+              className="flex items-start gap-3 rounded-2xl bg-white/55 p-3 shadow-soft dark:bg-white/5"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/70 text-primary shadow-soft dark:bg-white/10">
+                <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {d.date}
+                </p>
+                <p className="text-[13px] italic text-foreground/85">{d.note}</p>
+              </div>
+            </motion.div>
+          ))}
+        </div>
       )}
     </div>
   );
 }
-
 
 function TallyRow({ label, items, empty }: { label: string; items: Tally[]; empty: string }) {
   return (
@@ -777,13 +818,8 @@ function TallyRow({ label, items, empty }: { label: string; items: Tally[]; empt
   );
 }
 
-function PhaseSheet({
-  insight,
-  onClose,
-}: {
-  insight: PhaseInsight | null;
-  onClose: () => void;
-}) {
+function PhaseSheet({ insight, onClose }: { insight: PhaseInsight | null; onClose: () => void }) {
+  const navigate = useNavigate();
   return (
     <AnimatePresence>
       {insight && (
@@ -874,6 +910,31 @@ function PhaseSheet({
                         </p>
                       </div>
                     </div>
+                  )}
+
+                  {insight.daysLogged > 0 && (
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => {
+                        const topMood = insight.moods.length > 0 ? insight.moods[0].label : null;
+                        const topSymptom =
+                          insight.symptoms.length > 0 ? insight.symptoms[0].label : null;
+                        setCompanionHandoff({
+                          source: "surface",
+                          surface: "emotional_patterns",
+                          phase: insight.phase.toLowerCase(),
+                          topMood,
+                          topSymptom,
+                        });
+                        onClose();
+                        navigate({ to: "/companion" });
+                      }}
+                      className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-hero py-3 text-[12px] font-medium text-primary-foreground shadow-float transition active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Explore this pattern with Bloom 🌸</span>
+                    </motion.button>
                   )}
                 </>
               )}

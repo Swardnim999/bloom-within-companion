@@ -62,8 +62,8 @@ function WelcomeScreen() {
             return to yourself.
           </h1>
           <p className="mx-auto mt-4 max-w-xs text-[15px] leading-relaxed text-muted-foreground">
-            Track your cycle, hold space for your moods, and care for your
-            inner world — gently, beautifully, every day.
+            Track your cycle, hold space for your moods, and care for your inner world — gently,
+            beautifully, every day.
           </p>
         </motion.div>
 

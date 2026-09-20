@@ -43,7 +43,8 @@ export function cycleDayFor(date: Date, profile: DerivedProfile): number | null 
   const anchor = currentPeriodStart(profile);
   if (!anchor) return null;
   const diff = diffFromAnchor(date, anchor);
-  const pos = ((diff % profile.cycleLengthDays) + profile.cycleLengthDays) % profile.cycleLengthDays;
+  const pos =
+    ((diff % profile.cycleLengthDays) + profile.cycleLengthDays) % profile.cycleLengthDays;
   return pos + 1;
 }
 

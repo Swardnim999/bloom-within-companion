@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { getSessionState } from "@/lib/session";
+import { AmbientBloomContainer } from "@/components/ambient-bloom";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -11,6 +12,10 @@ export const Route = createFileRoute("/_authenticated")({
     }
     return { userId: state.status === "authenticated" ? state.userId : null };
   },
-  component: () => <Outlet />,
+  component: () => (
+    <>
+      <Outlet />
+      <AmbientBloomContainer />
+    </>
+  ),
 });
-

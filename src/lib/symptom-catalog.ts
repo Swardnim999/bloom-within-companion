@@ -65,9 +65,7 @@ export const SYMPTOM_GROUPS: SymptomGroup[] = [
 export const ALL_SYMPTOMS: string[] = SYMPTOM_GROUPS.flatMap((g) => g.items);
 
 const CATEGORY_OF = new Map<string, SymptomCategory>(
-  SYMPTOM_GROUPS.flatMap((g) =>
-    g.items.map((s) => [s.toLowerCase(), g.key] as const),
-  ),
+  SYMPTOM_GROUPS.flatMap((g) => g.items.map((s) => [s.toLowerCase(), g.key] as const)),
 );
 
 // Retired options that may still exist in historical logs. They are no longer

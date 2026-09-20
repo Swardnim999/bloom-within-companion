@@ -28,8 +28,7 @@ const MOOD_TONES: Record<string, string> = {
   heavy: "from-slate-400/70 to-slate-500/40",
   low: "from-slate-300/70 to-slate-400/40",
 };
-const toneFor = (m: string | null) =>
-  (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
+const toneFor = (m: string | null) => (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
 function formatDay(ts: number) {
   return new Date(ts).toLocaleDateString("en-US", {
@@ -82,7 +81,9 @@ function EntryCard({
       whileTap={{ scale: 0.99 }}
       className="glass relative flex w-full items-start gap-3 overflow-hidden rounded-2xl p-4 text-left shadow-soft"
     >
-      <div className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-60`} />
+      <div
+        className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-60`}
+      />
       <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 text-primary shadow-soft dark:bg-white/10">
         <BookHeart className="h-4 w-4" strokeWidth={1.6} />
       </div>
@@ -92,9 +93,7 @@ function EntryCard({
             {formatDay(entry.createdAt)}
           </p>
           {entry.mood && (
-            <span className="text-[10px] capitalize text-muted-foreground/80">
-              · {entry.mood}
-            </span>
+            <span className="text-[10px] capitalize text-muted-foreground/80">· {entry.mood}</span>
           )}
         </div>
         {cycle && (
@@ -190,8 +189,7 @@ function MomentsKeptScreen() {
                   <div>
                     <p className="font-display text-sm text-foreground">{group.label}</p>
                     <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      {group.entries.length}{" "}
-                      {group.entries.length === 1 ? "moment" : "moments"}
+                      {group.entries.length} {group.entries.length === 1 ? "moment" : "moments"}
                     </p>
                   </div>
                   <ChevronDown

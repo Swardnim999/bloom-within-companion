@@ -40,18 +40,25 @@ function isAffirmationFrequency(value: unknown): value is AffirmationFrequency {
 }
 
 function normalizeSettings(value: unknown): BloomSettings {
-  const input = value && typeof value === "object" ? value as Partial<BloomSettings> : {};
+  const input = value && typeof value === "object" ? (value as Partial<BloomSettings>) : {};
   return {
-    comfortMode: typeof input.comfortMode === "boolean" ? input.comfortMode : DEFAULT_SETTINGS.comfortMode,
-    reducedMotion: typeof input.reducedMotion === "boolean" ? input.reducedMotion : DEFAULT_SETTINGS.reducedMotion,
+    comfortMode:
+      typeof input.comfortMode === "boolean" ? input.comfortMode : DEFAULT_SETTINGS.comfortMode,
+    reducedMotion:
+      typeof input.reducedMotion === "boolean"
+        ? input.reducedMotion
+        : DEFAULT_SETTINGS.reducedMotion,
     reminders: false,
     calmingNotifications: false,
     quietHours: false,
-    reminderTime: isReminderTime(input.reminderTime) ? input.reminderTime : DEFAULT_SETTINGS.reminderTime,
+    reminderTime: isReminderTime(input.reminderTime)
+      ? input.reminderTime
+      : DEFAULT_SETTINGS.reminderTime,
     affirmationFrequency: isAffirmationFrequency(input.affirmationFrequency)
       ? input.affirmationFrequency
       : DEFAULT_SETTINGS.affirmationFrequency,
-    privateMode: typeof input.privateMode === "boolean" ? input.privateMode : DEFAULT_SETTINGS.privateMode,
+    privateMode:
+      typeof input.privateMode === "boolean" ? input.privateMode : DEFAULT_SETTINGS.privateMode,
   };
 }
 

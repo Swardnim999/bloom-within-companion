@@ -53,9 +53,7 @@ export function AuthShell({
             {title}
           </h1>
           {subtitle && (
-            <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground">
-              {subtitle}
-            </p>
+            <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground">{subtitle}</p>
           )}
         </motion.div>
 
@@ -109,4 +107,3 @@ export function PrimaryButton({
     </button>
   );
 }
-

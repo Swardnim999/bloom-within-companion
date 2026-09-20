@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { syncDailyLog } from "@/lib/daily-log-store";
+import { emitSymptomLogged, emitSelfCareLogged } from "@/lib/companion/events";
+import { GENTLE_WELLNESS } from "@/lib/restful-days";
 
 const STORAGE_KEY = "bloom.symptoms.byDay.v1";
 const LEGACY_KEY = "bloom-symptoms-today";
@@ -52,18 +54,46 @@ export function clearLocalSymptoms() {
 export function setSymptomsFor(dateKey: string, symptoms: string[], sync = true) {
   if (typeof window === "undefined") return;
   const all = readAll();
+  const prevSymptoms = Array.isArray(all[dateKey]) ? [...all[dateKey]] : [];
   all[dateKey] = symptoms;
+
+  // Compare previous vs new symptom set (case-insensitive) to only emit on actual additions
+  const prevSet = new Set(prevSymptoms.map((s) => s.trim().toLowerCase()));
+  const addedSymptoms: string[] = [];
+  const seenAdded = new Set<string>();
+
+  for (const s of symptoms) {
+    const normalized = s.trim().toLowerCase();
+    if (normalized && !prevSet.has(normalized) && !seenAdded.has(normalized)) {
+      seenAdded.add(normalized);
+      addedSymptoms.push(s);
+    }
+  }
+
+  if (addedSymptoms.length > 0) {
+    emitSymptomLogged(addedSymptoms, dateKey);
+    const addedWellness = addedSymptoms.filter((s) =>
+      GENTLE_WELLNESS.includes(s.trim().toLowerCase()),
+    );
+    if (addedWellness.length > 0) {
+      emitSelfCareLogged(addedWellness, dateKey);
+    }
+  }
+
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
-  window.dispatchEvent(
-    new CustomEvent(EVENT, { detail: { dateKey, symptoms } }),
-  );
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { dateKey, symptoms } }));
+  try {
+    window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+  } catch {
+    /* ignore */
+  }
   if (sync) void syncDailyLog(dateKey, { symptoms }, "symptoms");
 }
 
-export function useSymptomsFor(
-  dateKey: string,
-): [string[], (s: string[]) => void] {
-  const [symptoms, setState] = useState<string[]>([]);
+export function useSymptomsFor(dateKey: string): [string[], (s: string[]) => void] {
+  const [symptoms, setState] = useState<string[]>(() =>
+    typeof window !== "undefined" ? getSymptomsFor(dateKey) : [],
+  );
 
   useEffect(() => {
     setState(getSymptomsFor(dateKey));

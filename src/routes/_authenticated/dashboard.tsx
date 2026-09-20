@@ -33,7 +33,6 @@ const fadeUp = {
   }),
 };
 
-
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: HomeDashboard,
   head: () => ({
@@ -48,7 +47,6 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   }),
 });
 
-
 function HomeDashboard() {
   const [mood, setMood] = useTodayMood();
   const [water, setWater] = useWaterFor(todayKey());
@@ -56,7 +54,9 @@ function HomeDashboard() {
   const profile = useProfile();
   const name = displayName(profile, "love");
   const [today, setToday] = useState<Date | null>(null);
-  useEffect(() => { setToday(new Date()); }, []);
+  useEffect(() => {
+    setToday(new Date());
+  }, []);
   const dateLabel = today
     ? today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })
     : "";
@@ -75,16 +75,13 @@ function HomeDashboard() {
     : hero.kind === "ovulation"
       ? "Peak"
       : hero.kind === "fertile"
-      ? "High"
-      : hero.kind === "period" || hero.kind === "predicted"
-      ? "Low"
-      : "Rising";
-
+        ? "High"
+        : hero.kind === "period" || hero.kind === "predicted"
+          ? "Low"
+          : "Rising";
 
   const toggleSymptom = (s: string) => {
-    const next = symptoms.includes(s)
-      ? symptoms.filter((x) => x !== s)
-      : [...symptoms, s];
+    const next = symptoms.includes(s) ? symptoms.filter((x) => x !== s) : [...symptoms, s];
     setSymptoms(next);
   };
 
@@ -105,9 +102,7 @@ function HomeDashboard() {
           className="flex items-start justify-between"
         >
           <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-              {dateLabel}
-            </p>
+            <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{dateLabel}</p>
             <h1 className="mt-2 font-display text-3xl font-medium leading-tight">
               {greeting},
               <br />
@@ -120,7 +115,6 @@ function HomeDashboard() {
             </p>
           </div>
         </motion.section>
-
 
         {/* Cycle day hero card */}
         <motion.section
@@ -157,16 +151,20 @@ function HomeDashboard() {
                   strokeLinecap="round"
                   className="fill-none stroke-white"
                   initial={{ pathLength: 0 }}
-                  animate={{ pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0 }}
+                  animate={{
+                    pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0,
+                  }}
                   transition={{ duration: 1.4, ease: "easeOut" }}
-                  style={{ pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0 }}
+                  style={{
+                    pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0,
+                  }}
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-primary-foreground">
-                <span className="font-display text-3xl font-medium leading-none">{profile.lastPeriod ? profile.cycleDay : "—"}</span>
-                <span className="mt-1 text-[10px] uppercase tracking-[0.18em] opacity-80">
-                  Day
+                <span className="font-display text-3xl font-medium leading-none">
+                  {profile.lastPeriod ? profile.cycleDay : "—"}
                 </span>
+                <span className="mt-1 text-[10px] uppercase tracking-[0.18em] opacity-80">Day</span>
               </div>
             </motion.div>
 
@@ -175,12 +173,8 @@ function HomeDashboard() {
                 <Sparkles className="h-3 w-3" />
                 {hero.label}
               </div>
-              <p className="mt-3 font-display text-lg leading-snug">
-                {hero.title}
-              </p>
-              <p className="mt-1 text-xs opacity-85">
-                {hero.subtitle}
-              </p>
+              <p className="mt-3 font-display text-lg leading-snug">{hero.title}</p>
+              <p className="mt-1 text-xs opacity-85">{hero.subtitle}</p>
             </div>
           </div>
         </motion.section>
@@ -201,12 +195,16 @@ function HomeDashboard() {
             {profile.lastPeriod ? (
               <>
                 <p className="mt-3 font-display text-2xl">in {profile.daysToNextPeriod} days</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{nextPeriodLabel} · {profile.periodLengthDays} day flow</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {nextPeriodLabel} · {profile.periodLengthDays} day flow
+                </p>
               </>
             ) : (
               <>
                 <p className="mt-3 font-display text-2xl">Not yet</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Record your last period to begin</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Record your last period to begin
+                </p>
               </>
             )}
           </motion.div>
@@ -289,7 +287,9 @@ function HomeDashboard() {
         >
           <div className="mb-3 flex items-center justify-between px-1">
             <h2 className="font-display text-base font-medium">Log symptoms</h2>
-            <Link to="/symptoms" className="text-[11px] text-petal">View all</Link>
+            <Link to="/symptoms" className="text-[11px] text-petal">
+              View all
+            </Link>
           </div>
           {(() => {
             const GROUPS = SYMPTOM_GROUPS.map((g) => ({ ...g }));
@@ -301,30 +301,28 @@ function HomeDashboard() {
                       {g.label}
                     </p>
                     <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                      {[...g.items].sort(
-                        (a, b) =>
-                          Number(symptoms.includes(b)) - Number(symptoms.includes(a)),
-                      ).map((s) => {
-                        const active = symptoms.includes(s);
-                        return (
-                          <motion.button
-                            layout
-                            whileTap={{ scale: 0.94 }}
-                            key={s}
-                            onClick={() => toggleSymptom(s)}
-                            className={`shrink-0 rounded-full px-4 py-2 text-xs capitalize transition-all ${
-                              active
-                                ? "bg-primary text-primary-foreground shadow-soft"
-                                : "glass text-foreground"
-                            }`}
-                          >
-                            {active ? "✓ " : "+ "}
-                            {s}
-                          </motion.button>
-                        );
-                      })}
+                      {[...g.items]
+                        .sort((a, b) => Number(symptoms.includes(b)) - Number(symptoms.includes(a)))
+                        .map((s) => {
+                          const active = symptoms.includes(s);
+                          return (
+                            <motion.button
+                              layout
+                              whileTap={{ scale: 0.94 }}
+                              key={s}
+                              onClick={() => toggleSymptom(s)}
+                              className={`shrink-0 rounded-full px-4 py-2 text-xs capitalize transition-all ${
+                                active
+                                  ? "bg-primary text-primary-foreground shadow-soft"
+                                  : "glass text-foreground"
+                              }`}
+                            >
+                              {active ? "✓ " : "+ "}
+                              {s}
+                            </motion.button>
+                          );
+                        })}
                     </div>
-
                   </div>
                 ))}
               </div>
@@ -349,9 +347,7 @@ function HomeDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-display text-base font-medium">Water</h2>
-              <p className="text-xs text-muted-foreground">
-                {water} of 8 glasses · keep flowing
-              </p>
+              <p className="text-xs text-muted-foreground">{water} of 8 glasses · keep flowing</p>
             </div>
             <motion.button
               whileTap={{ scale: 0.9 }}
@@ -402,7 +398,10 @@ function HomeDashboard() {
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-peach p-6 shadow-float"
         >
           <Sparkles className="absolute right-5 top-5 h-4 w-4 text-accent-foreground/60" />
-          <Flower2 className="absolute -bottom-3 -right-3 h-24 w-24 text-white/30" strokeWidth={1} />
+          <Flower2
+            className="absolute -bottom-3 -right-3 h-24 w-24 text-white/30"
+            strokeWidth={1}
+          />
           <p className="text-[11px] uppercase tracking-[0.22em] text-accent-foreground/70">
             Daily affirmation
           </p>
@@ -425,12 +424,13 @@ function HomeDashboard() {
               { icon: Home, label: "Home", to: "/dashboard" as const, active: true },
               { icon: CalendarDays, label: "Cycle", to: "/cycle" as const },
               { icon: BookHeart, label: "Journal", to: "/journal" as const },
+              { icon: Sparkles, label: "Companion", to: "/companion" as const },
               { icon: User, label: "Me", to: "/me" as const },
             ].map(({ icon: Icon, label, to, active }) => (
               <Link
                 key={label}
                 to={to}
-                className={`relative flex flex-col items-center gap-0.5 rounded-full px-4 py-1.5 transition-all ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
                   active ? "text-primary-foreground" : "text-muted-foreground"
                 }`}
               >

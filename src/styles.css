@@ -49,15 +49,15 @@
   --radius: 1.25rem;
 
   /* Soft feminine wellness palette */
-  --background: oklch(0.985 0.012 25);              /* milky white w/ blush */
-  --foreground: oklch(0.32 0.04 10);                /* deep rose-brown */
+  --background: oklch(0.985 0.012 25); /* milky white w/ blush */
+  --foreground: oklch(0.32 0.04 10); /* deep rose-brown */
 
   --milk: oklch(0.985 0.012 25);
-  --blush: oklch(0.9 0.05 15);                      /* blush pink */
-  --lavender: oklch(0.86 0.06 305);                 /* lavender */
-  --peach: oklch(0.92 0.05 55);                     /* peach cream */
-  --rose-beige: oklch(0.88 0.03 40);                /* rose beige */
-  --petal: oklch(0.78 0.11 10);                     /* rose accent */
+  --blush: oklch(0.9 0.05 15); /* blush pink */
+  --lavender: oklch(0.86 0.06 305); /* lavender */
+  --peach: oklch(0.92 0.05 55); /* peach cream */
+  --rose-beige: oklch(0.88 0.03 40); /* rose beige */
+  --petal: oklch(0.78 0.11 10); /* rose accent */
   --glass: oklch(1 0 0 / 55%);
 
   --card: oklch(1 0 0 / 70%);
@@ -65,13 +65,13 @@
   --popover: oklch(0.99 0.008 20);
   --popover-foreground: oklch(0.32 0.04 10);
 
-  --primary: oklch(0.72 0.13 5);                    /* rose */
+  --primary: oklch(0.72 0.13 5); /* rose */
   --primary-foreground: oklch(0.99 0.005 20);
-  --secondary: oklch(0.93 0.04 310);                /* lavender soft */
+  --secondary: oklch(0.93 0.04 310); /* lavender soft */
   --secondary-foreground: oklch(0.35 0.05 310);
   --muted: oklch(0.95 0.02 30);
   --muted-foreground: oklch(0.5 0.04 20);
-  --accent: oklch(0.9 0.06 55);                     /* peach */
+  --accent: oklch(0.9 0.06 55); /* peach */
   --accent-foreground: oklch(0.35 0.06 30);
   --destructive: oklch(0.62 0.18 20);
   --destructive-foreground: oklch(0.99 0.005 20);
@@ -79,7 +79,12 @@
   --input: oklch(0.92 0.02 20 / 60%);
   --ring: oklch(0.78 0.1 10);
 
-  --gradient-soft: linear-gradient(160deg, oklch(0.95 0.04 25) 0%, oklch(0.93 0.05 320) 50%, oklch(0.94 0.05 55) 100%);
+  --gradient-soft: linear-gradient(
+    160deg,
+    oklch(0.95 0.04 25) 0%,
+    oklch(0.93 0.05 320) 50%,
+    oklch(0.94 0.05 55) 100%
+  );
   --gradient-hero: linear-gradient(135deg, oklch(0.9 0.07 15) 0%, oklch(0.88 0.07 310) 100%);
   --gradient-peach: linear-gradient(135deg, oklch(0.93 0.06 55) 0%, oklch(0.9 0.07 20) 100%);
   --gradient-lavender: linear-gradient(135deg, oklch(0.9 0.07 305) 0%, oklch(0.92 0.05 270) 100%);
@@ -91,15 +96,15 @@
 
 .dark {
   /* Deep mauve, dusty purple, soft plum — never pure black */
-  --background: oklch(0.19 0.035 320);              /* deep mauve base */
-  --foreground: oklch(0.96 0.015 25);               /* warm milk */
+  --background: oklch(0.19 0.035 320); /* deep mauve base */
+  --foreground: oklch(0.96 0.015 25); /* warm milk */
 
   --milk: oklch(0.28 0.045 330);
-  --blush: oklch(0.55 0.09 12);                     /* dusty rose glow */
-  --lavender: oklch(0.6 0.12 295);                  /* muted lavender glow */
-  --peach: oklch(0.6 0.08 45);                      /* warm plum-peach */
+  --blush: oklch(0.55 0.09 12); /* dusty rose glow */
+  --lavender: oklch(0.6 0.12 295); /* muted lavender glow */
+  --peach: oklch(0.6 0.08 45); /* warm plum-peach */
   --rose-beige: oklch(0.42 0.045 25);
-  --petal: oklch(0.78 0.13 12);                     /* luminous petal */
+  --petal: oklch(0.78 0.13 12); /* luminous petal */
   --glass: oklch(0.32 0.055 320 / 50%);
 
   --card: oklch(0.27 0.045 325 / 70%);
@@ -107,9 +112,9 @@
   --popover: oklch(0.24 0.04 325);
   --popover-foreground: oklch(0.96 0.015 25);
 
-  --primary: oklch(0.8 0.13 12);                    /* glowing rose */
+  --primary: oklch(0.8 0.13 12); /* glowing rose */
   --primary-foreground: oklch(0.2 0.035 320);
-  --secondary: oklch(0.38 0.07 305);                /* soft plum */
+  --secondary: oklch(0.38 0.07 305); /* soft plum */
   --secondary-foreground: oklch(0.96 0.015 25);
   --muted: oklch(0.3 0.04 325);
   --muted-foreground: oklch(0.78 0.025 320);
@@ -121,10 +126,11 @@
   --input: oklch(1 0 0 / 10%);
   --ring: oklch(0.7 0.12 12);
 
-  --gradient-soft: radial-gradient(120% 90% at 10% 0%, oklch(0.32 0.08 320) 0%, transparent 55%),
-                   radial-gradient(110% 80% at 100% 20%, oklch(0.3 0.09 290) 0%, transparent 60%),
-                   radial-gradient(120% 90% at 50% 100%, oklch(0.28 0.07 20) 0%, transparent 60%),
-                   linear-gradient(180deg, oklch(0.19 0.035 320) 0%, oklch(0.17 0.03 315) 100%);
+  --gradient-soft:
+    radial-gradient(120% 90% at 10% 0%, oklch(0.32 0.08 320) 0%, transparent 55%),
+    radial-gradient(110% 80% at 100% 20%, oklch(0.3 0.09 290) 0%, transparent 60%),
+    radial-gradient(120% 90% at 50% 100%, oklch(0.28 0.07 20) 0%, transparent 60%),
+    linear-gradient(180deg, oklch(0.19 0.035 320) 0%, oklch(0.17 0.03 315) 100%);
   --gradient-hero: linear-gradient(135deg, oklch(0.45 0.13 12) 0%, oklch(0.38 0.12 300) 100%);
   --gradient-peach: linear-gradient(135deg, oklch(0.5 0.1 40) 0%, oklch(0.42 0.11 12) 100%);
   --gradient-lavender: linear-gradient(135deg, oklch(0.42 0.11 300) 0%, oklch(0.36 0.1 270) 100%);
@@ -139,13 +145,16 @@
     border-color: var(--color-border);
   }
 
-  html, body {
+  html,
+  body {
     font-family: var(--font-sans);
     background: var(--gradient-soft);
     background-attachment: fixed;
     color: var(--color-foreground);
     -webkit-font-smoothing: antialiased;
-    transition: background-color 600ms ease, color 600ms ease;
+    transition:
+      background-color 600ms ease,
+      color 600ms ease;
   }
 
   * {
@@ -176,7 +185,12 @@
     user-select: none;
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     font-family: var(--font-display);
     letter-spacing: -0.01em;
   }
@@ -196,15 +210,33 @@
       inset 0 1px 0 oklch(1 0 0 / 0.06),
       inset 0 -1px 0 oklch(0 0 0 / 0.25);
   }
-  .bg-gradient-soft { background: var(--gradient-soft); }
-  .bg-gradient-hero { background: var(--gradient-hero); }
-  .bg-gradient-peach { background: var(--gradient-peach); }
-  .bg-gradient-lavender { background: var(--gradient-lavender); }
-  .shadow-soft { box-shadow: var(--shadow-soft); }
-  .shadow-float { box-shadow: var(--shadow-float); }
-  .shadow-glow { box-shadow: var(--shadow-glow); }
+  .bg-gradient-soft {
+    background: var(--gradient-soft);
+  }
+  .bg-gradient-hero {
+    background: var(--gradient-hero);
+  }
+  .bg-gradient-peach {
+    background: var(--gradient-peach);
+  }
+  .bg-gradient-lavender {
+    background: var(--gradient-lavender);
+  }
+  .shadow-soft {
+    box-shadow: var(--shadow-soft);
+  }
+  .shadow-float {
+    box-shadow: var(--shadow-float);
+  }
+  .shadow-glow {
+    box-shadow: var(--shadow-glow);
+  }
 }
 
 /* Hide scrollbars for serene feel */
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}

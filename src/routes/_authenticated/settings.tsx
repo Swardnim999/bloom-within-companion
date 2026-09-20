@@ -30,7 +30,6 @@ import { downloadBloomArchive } from "@/lib/data-export";
 import { clearLocalSettings } from "@/lib/settings-store";
 import { toast } from "sonner";
 
-
 export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsScreen,
   head: () => ({
@@ -175,16 +174,16 @@ function SettingsScreen() {
             <ComfortRow
               icon={<Feather className="h-4 w-4" />}
               label="Comfort mode"
-               hint="Softer visual tone and gentler pacing"
-               active={settings.comfortMode}
-               onToggle={() => change("comfortMode", !settings.comfortMode)}
+              hint="Softer visual tone and gentler pacing"
+              active={settings.comfortMode}
+              onToggle={() => change("comfortMode", !settings.comfortMode)}
             />
             <ComfortRow
               icon={<Waves className="h-4 w-4" />}
               label="Reduced motion"
               hint="Lower motion, fewer accents"
-               active={settings.reducedMotion}
-               onToggle={() => change("reducedMotion", !settings.reducedMotion)}
+              active={settings.reducedMotion}
+              onToggle={() => change("reducedMotion", !settings.reducedMotion)}
             />
           </div>
         </motion.section>
@@ -205,26 +204,26 @@ function SettingsScreen() {
             <ComfortRow
               icon={<Bell className="h-4 w-4" />}
               label="Gentle reminders"
-               active={false}
-               disabled
-               hint="Not available in this web app yet"
-               onToggle={() => undefined}
+              active={false}
+              disabled
+              hint="Not available in this web app yet"
+              onToggle={() => undefined}
             />
             <ComfortRow
               icon={<Wind className="h-4 w-4" />}
               label="Calming notifications"
-               active={false}
-               disabled
-               hint="Not available in this web app yet"
-               onToggle={() => undefined}
+              active={false}
+              disabled
+              hint="Not available in this web app yet"
+              onToggle={() => undefined}
             />
             <ComfortRow
               icon={<BellOff className="h-4 w-4" />}
               label="Quiet hours"
-               hint="Not available in this web app yet"
-               active={false}
-               disabled
-               onToggle={() => undefined}
+              hint="Not available in this web app yet"
+              active={false}
+              disabled
+              onToggle={() => undefined}
             />
           </div>
 
@@ -315,16 +314,16 @@ function SettingsScreen() {
               icon={<Lock className="h-4 w-4" />}
               label="Private mode"
               hint="Hide sensitive content from previews"
-               active={settings.privateMode}
-               onToggle={() => change("privateMode", !settings.privateMode)}
+              active={settings.privateMode}
+              onToggle={() => change("privateMode", !settings.privateMode)}
             />
             <ComfortRow
               icon={<Fingerprint className="h-4 w-4" />}
               label="Biometric unlock"
-               hint="Not available in this web app yet"
-               active={false}
-               disabled
-               onToggle={() => undefined}
+              hint="Not available in this web app yet"
+              active={false}
+              disabled
+              onToggle={() => undefined}
             />
           </div>
         </motion.section>
@@ -340,7 +339,9 @@ function SettingsScreen() {
           <Sparkles className="absolute right-5 top-5 h-4 w-4 text-secondary-foreground/60" />
           <div className="flex items-center gap-2 text-secondary-foreground/80">
             <Download className="h-3 w-3" strokeWidth={1.6} />
-            <span className="text-[10px] uppercase tracking-[0.22em]">Your story, in your hands</span>
+            <span className="text-[10px] uppercase tracking-[0.22em]">
+              Your story, in your hands
+            </span>
           </div>
           <h2 className="mt-2 font-display text-lg font-medium text-secondary-foreground">
             Export your data
@@ -364,8 +365,6 @@ function SettingsScreen() {
 
         {/* Log out */}
         <LogOutBlock />
-
-
 
         {/* Closing whisper */}
         <motion.p
@@ -446,13 +445,7 @@ function LogOutBlock() {
     navigate({ to: "/sign-in", search: { redirect: undefined }, replace: true });
   };
   return (
-    <motion.section
-      variants={fadeUp}
-      initial="hidden"
-      animate="show"
-      custom={7}
-      className="mt-6"
-    >
+    <motion.section variants={fadeUp} initial="hidden" animate="show" custom={7} className="mt-6">
       <AnimatePresence mode="wait" initial={false}>
         {!confirming ? (
           <motion.button
@@ -476,9 +469,7 @@ function LogOutBlock() {
             exit={{ opacity: 0, y: 6 }}
             className="glass rounded-3xl p-5 text-center shadow-soft"
           >
-            <p className="font-display text-[15px] font-medium leading-snug">
-              Step away for now?
-            </p>
+            <p className="font-display text-[15px] font-medium leading-snug">Step away for now?</p>
             <p className="mt-1 text-[12px] italic leading-snug text-muted-foreground">
               We'll keep your sanctuary just as you left it.
             </p>
@@ -507,4 +498,3 @@ function LogOutBlock() {
     </motion.section>
   );
 }
-

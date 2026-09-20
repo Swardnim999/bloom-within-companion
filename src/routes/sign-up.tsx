@@ -2,11 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import {
-  AuthShell,
-  SoftField,
-  PrimaryButton,
-} from "@/components/auth-shell";
+import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 
 export const Route = createFileRoute("/sign-up")({
   component: SignUpScreen,
@@ -120,7 +116,9 @@ function SignUpScreen() {
           onChange={onChange("confirm")}
           autoComplete="new-password"
         />
-        <PrimaryButton type="submit" disabled={loading}>{loading ? "Creating..." : "Continue"}</PrimaryButton>
+        <PrimaryButton type="submit" disabled={loading}>
+          {loading ? "Creating..." : "Continue"}
+        </PrimaryButton>
       </form>
     </AuthShell>
   );

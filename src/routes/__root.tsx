@@ -90,8 +90,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "Bloom — gentle cycle & wellness companion" },
       { name: "twitter:description", content: "A soft, intimate period and wellness companion." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8081ce88-46fa-4096-97c0-6d80e23c9359/id-preview-1de55fcb--b8dc440d-18f7-4c6b-ae5f-da3a494b5d9d.lovable.app-1779878155937.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8081ce88-46fa-4096-97c0-6d80e23c9359/id-preview-1de55fcb--b8dc440d-18f7-4c6b-ae5f-da3a494b5d9d.lovable.app-1779878155937.png" },
+      {
+        property: "og:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8081ce88-46fa-4096-97c0-6d80e23c9359/id-preview-1de55fcb--b8dc440d-18f7-4c6b-ae5f-da3a494b5d9d.lovable.app-1779878155937.png",
+      },
+      {
+        name: "twitter:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8081ce88-46fa-4096-97c0-6d80e23c9359/id-preview-1de55fcb--b8dc440d-18f7-4c6b-ae5f-da3a494b5d9d.lovable.app-1779878155937.png",
+      },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },

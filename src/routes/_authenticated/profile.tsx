@@ -26,8 +26,7 @@ export const Route = createFileRoute("/_authenticated/profile")({
       { title: "Bloom — your profile" },
       {
         name: "description",
-        content:
-          "View and gently update the details that make Bloom Within yours.",
+        content: "View and gently update the details that make Bloom Within yours.",
       },
     ],
   }),
@@ -58,9 +57,7 @@ function ProfileScreen() {
   const toggleGoal = (goal: string) =>
     setForm((f) => ({
       ...f,
-      goals: f.goals.includes(goal)
-        ? f.goals.filter((g) => g !== goal)
-        : [...f.goals, goal],
+      goals: f.goals.includes(goal) ? f.goals.filter((g) => g !== goal) : [...f.goals, goal],
     }));
 
   const onSave = async () => {
@@ -177,10 +174,7 @@ function ProfileScreen() {
           <SectionLabel icon={<Sparkles className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />}>
             Cycle length
           </SectionLabel>
-          <CycleDayPicker
-            value={form.cycleLength}
-            onChange={(v) => update("cycleLength", v)}
-          />
+          <CycleDayPicker value={form.cycleLength} onChange={(v) => update("cycleLength", v)} />
         </motion.section>
 
         {/* Period length */}
@@ -246,13 +240,7 @@ function ProfileScreen() {
         </motion.section>
 
         {/* Save */}
-        <motion.div
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          custom={7}
-          className="mt-6"
-        >
+        <motion.div variants={fadeUp} initial="hidden" animate="show" custom={7} className="mt-6">
           <motion.button
             type="button"
             onClick={onSave}
@@ -276,13 +264,7 @@ function ProfileScreen() {
   );
 }
 
-function SectionLabel({
-  icon,
-  children,
-}: {
-  icon: React.ReactNode;
-  children: React.ReactNode;
-}) {
+function SectionLabel({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2 text-muted-foreground">
       {icon}

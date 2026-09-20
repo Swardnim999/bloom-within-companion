@@ -18,8 +18,7 @@ export const Route = createFileRoute("/")({
       { title: "Welcome to Bloom — gentle onboarding" },
       {
         name: "description",
-        content:
-          "A soft, intimate welcome to Bloom — your calming cycle and wellness companion.",
+        content: "A soft, intimate welcome to Bloom — your calming cycle and wellness companion.",
       },
     ],
   }),
@@ -42,8 +41,7 @@ function Onboarding() {
 
   // ensure dark/light pref carries over
   useEffect(() => {
-    const stored =
-      (typeof window !== "undefined" && localStorage.getItem("bloom-theme")) || "dark";
+    const stored = (typeof window !== "undefined" && localStorage.getItem("bloom-theme")) || "dark";
     document.documentElement.classList.toggle("dark", stored === "dark");
   }, []);
 
@@ -196,9 +194,7 @@ function Onboarding() {
               >
                 {step.title}
               </h1>
-              <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
-                {step.body}
-              </p>
+              <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">{step.body}</p>
             </motion.div>
           </AnimatePresence>
         </div>
@@ -244,10 +240,7 @@ function GlassCard({
   className?: string;
 }) {
   return (
-    <div
-      className={`glass shadow-float rounded-[32px] ${className}`}
-      style={{ borderRadius: 32 }}
-    >
+    <div className={`glass shadow-float rounded-[32px] ${className}`} style={{ borderRadius: 32 }}>
       {children}
     </div>
   );
@@ -295,9 +288,7 @@ function WelcomeVisual() {
         className="absolute bottom-2 left-1/2 -translate-x-1/2"
       >
         <GlassCard className="px-4 py-2">
-          <p className="text-[12px] tracking-wide text-foreground/80">
-            ✿ a softer self-care space
-          </p>
+          <p className="text-[12px] tracking-wide text-foreground/80">✿ a softer self-care space</p>
         </GlassCard>
       </motion.div>
     </div>
@@ -363,9 +354,7 @@ function CycleVisual() {
 
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div className="text-center">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-            Fertile
-          </p>
+          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Fertile</p>
           <p className="font-display text-2xl text-foreground">Window</p>
           <p className="mt-1 text-[11px] text-muted-foreground">peak today</p>
         </div>
@@ -388,9 +377,7 @@ function MoodVisual() {
           <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
             Today's mood
           </p>
-          <p className="mt-1 font-display text-lg text-foreground">
-            A soft, steady kind of calm.
-          </p>
+          <p className="mt-1 font-display text-lg text-foreground">A soft, steady kind of calm.</p>
           <div className="mt-3 flex justify-between gap-2">
             {moods.map((m) => (
               <div
@@ -466,8 +453,13 @@ function InsightsVisual() {
             ))}
           </div>
           <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
-            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span>
-            <span>Fri</span><span>Sat</span><span>Sun</span>
+            <span>Mon</span>
+            <span>Tue</span>
+            <span>Wed</span>
+            <span>Thu</span>
+            <span>Fri</span>
+            <span>Sat</span>
+            <span>Sun</span>
           </div>
         </GlassCard>
       </div>

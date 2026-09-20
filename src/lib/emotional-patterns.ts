@@ -118,7 +118,6 @@ function listCap(items: Tally[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-
 type Bucket = {
   days: number;
   moods: Map<string, number>;
@@ -149,8 +148,24 @@ function bump(map: Map<string, number>, key: string) {
   map.set(key, (map.get(key) ?? 0) + 1);
 }
 
-export function computePhaseInsights(
+export interface PhaseInsightSourceData {
+  records?: Array<{
+    date: string;
+    mood?: string | null;
+    symptoms?: string[];
+    waterGlasses?: number | null;
+    note?: string | null;
+  }>;
+  moods?: Record<string, string>;
+  symptoms?: Record<string, string[]>;
+  water?: Record<string, number>;
+  notes?: Record<string, string>;
+  journalDayKeys?: Set<string>;
+}
+
+export function computePhaseInsightsFromRecords(
   profile: DerivedProfile,
+  sourceData?: PhaseInsightSourceData,
 ): Record<PhaseName, PhaseInsight> {
   const buckets: Record<PhaseName, Bucket> = {
     Follicular: emptyBucket(),
@@ -159,16 +174,39 @@ export function computePhaseInsights(
     Menstrual: emptyBucket(),
   };
 
-  if (typeof window !== "undefined" && profile.lastPeriod) {
-    const moods = read<Record<string, string>>(MOOD_KEY, {});
-    const symptoms = read<Record<string, string[]>>(SYMPTOMS_KEY, {});
-    const water = read<Record<string, number>>(WATER_KEY, {});
-    const notes = read<Record<string, string>>(NOTES_KEY, {});
-    const journal = read<{ createdAt: number }[]>(JOURNAL_KEY, []);
+  if (profile.lastPeriod) {
+    let moods: Record<string, string> = {};
+    let symptoms: Record<string, string[]> = {};
+    let water: Record<string, number> = {};
+    let notes: Record<string, string> = {};
+    let journalDayKeys = new Set<string>();
 
-    const journalDayKeys = new Set<string>();
-    for (const entry of journal) {
-      if (entry?.createdAt) journalDayKeys.add(dayKeyOf(entry.createdAt));
+    if (sourceData?.records) {
+      for (const rec of sourceData.records) {
+        if (!rec.date) continue;
+        const [y, m, d] = rec.date.split("-").map(Number);
+        if (!y || !m || !d) continue;
+        const key = `${y}-${m}-${d}`;
+        if (rec.mood) moods[key] = rec.mood;
+        if (rec.symptoms && rec.symptoms.length > 0) symptoms[key] = rec.symptoms;
+        if (typeof rec.waterGlasses === "number") water[key] = rec.waterGlasses;
+        if (rec.note) notes[key] = rec.note;
+      }
+    } else if (sourceData?.moods || sourceData?.symptoms || sourceData?.water) {
+      moods = sourceData.moods ?? {};
+      symptoms = sourceData.symptoms ?? {};
+      water = sourceData.water ?? {};
+      notes = sourceData.notes ?? {};
+      journalDayKeys = sourceData.journalDayKeys ?? new Set();
+    } else if (typeof window !== "undefined") {
+      moods = read<Record<string, string>>(MOOD_KEY, {});
+      symptoms = read<Record<string, string[]>>(SYMPTOMS_KEY, {});
+      water = read<Record<string, number>>(WATER_KEY, {});
+      notes = read<Record<string, string>>(NOTES_KEY, {});
+      const journal = read<{ createdAt: number }[]>(JOURNAL_KEY, []);
+      for (const entry of journal) {
+        if (entry?.createdAt) journalDayKeys.add(dayKeyOf(entry.createdAt));
+      }
     }
 
     const today = startOfDay(new Date());
@@ -212,6 +250,13 @@ export function computePhaseInsights(
   return out;
 }
 
+export function computePhaseInsights(
+  profile: DerivedProfile,
+  sourceData?: PhaseInsightSourceData,
+): Record<PhaseName, PhaseInsight> {
+  return computePhaseInsightsFromRecords(profile, sourceData);
+}
+
 function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   const moods = topOf(b.moods);
   const symptoms = topOf(b.symptoms);
@@ -234,8 +279,7 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   }
 
   /* Deterministic variety: pick a template using stable data, never randomness. */
-  const variant = (options: string[]) =>
-    options[(PHASES.indexOf(phase) + b.days) % options.length];
+  const variant = (options: string[]) => options[(PHASES.indexOf(phase) + b.days) % options.length];
 
   /* ── gentle reflection ── */
   const sentences: string[] = [];
@@ -331,8 +375,6 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
     cardNote = NOT_ENOUGH_YET;
   }
 
-
-
   return {
     phase,
     daysLogged: b.days,
@@ -347,9 +389,7 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   };
 }
 
-export function usePhaseInsights(
-  profile: DerivedProfile,
-): Record<PhaseName, PhaseInsight> {
+export function usePhaseInsights(profile: DerivedProfile): Record<PhaseName, PhaseInsight> {
   // Start from the empty (no-data) shape so SSR and first client render match;
   // real data lands in the effect below.
   const [insights, setInsights] = useState<Record<PhaseName, PhaseInsight>>(() => {

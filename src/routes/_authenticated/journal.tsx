@@ -24,7 +24,6 @@ import { useMemo, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
-
 export const Route = createFileRoute("/_authenticated/journal")({
   component: JournalScreen,
   head: () => ({
@@ -32,8 +31,7 @@ export const Route = createFileRoute("/_authenticated/journal")({
       { title: "Bloom — your journal" },
       {
         name: "description",
-        content:
-          "A quiet emotional sanctuary. Reflect, feel, and bloom at your own pace.",
+        content: "A quiet emotional sanctuary. Reflect, feel, and bloom at your own pace.",
       },
     ],
   }),
@@ -48,15 +46,56 @@ const fadeUp = {
   }),
 };
 
-
 const moods = [
-  { key: "blooming", label: "Blooming", icon: Flower2, tone: "from-blush/80 to-petal/60", text: "rose" },
-  { key: "radiant", label: "Radiant", icon: Sun, tone: "from-peach/80 to-accent/60", text: "peach" },
-  { key: "calm", label: "Calm", icon: Wind, tone: "from-lavender/80 to-secondary/60", text: "lavender" },
-  { key: "tender", label: "Tender", icon: Heart, tone: "from-rose-300/80 to-pink-300/60", text: "pink" },
-  { key: "reflective", label: "Reflective", icon: Moon, tone: "from-indigo-300/80 to-lavender/60", text: "indigo" },
-  { key: "heavy", label: "Heavy", icon: CloudRain, tone: "from-slate-400/80 to-slate-500/60", text: "slate" },
-  { key: "low", label: "Low", icon: Frown, tone: "from-slate-300/80 to-slate-400/60", text: "slate" },
+  {
+    key: "blooming",
+    label: "Blooming",
+    icon: Flower2,
+    tone: "from-blush/80 to-petal/60",
+    text: "rose",
+  },
+  {
+    key: "radiant",
+    label: "Radiant",
+    icon: Sun,
+    tone: "from-peach/80 to-accent/60",
+    text: "peach",
+  },
+  {
+    key: "calm",
+    label: "Calm",
+    icon: Wind,
+    tone: "from-lavender/80 to-secondary/60",
+    text: "lavender",
+  },
+  {
+    key: "tender",
+    label: "Tender",
+    icon: Heart,
+    tone: "from-rose-300/80 to-pink-300/60",
+    text: "pink",
+  },
+  {
+    key: "reflective",
+    label: "Reflective",
+    icon: Moon,
+    tone: "from-indigo-300/80 to-lavender/60",
+    text: "indigo",
+  },
+  {
+    key: "heavy",
+    label: "Heavy",
+    icon: CloudRain,
+    tone: "from-slate-400/80 to-slate-500/60",
+    text: "slate",
+  },
+  {
+    key: "low",
+    label: "Low",
+    icon: Frown,
+    tone: "from-slate-300/80 to-slate-400/60",
+    text: "slate",
+  },
 ];
 
 const prompts = [
@@ -85,8 +124,7 @@ const MOOD_TONES: Record<string, string> = {
   heavy: "from-slate-400/70 to-slate-500/40",
   low: "from-slate-300/70 to-slate-400/40",
 };
-const toneFor = (m: string | null) =>
-  (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
+const toneFor = (m: string | null) => (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
 function JournalScreen() {
   const [mood, setMood] = useTodayMood();
@@ -117,7 +155,6 @@ function JournalScreen() {
   const recentEntries = useMemo(() => entries.slice(0, 3), [entries]);
   const hasMore = entries.length > 3;
 
-
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
@@ -140,9 +177,7 @@ function JournalScreen() {
           className="flex items-center justify-between"
         >
           <div>
-            <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
-              {today}
-            </p>
+            <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">{today}</p>
             <h1 className="mt-1 font-display text-2xl font-medium leading-tight">
               <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
                 Your Journal
@@ -150,7 +185,6 @@ function JournalScreen() {
             </h1>
           </div>
         </motion.div>
-
 
         {/* Emotional check-in hero */}
         <motion.section
@@ -218,7 +252,8 @@ function JournalScreen() {
                     {mood === "calm" && "Peace is not the absence of feeling — it is presence."}
                     {mood === "tender" && "Softness is not weakness. It is a kind of power."}
                     {mood === "reflective" && "Stillness has its own quiet wisdom. Listen in."}
-                    {mood === "heavy" && "It's okay to feel the weight. You don't have to carry it alone."}
+                    {mood === "heavy" &&
+                      "It's okay to feel the weight. You don't have to carry it alone."}
                     {mood === "low" && "Low days are part of the bloom. Be gentle with yourself."}
                   </p>
                 </motion.div>
@@ -372,9 +407,7 @@ function JournalScreen() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 truncate text-sm leading-snug text-foreground">
-                      {e.text}
-                    </p>
+                    <p className="mt-0.5 truncate text-sm leading-snug text-foreground">{e.text}</p>
                   </div>
                   <div
                     className="relative z-10 flex shrink-0 items-center"
@@ -420,7 +453,6 @@ function JournalScreen() {
           )}
         </motion.section>
 
-
         {/* Affirmation */}
         <motion.section
           variants={fadeUp}
@@ -465,7 +497,10 @@ function JournalScreen() {
               <div
                 className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${toneFor(openEntry.mood)} opacity-50`}
               />
-              <Flower2 className="pointer-events-none absolute -bottom-6 -right-6 h-32 w-32 text-white/20" strokeWidth={1} />
+              <Flower2
+                className="pointer-events-none absolute -bottom-6 -right-6 h-32 w-32 text-white/20"
+                strokeWidth={1}
+              />
               <div className="relative">
                 <div className="flex items-start justify-between">
                   <div>
@@ -525,7 +560,6 @@ function JournalScreen() {
         )}
       </AnimatePresence>
 
-
       {/* Bottom nav */}
       <motion.nav
         initial={{ y: 60, opacity: 0 }}
@@ -539,12 +573,13 @@ function JournalScreen() {
               { icon: Home, label: "Home", to: "/dashboard" as const },
               { icon: CalendarDays, label: "Cycle", to: "/cycle" as const },
               { icon: BookHeart, label: "Journal", to: "/journal" as const, active: true },
+              { icon: Sparkles, label: "Companion", to: "/companion" as const },
               { icon: User, label: "Me", to: "/me" as const },
             ].map(({ icon: Icon, label, to, active }) => (
               <Link
                 key={label}
                 to={to}
-                className={`relative flex flex-col items-center gap-0.5 rounded-full px-4 py-1.5 transition-all ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
                   active ? "text-primary-foreground" : "text-muted-foreground"
                 }`}
               >
@@ -565,15 +600,7 @@ function JournalScreen() {
   );
 }
 
-function InsightRow({
-  icon,
-  text,
-  tone,
-}: {
-  icon: React.ReactNode;
-  text: string;
-  tone: string;
-}) {
+function InsightRow({ icon, text, tone }: { icon: React.ReactNode; text: string; tone: string }) {
   return (
     <div className={`flex items-start gap-3 rounded-2xl bg-gradient-to-br ${tone} p-3 shadow-soft`}>
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/60 text-primary shadow-soft dark:bg-white/10">

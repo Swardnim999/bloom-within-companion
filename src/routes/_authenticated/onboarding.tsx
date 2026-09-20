@@ -7,7 +7,14 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { reportSaveFailure } from "@/lib/save-feedback";
-import { CYCLE_MIN, CYCLE_MAX, CYCLE_DEFAULT, formatCycleLength, markOnboardingComplete, saveProfile } from "@/lib/profile-store";
+import {
+  CYCLE_MIN,
+  CYCLE_MAX,
+  CYCLE_DEFAULT,
+  formatCycleLength,
+  markOnboardingComplete,
+  saveProfile,
+} from "@/lib/profile-store";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   component: OnboardingFlow,
@@ -16,8 +23,7 @@ export const Route = createFileRoute("/_authenticated/onboarding")({
       { title: "Welcome in — Bloom Within" },
       {
         name: "description",
-        content:
-          "A gentle onboarding to make Bloom Within softly yours.",
+        content: "A gentle onboarding to make Bloom Within softly yours.",
       },
     ],
   }),
@@ -43,13 +49,47 @@ type Answers = {
 };
 
 const STEPS: { key: StepKey; eyebrow: string; title: string; subtitle?: string }[] = [
-  { key: "name", eyebrow: "Hello", title: "What should we call you?", subtitle: "However feels most like you." },
-  { key: "dob", eyebrow: "About you", title: "When were you born?", subtitle: "So Bloom can grow with you." },
-  { key: "lastPeriod", eyebrow: "Your cycle", title: "When did your last period start?", subtitle: "An approximate date is perfectly okay." },
-  { key: "cycleLength", eyebrow: "Your cycle", title: "How long is your cycle usually?", subtitle: "From the first day to the next." },
-  { key: "periodLength", eyebrow: "Your cycle", title: "How many days does your period usually last?" },
-  { key: "goals", eyebrow: "Your intentions", title: "What would you like Bloom Within to help you with?", subtitle: "Choose anything that resonates." },
-  { key: "reminders", eyebrow: "One last thing", title: "Would you like gentle reminders?", subtitle: "Soft nudges, never noisy." },
+  {
+    key: "name",
+    eyebrow: "Hello",
+    title: "What should we call you?",
+    subtitle: "However feels most like you.",
+  },
+  {
+    key: "dob",
+    eyebrow: "About you",
+    title: "When were you born?",
+    subtitle: "So Bloom can grow with you.",
+  },
+  {
+    key: "lastPeriod",
+    eyebrow: "Your cycle",
+    title: "When did your last period start?",
+    subtitle: "An approximate date is perfectly okay.",
+  },
+  {
+    key: "cycleLength",
+    eyebrow: "Your cycle",
+    title: "How long is your cycle usually?",
+    subtitle: "From the first day to the next.",
+  },
+  {
+    key: "periodLength",
+    eyebrow: "Your cycle",
+    title: "How many days does your period usually last?",
+  },
+  {
+    key: "goals",
+    eyebrow: "Your intentions",
+    title: "What would you like Bloom Within to help you with?",
+    subtitle: "Choose anything that resonates.",
+  },
+  {
+    key: "reminders",
+    eyebrow: "One last thing",
+    title: "Would you like gentle reminders?",
+    subtitle: "Soft nudges, never noisy.",
+  },
 ];
 
 // Cycle length is selected as a specific number of days (CYCLE_MIN..CYCLE_MAX).
@@ -184,11 +224,7 @@ function OnboardingFlow() {
             transition={{ duration: 0.6, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
             className="glass shadow-float mt-6 rounded-[28px] p-5"
           >
-            <StepBody
-              step={step.key}
-              answers={answers}
-              setAnswers={setAnswers}
-            />
+            <StepBody step={step.key} answers={answers} setAnswers={setAnswers} />
           </motion.div>
         </AnimatePresence>
 
@@ -355,9 +391,7 @@ function StepBody({
           return (
             <button
               key={opt}
-              onClick={() =>
-                setAnswers((a) => ({ ...a, periodLength: opt }))
-              }
+              onClick={() => setAnswers((a) => ({ ...a, periodLength: opt }))}
               className={cn(
                 "flex items-center justify-between rounded-2xl px-4 py-3.5 text-left text-[14px] transition",
                 selected
@@ -385,9 +419,7 @@ function StepBody({
               onClick={() =>
                 setAnswers((a) => ({
                   ...a,
-                  goals: selected
-                    ? a.goals.filter((g) => g !== opt)
-                    : [...a.goals, opt],
+                  goals: selected ? a.goals.filter((g) => g !== opt) : [...a.goals, opt],
                 }))
               }
               className={cn(
@@ -401,9 +433,7 @@ function StepBody({
               <span
                 className={cn(
                   "flex h-5 w-5 items-center justify-center rounded-full border",
-                  selected
-                    ? "border-white/60 bg-white/20"
-                    : "border-foreground/20",
+                  selected ? "border-white/60 bg-white/20" : "border-foreground/20",
                 )}
               >
                 {selected && <Check className="h-3 w-3" />}

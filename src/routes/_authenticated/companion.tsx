@@ -1,0 +1,775 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  Sparkles,
+  Flower2,
+  Home,
+  CalendarDays,
+  BookHeart,
+  User,
+  ArrowUp,
+  RotateCcw,
+  Heart,
+  Wind,
+  Sun,
+  Moon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useProfile, displayName } from "@/lib/profile-store";
+import { heroFor } from "@/lib/cycle";
+import { useTodayMood } from "@/lib/mood-store";
+import { sendCompanionMessage, authorizeCompanionWriteAction } from "@/lib/api/companion.functions";
+import { readCurrentCompanionContext } from "@/lib/companion/client-context";
+import type { CompanionHistoryMessage } from "@/lib/companion/provider";
+import {
+  consumeCompanionHandoff,
+  getCompanionHandoffOpening,
+} from "@/lib/companion/ambient-handoff";
+import {
+  createActiveContextFromHandoff,
+  createActiveContextFromActionResult,
+  type ActiveConversationContext,
+} from "@/lib/companion/conversation-context";
+import {
+  matchNavigationIntent,
+  SCREEN_TO_ROUTE,
+  getNavigationLabel,
+  type CompanionAppRoute,
+} from "@/lib/companion/navigation-actions";
+import { matchReadActionIntent } from "@/lib/companion/read-actions";
+import { matchWriteActionIntent, getWriteConfirmationPrompt } from "@/lib/companion/write-actions";
+import { executeCompanionWriteAction } from "@/lib/companion/write-action-executor";
+import type { CompanionNavScreen, CompanionActionProposal } from "@/lib/companion/actions";
+
+export const Route = createFileRoute("/_authenticated/companion")({
+  component: CompanionScreen,
+  head: () => ({
+    meta: [
+      { title: "Bloom — your gentle companion" },
+      {
+        name: "description",
+        content:
+          "A quiet emotional sanctuary. Bloom is here to listen, reflect, and hold space with you.",
+      },
+    ],
+  }),
+});
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 14 },
+  show: (i: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
+  }),
+};
+
+type ChatMessage = {
+  id: string;
+  sender: "user" | "companion";
+  text: string;
+  timestamp: string;
+  isPreview?: boolean;
+  navAction?: {
+    screen: CompanionNavScreen;
+    label: string;
+    route: CompanionAppRoute;
+  };
+  writeProposal?: {
+    proposal: CompanionActionProposal;
+    question: string;
+    confirmLabel: string;
+    declineLabel: string;
+    status: "pending" | "confirmed" | "declined";
+  };
+};
+
+function formatTime(date: Date = new Date()) {
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function CompanionScreen() {
+  const navigate = useNavigate();
+  const profile = useProfile();
+  const [todayMood] = useTodayMood();
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [activeContext, setActiveContext] = useState<ActiveConversationContext | null>(null);
+  const [pendingWriteProposal, setPendingWriteProposal] = useState<CompanionActionProposal | null>(
+    null,
+  );
+  const isExecutingWriteRef = useRef(false);
+  const [input, setInput] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const [today, setToday] = useState<Date | null>(null);
+  useEffect(() => {
+    setToday(new Date());
+
+    // Milestone 1G, 1H & 1I: Consume ephemeral handoff if user arrived via Ambient Bloom or Surface CTA
+    const handoff = consumeCompanionHandoff();
+    if (handoff) {
+      const initialActiveContext = createActiveContextFromHandoff(handoff);
+      if (initialActiveContext) {
+        setActiveContext(initialActiveContext);
+      }
+      const opening = getCompanionHandoffOpening(handoff);
+      if (opening) {
+        setMessages([
+          {
+            id: `handoff-opening-${Date.now()}`,
+            sender: "companion",
+            text: opening,
+            timestamp: formatTime(),
+          },
+        ]);
+      }
+    }
+  }, []);
+
+  const name = displayName(profile, "love");
+  const hours = today ? today.getHours() : 12;
+  const greeting = hours < 12 ? "Good morning" : hours < 18 ? "Good afternoon" : "Good evening";
+
+  const hero = heroFor(profile);
+  const cycleInfoLabel = profile.lastPeriod
+    ? `${hero.label} · Day ${profile.cycleDay}`
+    : "A quiet moment for you";
+
+  // Dynamic starter prompts tailored to the user's cycle context
+  const starterPrompts = useMemo(() => {
+    const prompts: { label: string; icon: typeof Heart; text: string }[] = [];
+
+    if (hero.kind === "period") {
+      prompts.push(
+        {
+          label: "Resting through today",
+          icon: Moon,
+          text: "My period is here today and I need a gentle moment of rest.",
+        },
+        {
+          label: "Gentle comfort for cramps",
+          icon: Heart,
+          text: "What are some soft, gentle ways to care for my body right now?",
+        },
+      );
+    } else if (hero.kind === "luteal") {
+      prompts.push(
+        {
+          label: "Why is my energy slower?",
+          icon: Wind,
+          text: "I'm in my luteal phase and feeling my energy slow down. Is that normal?",
+        },
+        {
+          label: "Hold space for my emotions",
+          icon: Heart,
+          text: "I'm feeling a little tender today and wanted a quiet place to reflect.",
+        },
+      );
+    } else if (hero.kind === "ovulation" || hero.kind === "fertile") {
+      prompts.push(
+        {
+          label: "My fertile window today",
+          icon: Sun,
+          text: "Can you share a little about where my body is in its cycle today?",
+        },
+        {
+          label: "Embrace rising energy",
+          icon: Sparkles,
+          text: "I feel a lift in my energy today. How can I gently channel this?",
+        },
+      );
+    } else {
+      prompts.push(
+        {
+          label: "My cycle today",
+          icon: Sparkles,
+          text: "Where is my body in its rhythm today?",
+        },
+        {
+          label: "Help me reflect",
+          icon: Wind,
+          text: "Help me take a deep breath and gently reflect on how I'm feeling.",
+        },
+      );
+    }
+
+    if (todayMood) {
+      prompts.push({
+        label: `Feeling ${todayMood.toLowerCase()}`,
+        icon: Heart,
+        text: `I checked in today feeling ${todayMood.toLowerCase()}. Help me unpack that gently.`,
+      });
+    } else {
+      prompts.push({
+        label: "Understand my mood",
+        icon: Heart,
+        text: "I want to understand what my emotions might be whispering to me today.",
+      });
+    }
+
+    prompts.push({
+      label: "Something gentle",
+      icon: Flower2,
+      text: "Share a soft reminder or gentle affirmation for my heart today.",
+    });
+
+    return prompts.slice(0, 4);
+  }, [hero.kind, todayMood]);
+
+  // Auto-scroll to bottom of conversation
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, isTyping]);
+
+  const handleSend = async (userText: string) => {
+    const trimmed = userText.trim();
+    if (!trimmed || isTyping) return;
+
+    const userMessage: ChatMessage = {
+      id: `user-${Date.now()}`,
+      sender: "user",
+      text: trimmed,
+      timestamp: formatTime(),
+    };
+
+    setMessages((prev) => [...prev, userMessage]);
+    setInput("");
+
+    // Invariant 8: Do NOT treat conversational text as confirmation of a pending write proposal
+    if (pendingWriteProposal) {
+      const reminderMessage: ChatMessage = {
+        id: `bloom-reminder-${Date.now()}`,
+        sender: "companion",
+        text: "Please use the confirmation button above if you'd like me to save that to today's check-in. 🌸",
+        timestamp: formatTime(),
+      };
+      setMessages((prev) => [...prev, reminderMessage]);
+      return;
+    }
+
+    // Milestone 1J-B: Safe Deterministic Navigation Matcher (ZERO Gemini calls)
+    const navProposal = matchNavigationIntent(trimmed);
+    if (navProposal && navProposal.action === "navigate_to_screen") {
+      const targetScreen = navProposal.payload.screen;
+      const targetRoute = SCREEN_TO_ROUTE[targetScreen];
+      const targetLabel = getNavigationLabel(targetScreen);
+
+      const companionMessage: ChatMessage = {
+        id: `bloom-${Date.now()}`,
+        sender: "companion",
+        text: `Taking you to your ${targetLabel.toLowerCase()} now. 🌸`,
+        timestamp: formatTime(),
+        navAction: {
+          screen: targetScreen,
+          label: `Open ${targetLabel}`,
+          route: targetRoute,
+        },
+      };
+
+      setMessages((prev) => [...prev, companionMessage]);
+
+      // Controlled client navigation via TanStack Router
+      setTimeout(() => {
+        navigate({ to: targetRoute });
+      }, 400);
+      return;
+    }
+
+    // Milestone 1J-C: Safe Deterministic Read Action Matcher (ZERO Gemini calls to classify)
+    const readProposal = matchReadActionIntent(trimmed);
+
+    // Milestone 1J-D: Safe Deterministic Write Action Matcher (ZERO Gemini calls to classify)
+    // Evaluated only if message is NOT a navigation or read action (strict precedence)
+    if (!readProposal) {
+      const writeProposal = matchWriteActionIntent(trimmed);
+      if (writeProposal) {
+        const ui = getWriteConfirmationPrompt(writeProposal);
+        setPendingWriteProposal(writeProposal);
+
+        const companionMessage: ChatMessage = {
+          id: `bloom-proposal-${Date.now()}`,
+          sender: "companion",
+          text: ui.question,
+          timestamp: formatTime(),
+          writeProposal: {
+            proposal: writeProposal,
+            question: ui.question,
+            confirmLabel: ui.confirmLabel,
+            declineLabel: ui.declineLabel,
+            status: "pending",
+          },
+        };
+
+        setMessages((prev) => [...prev, companionMessage]);
+        return;
+      }
+    }
+
+    setIsTyping(true);
+
+    try {
+      const currentCtx = readCurrentCompanionContext();
+      const recentHistory: CompanionHistoryMessage[] = messages.slice(-10).map((m) => ({
+        role: m.sender === "companion" ? "companion" : "user",
+        content: m.text,
+      }));
+
+      const response = await sendCompanionMessage({
+        data: {
+          message: trimmed,
+          history: recentHistory,
+          activeContext,
+          actionProposal: readProposal,
+          clientCheckIn: {
+            todayMood: currentCtx.today.mood?.key ?? null,
+            todaySymptoms: currentCtx.today.symptoms.all,
+            todayWaterGlasses: currentCtx.today.hydration.glasses,
+            hydrationStreak: currentCtx.today.hydration.streak,
+            hydrationWeeklyAverage: currentCtx.today.hydration.weeklyAverage,
+            isRestfulDay: currentCtx.today.selfCare.isRestfulDay,
+            restfulDaysCountPastMonth: currentCtx.patterns.restfulDaysCountPastMonth,
+            onPeriod: currentCtx.cycle.phase === "period" || currentCtx.cycle.phase === "predicted",
+          },
+        },
+      });
+
+      if (response.activeContext !== undefined) {
+        setActiveContext(response.activeContext);
+      }
+
+      const companionMessage: ChatMessage = {
+        id: `bloom-${Date.now()}`,
+        sender: "companion",
+        text: response.reply,
+        timestamp: formatTime(),
+      };
+      setMessages((prev) => [...prev, companionMessage]);
+    } catch {
+      const fallbackMessage: ChatMessage = {
+        id: `bloom-${Date.now()}`,
+        sender: "companion",
+        text: "I'm having a quiet moment and couldn't respond just now. Please try again. 🌸",
+        timestamp: formatTime(),
+      };
+      setMessages((prev) => [...prev, fallbackMessage]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  const handleConfirmWrite = async (proposal: CompanionActionProposal, messageId: string) => {
+    // Single-flight guard: prevent double-clicks
+    if (isExecutingWriteRef.current) return;
+    isExecutingWriteRef.current = true;
+
+    setPendingWriteProposal(null);
+    setIsTyping(true);
+
+    try {
+      // 1. Server authorization boundary (verifies auth and closed proposal validity)
+      const auth = await authorizeCompanionWriteAction({
+        data: { proposal },
+      });
+
+      if (!auth.authorized) {
+        throw new Error(auth.error || "Write action not authorized.");
+      }
+
+      // 2. Canonical store mutation (single authoritative local-first write-through)
+      const executionResult = await executeCompanionWriteAction(proposal);
+
+      if (executionResult.status === "success") {
+        // Milestone 1J-E: Seed active conversation context from confirmed write action
+        const actionActiveContext = createActiveContextFromActionResult(proposal, executionResult);
+        if (actionActiveContext) {
+          setActiveContext(actionActiveContext);
+        }
+
+        // Mark proposal as confirmed ONLY upon verified executor success
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId && m.writeProposal
+              ? { ...m, writeProposal: { ...m.writeProposal, status: "confirmed" } }
+              : m,
+          ),
+        );
+
+        const confirmMessage: ChatMessage = {
+          id: `bloom-confirm-${Date.now()}`,
+          sender: "companion",
+          text: executionResult.message,
+          timestamp: formatTime(),
+        };
+        setMessages((prev) => [...prev, confirmMessage]);
+      } else {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId && m.writeProposal
+              ? { ...m, writeProposal: { ...m.writeProposal, status: "declined" } }
+              : m,
+          ),
+        );
+
+        const errorText =
+          executionResult.status === "error"
+            ? executionResult.error
+            : executionResult.reason || "Action was cancelled.";
+        const errorMessage: ChatMessage = {
+          id: `bloom-error-${Date.now()}`,
+          sender: "companion",
+          text: errorText,
+          timestamp: formatTime(),
+        };
+        setMessages((prev) => [...prev, errorMessage]);
+      }
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId && m.writeProposal
+            ? { ...m, writeProposal: { ...m.writeProposal, status: "declined" } }
+            : m,
+        ),
+      );
+
+      const fallbackErrorMessage: ChatMessage = {
+        id: `bloom-error-${Date.now()}`,
+        sender: "companion",
+        text: "I couldn't save that just now. Your check-in hasn't been changed. 🌸",
+        timestamp: formatTime(),
+      };
+      setMessages((prev) => [...prev, fallbackErrorMessage]);
+    } finally {
+      setIsTyping(false);
+      isExecutingWriteRef.current = false;
+    }
+  };
+
+  const handleDeclineWrite = (messageId: string) => {
+    setPendingWriteProposal(null);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId && m.writeProposal
+          ? { ...m, writeProposal: { ...m.writeProposal, status: "declined" } }
+          : m,
+      ),
+    );
+
+    const declineNotice: ChatMessage = {
+      id: `bloom-decline-${Date.now()}`,
+      sender: "companion",
+      text: "No changes made. I'm right here whenever you need me. 🌸",
+      timestamp: formatTime(),
+    };
+    setMessages((prev) => [...prev, declineNotice]);
+  };
+
+  const handleClearConversation = () => {
+    setMessages([]);
+    setIsTyping(false);
+    setInput("");
+    setActiveContext(null);
+    setPendingWriteProposal(null);
+    isExecutingWriteRef.current = false;
+  };
+
+  return (
+    <div className="relative min-h-screen overflow-x-hidden">
+      {/* Ambient glowing backdrop */}
+      <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
+      <div className="pointer-events-none absolute top-40 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+
+      {/* Main container */}
+      <main className="relative mx-auto flex w-full max-w-md flex-col px-5 pt-6 pb-36">
+        {messages.length === 0 ? (
+          /* Empty / Welcome State - Tight vertical hierarchy */
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            className="flex flex-col items-center text-center"
+          >
+            {/* 1. Cycle badge */}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary dark:bg-primary/20">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+              {cycleInfoLabel}
+            </span>
+
+            {/* 2. Greeting */}
+            <h1 className="mt-2 font-display text-2xl font-medium tracking-tight text-foreground">
+              {greeting}, {name} ✿
+            </h1>
+
+            {/* 3. Bloom emblem */}
+            <motion.div
+              animate={{ scale: [1, 1.04, 1] }}
+              transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+              className="bg-gradient-hero shadow-glow relative mt-4 flex h-16 w-16 items-center justify-center rounded-full"
+            >
+              <div className="absolute inset-1.5 rounded-full border border-white/30" />
+              <Flower2 className="h-7 w-7 text-primary-foreground" strokeWidth={1.4} />
+            </motion.div>
+
+            {/* 4. "I'm here with you." */}
+            <h2 className="mt-3.5 font-display text-xl sm:text-2xl font-medium tracking-tight text-foreground">
+              I'm here with you. 🌸
+            </h2>
+
+            {/* 5. Supporting sentence */}
+            <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-muted-foreground">
+              Tell me what's on your mind, or choose something gentle below.
+            </p>
+
+            {/* 6. Gentle Invitations - Substantial, tactile Bloom glass cards */}
+            <div className="mt-5 w-full space-y-2">
+              <p className="px-1 text-left text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground/75">
+                Gentle invitations
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                {starterPrompts.map((prompt, i) => {
+                  const Icon = prompt.icon;
+                  return (
+                    <motion.button
+                      key={prompt.label}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.05 * i, duration: 0.35 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => handleSend(prompt.text)}
+                      className="glass shadow-soft flex items-center justify-between rounded-2xl px-4 py-3 text-left transition-all hover:bg-white/60 dark:hover:bg-white/10 active:scale-[0.99]"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blush/80 to-lavender/80 text-primary shadow-xs">
+                          <Icon className="h-4 w-4" strokeWidth={1.75} />
+                        </div>
+                        <span className="text-[13px] font-medium text-foreground/90">
+                          {prompt.label}
+                        </span>
+                      </div>
+                      <Sparkles className="h-3.5 w-3.5 text-muted-foreground/45" />
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
+          </motion.div>
+        ) : (
+          /* Active Conversation View */
+          <div className="space-y-4">
+            {/* Header when conversation is active */}
+            <div className="flex items-center justify-between pb-1">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary dark:bg-primary/20">
+                  <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                  {cycleInfoLabel}
+                </span>
+                <h1 className="mt-1 font-display text-xl font-medium tracking-tight text-foreground">
+                  Bloom Companion ✿
+                </h1>
+              </div>
+
+              <button
+                onClick={handleClearConversation}
+                className="glass shadow-soft flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground active:scale-95"
+                aria-label="Begin anew"
+                title="Begin anew"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Message list */}
+            <div className="space-y-3.5 pt-1">
+              {messages.map((msg) => {
+                const isUser = msg.sender === "user";
+                return (
+                  <motion.div
+                    key={msg.id}
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                  >
+                    <div
+                      className={`relative max-w-[85%] rounded-3xl px-4 py-3 text-sm leading-relaxed ${
+                        isUser
+                          ? "rounded-tr-xs bg-gradient-hero text-primary-foreground shadow-float"
+                          : "glass rounded-tl-xs text-foreground shadow-soft"
+                      }`}
+                    >
+                      {!isUser && (
+                        <div className="mb-1 flex items-center gap-1.5 text-[10px] font-medium tracking-wide text-primary">
+                          <Flower2 className="h-3 w-3" strokeWidth={1.5} />
+                          <span>Bloom Companion</span>
+                        </div>
+                      )}
+                      <p className="whitespace-pre-wrap">{msg.text}</p>
+                      {msg.navAction && (
+                        <div className="mt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => navigate({ to: msg.navAction!.route })}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-hero px-3.5 py-1.5 text-xs font-medium text-primary-foreground shadow-soft transition active:scale-95"
+                          >
+                            <span>{msg.navAction.label}</span>
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        </div>
+                      )}
+                      {msg.writeProposal && (
+                        <div className="mt-3">
+                          {msg.writeProposal.status === "pending" ? (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleConfirmWrite(msg.writeProposal!.proposal, msg.id)
+                                }
+                                disabled={isTyping}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-hero px-3.5 py-1.5 text-xs font-medium text-primary-foreground shadow-soft transition active:scale-95 disabled:opacity-40"
+                              >
+                                <span>{msg.writeProposal.confirmLabel}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeclineWrite(msg.id)}
+                                disabled={isTyping}
+                                className="glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-40"
+                              >
+                                <span>{msg.writeProposal.declineLabel}</span>
+                              </button>
+                            </div>
+                          ) : msg.writeProposal.status === "confirmed" ? (
+                            <span className="text-[11px] text-muted-foreground/75 italic">
+                              ✓ {msg.writeProposal.confirmLabel} confirmed
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground/75 italic">
+                              ✕ Cancelled
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {msg.isPreview && (
+                        <div className="mt-2.5 rounded-xl border border-primary/20 bg-primary/5 px-2.5 py-1 text-[10px] text-muted-foreground">
+                          🌸{" "}
+                          <span className="font-medium text-foreground/80">Bloom Companion:</span>{" "}
+                          Connected to gentle AI intelligence layer.
+                        </div>
+                      )}
+                    </div>
+                    <span className="mt-1 px-1.5 text-[10px] text-muted-foreground/60">
+                      {msg.timestamp}
+                    </span>
+                  </motion.div>
+                );
+              })}
+
+              {/* Typing visual foundation */}
+              {isTyping && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex flex-col items-start"
+                >
+                  <div className="glass shadow-soft flex items-center gap-2 rounded-2xl rounded-tl-xs px-4 py-3 text-xs text-muted-foreground">
+                    <Flower2 className="h-3.5 w-3.5 animate-spin text-primary" strokeWidth={1.5} />
+                    <span>Bloom is listening...</span>
+                    <span className="flex gap-1">
+                      <motion.span
+                        animate={{ opacity: [0.3, 1, 0.3] }}
+                        transition={{ duration: 1.2, repeat: Infinity, delay: 0 }}
+                        className="h-1.5 w-1.5 rounded-full bg-primary/70"
+                      />
+                      <motion.span
+                        animate={{ opacity: [0.3, 1, 0.3] }}
+                        transition={{ duration: 1.2, repeat: Infinity, delay: 0.2 }}
+                        className="h-1.5 w-1.5 rounded-full bg-primary/70"
+                      />
+                      <motion.span
+                        animate={{ opacity: [0.3, 1, 0.3] }}
+                        transition={{ duration: 1.2, repeat: Infinity, delay: 0.4 }}
+                        className="h-1.5 w-1.5 rounded-full bg-primary/70"
+                      />
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+              <div ref={messagesEndRef} className="h-4" />
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Floating Input Bar - Natural Bloom glass element above bottom nav */}
+      <div className="fixed inset-x-0 bottom-[92px] z-20">
+        <div className="mx-auto max-w-md px-5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSend(input);
+            }}
+            className="glass shadow-float flex items-center gap-2 rounded-full p-1.5 pl-4 backdrop-blur-xl"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Speak softly to Bloom..."
+              disabled={isTyping}
+              className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || isTyping}
+              aria-label="Send reflection"
+              className="bg-gradient-hero shadow-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary-foreground transition-all active:scale-95 disabled:opacity-35"
+            >
+              <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {/* Fixed Bottom Navigation Bar */}
+      <motion.nav
+        initial={{ y: 60, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.2, duration: 0.6, ease: "easeOut" }}
+        className="fixed inset-x-0 bottom-0 z-20 pb-5"
+      >
+        <div className="mx-auto flex max-w-md items-center justify-around px-5">
+          <div className="glass relative flex w-full items-center justify-around rounded-full px-3 py-2.5 shadow-float">
+            {[
+              { icon: Home, label: "Home", to: "/dashboard" as const },
+              { icon: CalendarDays, label: "Cycle", to: "/cycle" as const },
+              { icon: BookHeart, label: "Journal", to: "/journal" as const },
+              { icon: Sparkles, label: "Companion", to: "/companion" as const, active: true },
+              { icon: User, label: "Me", to: "/me" as const },
+            ].map(({ icon: Icon, label, to, active }) => (
+              <Link
+                key={label}
+                to={to}
+                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
+                  active ? "text-primary-foreground" : "text-muted-foreground"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="nav-pill"
+                    className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
+                  />
+                )}
+                <Icon className="relative z-10 h-4.5 w-4.5" strokeWidth={1.7} />
+                <span className="relative z-10 text-[10px]">{label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </motion.nav>
+    </div>
+  );
+}

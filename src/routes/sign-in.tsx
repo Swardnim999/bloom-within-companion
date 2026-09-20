@@ -3,11 +3,7 @@ import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { toast } from "sonner";
-import {
-  AuthShell,
-  SoftField,
-  PrimaryButton,
-} from "@/components/auth-shell";
+import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 
 export const Route = createFileRoute("/sign-in")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -60,7 +56,6 @@ function SignInScreen() {
     navigate({ to: onboardingComplete ? "/dashboard" : "/onboarding" });
   };
 
-
   return (
     <AuthShell
       eyebrow="Welcome back"
@@ -94,14 +89,13 @@ function SignInScreen() {
           autoComplete="current-password"
         />
         <div className="-mt-1 flex justify-end">
-          <Link
-            to="/forgot-password"
-            className="text-[12px] font-medium text-primary"
-          >
+          <Link to="/forgot-password" className="text-[12px] font-medium text-primary">
             Forgot password?
           </Link>
         </div>
-        <PrimaryButton type="submit" disabled={loading}>{loading ? "Signing in..." : "Sign in"}</PrimaryButton>
+        <PrimaryButton type="submit" disabled={loading}>
+          {loading ? "Signing in..." : "Sign in"}
+        </PrimaryButton>
       </form>
     </AuthShell>
   );

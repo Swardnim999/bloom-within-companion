@@ -34,12 +34,7 @@ const CATEGORY_ICONS: Record<SymptomCategory, React.ComponentType<{ className?: 
   wellness: Sparkles,
 };
 
-
-import {
-  getSymptomsFor,
-  setSymptomsFor,
-  todayKey,
-} from "@/lib/symptoms-store";
+import { getSymptomsFor, setSymptomsFor, todayKey } from "@/lib/symptoms-store";
 
 export function loadTodaysSymptoms(): string[] {
   return getSymptomsFor(todayKey());
@@ -55,9 +50,7 @@ function SymptomsScreen() {
   }, []);
 
   const toggle = (s: string) =>
-    setSelected((prev) =>
-      prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s],
-    );
+    setSelected((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
 
   const totalSelected = selected.length;
   const summary = useMemo(() => {
@@ -95,9 +88,7 @@ function SymptomsScreen() {
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-            Today
-          </p>
+          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Today</p>
           <div className="h-10 w-10" />
         </motion.header>
 
@@ -137,40 +128,34 @@ function SymptomsScreen() {
                   <Icon className="h-4 w-4 text-foreground/80" />
                 </div>
                 <div>
-                  <h2 className="font-display text-base font-medium">
-                    {cat.label}
-                  </h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    {cat.whisper}
-                  </p>
+                  <h2 className="font-display text-base font-medium">{cat.label}</h2>
+                  <p className="text-[11px] text-muted-foreground">{cat.whisper}</p>
                 </div>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {[...cat.items].sort(
-
-                  (a, b) => Number(selected.includes(b)) - Number(selected.includes(a)),
-                ).map((s) => {
-                  const active = selected.includes(s);
-                  return (
-                    <motion.button
-                      layout
-                      whileTap={{ scale: 0.94 }}
-                      key={s}
-                      onClick={() => toggle(s)}
-                      className={`rounded-full px-4 py-2 text-xs capitalize transition-all ${
-                        active
-                          ? "bg-primary text-primary-foreground shadow-soft"
-                          : "glass text-foreground"
-                      }`}
-                    >
-                      {active ? "✓ " : "+ "}
-                      {s}
-                    </motion.button>
-                  );
-                })}
+                {[...cat.items]
+                  .sort((a, b) => Number(selected.includes(b)) - Number(selected.includes(a)))
+                  .map((s) => {
+                    const active = selected.includes(s);
+                    return (
+                      <motion.button
+                        layout
+                        whileTap={{ scale: 0.94 }}
+                        key={s}
+                        onClick={() => toggle(s)}
+                        className={`rounded-full px-4 py-2 text-xs capitalize transition-all ${
+                          active
+                            ? "bg-primary text-primary-foreground shadow-soft"
+                            : "glass text-foreground"
+                        }`}
+                      >
+                        {active ? "✓ " : "+ "}
+                        {s}
+                      </motion.button>
+                    );
+                  })}
               </div>
-
             </motion.section>
           );
         })}

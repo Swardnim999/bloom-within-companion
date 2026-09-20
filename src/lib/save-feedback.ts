@@ -9,9 +9,7 @@ import { toast } from "sonner";
 
 export type SaveFailureReason = "auth" | "offline" | "error";
 
-export type SaveResult =
-  | { ok: true }
-  | { ok: false; reason: SaveFailureReason; message: string };
+export type SaveResult = { ok: true } | { ok: false; reason: SaveFailureReason; message: string };
 
 export const saveOk: SaveResult = { ok: true };
 
@@ -22,10 +20,7 @@ export function saveFailed(reason: SaveFailureReason, message: string): SaveFail
 }
 
 /** Show a gentle, human toast for a failed save. */
-export function reportSaveFailure(
-  what: string,
-  result: Extract<SaveResult, { ok: false }>,
-) {
+export function reportSaveFailure(what: string, result: Extract<SaveResult, { ok: false }>) {
   if (result.reason === "auth") {
     toast.error("Please sign in to save", {
       id: "save-auth",
@@ -45,7 +40,6 @@ export function reportSaveFailure(
     description: `Your ${what} is safe on this device. Please check your connection and try again.`,
   });
 }
-
 
 /** Convenience: run a save and toast when it fails. Returns the result. */
 export async function withSaveFeedback(

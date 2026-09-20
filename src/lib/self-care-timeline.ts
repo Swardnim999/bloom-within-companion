@@ -25,13 +25,7 @@ const EVENTS = [
   "bloom-notes-change",
 ];
 
-export type TimelineIcon =
-  | "journal"
-  | "wellness"
-  | "water"
-  | "mood"
-  | "symptoms"
-  | "period";
+export type TimelineIcon = "journal" | "wellness" | "water" | "mood" | "symptoms" | "period";
 
 export type TimelineEvent = {
   id: string;
@@ -86,10 +80,7 @@ function listToSentence(items: string[]): string {
 export function buildSelfCareTimeline(limit = 24): TimelineEvent[] {
   if (typeof window === "undefined") return [];
 
-  const journal = read<{ id: string; createdAt: number; mood: string | null }[]>(
-    JOURNAL_KEY,
-    [],
-  );
+  const journal = read<{ id: string; createdAt: number; mood: string | null }[]>(JOURNAL_KEY, []);
   const moods = read<Record<string, string>>(MOOD_KEY, {});
   const symptoms = read<Record<string, string[]>>(SYMPTOMS_KEY, {});
   const water = read<Record<string, number>>(WATER_KEY, {});
@@ -167,7 +158,9 @@ export function buildSelfCareTimeline(limit = 24): TimelineEvent[] {
     list.push({
       id: `journal-${entry.id}`,
       icon: "journal",
-      text: entry.mood ? `Journaled — feeling ${entry.mood.toLowerCase()}` : "Wrote a journal entry",
+      text: entry.mood
+        ? `Journaled — feeling ${entry.mood.toLowerCase()}`
+        : "Wrote a journal entry",
       time: relativeDayLabel(dayStart),
       ts: entry.createdAt,
     });
@@ -221,4 +214,3 @@ export function useTodaySelfCareCheckIns(): number {
   }, []);
   return count;
 }
-

@@ -1,13 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  reportSaveFailure,
-  saveFailed,
-  saveOk,
-  type SaveResult,
-} from "@/lib/save-feedback";
+import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
 import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
-
+import { emitHydrationLogged, emitPeriodStarted, emitPeriodEnded } from "@/lib/companion/events";
 
 /**
  * Daily log persistence.
@@ -52,7 +47,6 @@ async function noUserFailure() {
     : saveFailed("auth", "You need to be signed in to save your check-in.");
 }
 
-
 /* ─── notes ──────────────────────────────────────────────────────────── */
 
 function readNotesAll(): Record<string, string> {
@@ -96,8 +90,13 @@ export function getOnPeriodFor(dateKey: string): boolean {
 export function setOnPeriodFor(dateKey: string, on: boolean, sync = true) {
   if (typeof window === "undefined") return;
   const all = readPeriodAll();
-  if (on) all[dateKey] = true;
-  else delete all[dateKey];
+  if (on) {
+    all[dateKey] = true;
+    emitPeriodStarted(dateKey);
+  } else {
+    delete all[dateKey];
+    emitPeriodEnded(dateKey);
+  }
   window.localStorage.setItem(PERIOD_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on } }));
   if (sync) void syncDailyLog(dateKey, { on_period: on }, "check-in");
@@ -122,10 +121,19 @@ export function setWaterFor(dateKey: string, glasses: number, sync = true) {
   if (typeof window === "undefined") return;
   const all = readWaterAll();
   const n = Math.max(0, Math.floor(glasses));
-  if (n > 0) all[dateKey] = n;
-  else delete all[dateKey];
+  if (n > 0) {
+    all[dateKey] = n;
+    emitHydrationLogged(n, dateKey);
+  } else {
+    delete all[dateKey];
+  }
   window.localStorage.setItem(WATER_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey, glasses: n } }));
+  try {
+    window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
+  } catch {
+    /* ignore */
+  }
   if (sync) void syncDailyLog(dateKey, { water_glasses: n }, "hydration");
 }
 
@@ -139,10 +147,7 @@ type LogPartial = {
   water_glasses?: number;
 };
 
-export async function upsertDailyLog(
-  dateKey: string,
-  partial: LogPartial,
-): Promise<SaveResult> {
+export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<SaveResult> {
   const userId = await getUserId();
   if (!userId) {
     return noUserFailure();
@@ -173,7 +178,6 @@ export async function upsertDailyLog(
       : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
-
 
 /**
  * Date keys with a cloud write currently in flight. Hydration must never
@@ -298,8 +302,14 @@ export function clearLocalDailyLogs() {
 
 /* ─── hooks ──────────────────────────────────────────────────────────── */
 
+export function todayKey(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
 export function useNotesFor(dateKey: string): [string, (n: string) => void] {
-  const [note, setNote] = useState<string>("");
+  const [note, setNote] = useState<string>(() =>
+    typeof window !== "undefined" ? getNotesFor(dateKey) : "",
+  );
   useEffect(() => {
     setNote(getNotesFor(dateKey));
     const onChange = (e: Event) => {
@@ -321,7 +331,9 @@ export function useNotesFor(dateKey: string): [string, (n: string) => void] {
 }
 
 export function useOnPeriodFor(dateKey: string): [boolean, (v: boolean) => void] {
-  const [on, setOn] = useState<boolean>(false);
+  const [on, setOn] = useState<boolean>(() =>
+    typeof window !== "undefined" ? getOnPeriodFor(dateKey) : false,
+  );
   useEffect(() => {
     setOn(getOnPeriodFor(dateKey));
     const onChange = (e: Event) => {
@@ -343,7 +355,9 @@ export function useOnPeriodFor(dateKey: string): [boolean, (v: boolean) => void]
 }
 
 export function useWaterFor(dateKey: string): [number, (n: number) => void] {
-  const [glasses, setGlasses] = useState<number>(0);
+  const [glasses, setGlasses] = useState<number>(() =>
+    typeof window !== "undefined" ? getWaterFor(dateKey) : 0,
+  );
   useEffect(() => {
     setGlasses(getWaterFor(dateKey));
     const onChange = (e: Event) => {
@@ -362,6 +376,10 @@ export function useWaterFor(dateKey: string): [number, (n: number) => void] {
   }, [dateKey]);
   const set = useCallback((n: number) => setWaterFor(dateKey, n), [dateKey]);
   return [glasses, set];
+}
+
+export function useTodayWater(): [number, (n: number) => void] {
+  return useWaterFor(todayKey());
 }
 
 /* ─── hydration analytics ────────────────────────────────────────────── */
@@ -413,9 +431,7 @@ export function computeHydrationStats(all: Record<string, number>): HydrationSta
 }
 
 export function useHydrationStats(): HydrationStats {
-  const [stats, setStats] = useState<HydrationStats>(() =>
-    computeHydrationStats(readWaterAll()),
-  );
+  const [stats, setStats] = useState<HydrationStats>(() => computeHydrationStats(readWaterAll()));
   useEffect(() => {
     const refresh = () => setStats(computeHydrationStats(readWaterAll()));
     refresh();
@@ -431,4 +447,3 @@ export function useHydrationStats(): HydrationStats {
   }, []);
   return stats;
 }
-

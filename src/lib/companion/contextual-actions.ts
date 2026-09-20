@@ -1,0 +1,131 @@
+/**
+ * Milestone 1F-F — Contextual Bloom Actions
+ *
+ * Canonical, single-source-of-truth mapping layer for contextual actions
+ * attached to Ambient Bloom moments.
+ *
+ * ARCHITECTURAL PRINCIPLES:
+ * 1. 100% DETERMINISTIC: Pure function mapping category/event metadata to typed actions.
+ * 2. ZERO AI CALLS: Zero Gemini, zero LLM, zero network calls.
+ * 3. ZERO PERSISTENCE: Pure in-memory types and logic.
+ * 4. CANONICAL TRUTH: All action IDs and labels are defined here; callers must not hardcode them.
+ * 5. HYDRATION SILENCE: Hydration milestones have NO conversational action (return null).
+ */
+
+import type { BloomEvent } from "./events";
+import type { BloomInterventionDecision } from "./intervention";
+import type { AmbientAggregation } from "./aggregation";
+
+export type ContextualBloomActionId =
+  | "talk_it_through"
+  | "reflect_with_bloom"
+  | "explore_phase"
+  | "stay_with_it";
+
+export interface ContextualBloomAction {
+  id: ContextualBloomActionId;
+  label: string;
+}
+
+export const CONTEXTUAL_ACTION_MAP: Record<ContextualBloomActionId, ContextualBloomAction> = {
+  talk_it_through: {
+    id: "talk_it_through",
+    label: "Talk it through with Bloom",
+  },
+  reflect_with_bloom: {
+    id: "reflect_with_bloom",
+    label: "Reflect with Bloom",
+  },
+  explore_phase: {
+    id: "explore_phase",
+    label: "Explore this phase",
+  },
+  stay_with_it: {
+    id: "stay_with_it",
+    label: "Stay with it",
+  },
+};
+
+/**
+ * Returns the contextual action for a single Bloom intervention decision / event.
+ *
+ * Rules:
+ * - symptom_logged / symptom_support → talk_it_through ("Talk it through with Bloom")
+ * - journal_saved / journal_reflection → reflect_with_bloom ("Reflect with Bloom")
+ * - period_started / cycle_transition → explore_phase ("Explore this phase")
+ * - mood_logged / mood_presence → stay_with_it ("Stay with it")
+ * - hydration_logged / wellness_milestone → null (strictly no conversational action)
+ * - other events (period_ended, restful_day_logged, self_care_logged) → null
+ */
+export function getContextualActionForEvent(
+  decision: BloomInterventionDecision,
+  _event?: BloomEvent,
+): ContextualBloomAction | null {
+  if (!decision.shouldIntervene || decision.level === "none") {
+    return null;
+  }
+
+  switch (decision.eventType) {
+    case "symptom_logged":
+      return CONTEXTUAL_ACTION_MAP.talk_it_through;
+
+    case "journal_saved":
+      return CONTEXTUAL_ACTION_MAP.reflect_with_bloom;
+
+    case "period_started":
+      return CONTEXTUAL_ACTION_MAP.explore_phase;
+
+    case "mood_logged":
+      return CONTEXTUAL_ACTION_MAP.stay_with_it;
+
+    case "hydration_logged":
+    case "period_ended":
+    case "restful_day_logged":
+    case "self_care_logged":
+    default:
+      return null;
+  }
+}
+
+/**
+ * Returns the contextual action for an aggregated Ambient Bloom moment.
+ *
+ * Derives action from the aggregate's meaningful categories and accumulated metadata:
+ * - symptoms present (alone or mixed with mood/hydration) → talk_it_through
+ * - vulnerable mood present (alone or mixed with hydration) → stay_with_it
+ * - journal saved present → reflect_with_bloom
+ * - period started present → explore_phase
+ * - hydration alone → null (strictly no conversational action)
+ */
+export function getContextualActionForAggregation(
+  aggregation: AmbientAggregation,
+): ContextualBloomAction | null {
+  // 1. Any symptoms logged in the aggregation take priority for symptom support
+  if (aggregation.symptoms.length > 0 || aggregation.category === "symptom_support") {
+    return CONTEXTUAL_ACTION_MAP.talk_it_through;
+  }
+
+  // 2. Vulnerable mood presence
+  if (aggregation.mood || aggregation.category === "mood_presence") {
+    return CONTEXTUAL_ACTION_MAP.stay_with_it;
+  }
+
+  // 3. Cycle transition (e.g. period started)
+  if (
+    aggregation.category === "cycle_transition" ||
+    aggregation.events.some((e) => e.type === "period_started")
+  ) {
+    return CONTEXTUAL_ACTION_MAP.explore_phase;
+  }
+
+  // 4. Journal reflection
+  if (
+    aggregation.category === "journal_reflection" ||
+    aggregation.events.some((e) => e.type === "journal_saved")
+  ) {
+    return CONTEXTUAL_ACTION_MAP.reflect_with_bloom;
+  }
+
+  // 5. Hydration alone or other non-conversational milestones
+  return null;
+}
