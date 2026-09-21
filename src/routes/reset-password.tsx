@@ -1,10 +1,20 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { extractAuthErrorFromUrl } from "@/lib/auth-recovery";
 
 export const Route = createFileRoute("/reset-password")({
+  ssr: false,
+  validateSearch: (search: Record<string, unknown>) => ({
+    code: typeof search.code === "string" ? search.code : undefined,
+    error: typeof search.error === "string" ? search.error : undefined,
+    error_code: typeof search.error_code === "string" ? search.error_code : undefined,
+    error_description:
+      typeof search.error_description === "string" ? search.error_description : undefined,
+  }),
   component: ResetPasswordScreen,
   head: () => ({
     meta: [
@@ -16,9 +26,110 @@ export const Route = createFileRoute("/reset-password")({
 
 function ResetPasswordScreen() {
   const navigate = useNavigate();
+  const search = Route.useSearch();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(true);
+  const [isRecoveryReady, setIsRecoveryReady] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+
+    // 1. Check URL parameters for errors (e.g. expired or invalid OTP)
+    const urlError = extractAuthErrorFromUrl(search);
+    if (urlError) {
+      setErrorMessage(urlError);
+      setIsVerifying(false);
+      return;
+    }
+
+    // 2. Set up auth state change listener to catch PASSWORD_RECOVERY or SIGNED_IN
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
+        setIsRecoveryReady(true);
+        setIsVerifying(false);
+        setErrorMessage(null);
+      }
+    });
+
+    // 3. Resolve initial session / exchange PKCE code if present
+    const checkInitialSession = async () => {
+      try {
+        if (search.code) {
+          const { error: exchangeErr } = await supabase.auth.exchangeCodeForSession(search.code);
+          if (exchangeErr) {
+            // Note: If exchangeCodeForSession failed because Supabase auto-exchanged it,
+            // getSession() below will confirm whether a session exists.
+            console.warn("[ResetPassword] exchangeCodeForSession notice:", exchangeErr.message);
+          }
+        }
+
+        const {
+          data: { session },
+          error: sessionError,
+        } = await supabase.auth.getSession();
+
+        if (!mounted) return;
+
+        if (sessionError) {
+          setErrorMessage(sessionError.message);
+          setIsVerifying(false);
+          return;
+        }
+
+        if (session) {
+          setIsRecoveryReady(true);
+          setIsVerifying(false);
+          return;
+        }
+
+        // Allow Supabase a moment to process hash tokens if arriving via hash redirect
+        const timer = setTimeout(async () => {
+          if (!mounted) return;
+          const {
+            data: { session: delayedSession },
+          } = await supabase.auth.getSession();
+
+          if (!mounted) return;
+
+          if (delayedSession) {
+            setIsRecoveryReady(true);
+            setIsVerifying(false);
+          } else {
+            setIsRecoveryReady((ready) => {
+              if (!ready) {
+                setErrorMessage(
+                  "No active password recovery session found. Please request a new reset link.",
+                );
+              }
+              return ready;
+            });
+            setIsVerifying(false);
+          }
+        }, 1200);
+
+        return () => clearTimeout(timer);
+      } catch (err: unknown) {
+        if (!mounted) return;
+        setIsVerifying(false);
+        setErrorMessage(
+          err instanceof Error ? err.message : "Unable to verify password reset link.",
+        );
+      }
+    };
+
+    void checkInitialSession();
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [search]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,28 +158,65 @@ function ResetPasswordScreen() {
       title="Choose a new word."
       subtitle="Make it something kind to remember."
       backTo="/sign-in"
+      footer={
+        <p className="text-center text-[13px] text-muted-foreground">
+          Remembered it?{" "}
+          <Link to="/sign-in" search={{ redirect: undefined }} className="font-medium text-primary">
+            Back to sign in
+          </Link>
+        </p>
+      }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <SoftField
-          label="New password"
-          type="password"
-          placeholder="At least 8 soft characters"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="new-password"
-        />
-        <SoftField
-          label="Confirm password"
-          type="password"
-          placeholder="Once more, gently"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          autoComplete="new-password"
-        />
-        <PrimaryButton type="submit" disabled={loading}>
-          {loading ? "Updating..." : "Update password"}
-        </PrimaryButton>
-      </form>
+      {isVerifying ? (
+        <div className="flex flex-col items-center justify-center py-8 text-center">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+          <p className="mt-3 text-[13px] text-muted-foreground">
+            Verifying your reset link softly...
+          </p>
+        </div>
+      ) : errorMessage ? (
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <div className="space-y-1">
+            <p className="font-display text-base font-medium text-foreground">
+              Reset link unavailable
+            </p>
+            <p className="text-[13px] leading-relaxed text-muted-foreground">{errorMessage}</p>
+          </div>
+          <Link
+            to="/forgot-password"
+            className="bg-gradient-hero shadow-float relative mt-3 flex w-full items-center justify-center overflow-hidden rounded-full py-3.5 text-[14px] font-medium text-primary-foreground"
+          >
+            Request a new link
+          </Link>
+        </div>
+      ) : (
+        <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <SoftField
+            label="New password"
+            type="password"
+            placeholder="At least 8 soft characters"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
+            required
+          />
+          <SoftField
+            label="Confirm password"
+            type="password"
+            placeholder="Once more, gently"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            autoComplete="new-password"
+            required
+          />
+          <PrimaryButton type="submit" disabled={loading}>
+            {loading ? "Updating..." : "Update password"}
+          </PrimaryButton>
+        </form>
+      )}
     </AuthShell>
   );
 }

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Check } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { getResetPasswordRedirectUrl } from "@/lib/auth-recovery";
 
 export const Route = createFileRoute("/forgot-password")({
   component: ForgotPasswordScreen,
@@ -28,8 +29,9 @@ function ForgotPasswordScreen() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    const redirectTo = getResetPasswordRedirectUrl();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo,
     });
     setLoading(false);
     if (error) {
