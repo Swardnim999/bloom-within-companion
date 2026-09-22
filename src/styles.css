@@ -152,6 +152,8 @@
     background-attachment: fixed;
     color: var(--color-foreground);
     -webkit-font-smoothing: antialiased;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     transition:
       background-color 600ms ease,
       color 600ms ease;
@@ -233,10 +235,37 @@
   }
 }
 
-/* Hide scrollbars for serene feel */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+/* Hide scrollbars globally for serene feel while keeping full scrolling functionality */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.show-scrollbar {
+  scrollbar-width: auto !important;
+  -ms-overflow-style: auto !important;
+}
+
+.show-scrollbar::-webkit-scrollbar {
+  display: block !important;
 }
