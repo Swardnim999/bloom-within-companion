@@ -3,6 +3,7 @@ import {
   MAX_ACTIVE_TURNS,
   validateActiveConversationContext,
   createActiveContextFromHandoff,
+  mergeActiveContextWithHandoff,
   createActiveContextFromActionResult,
   advanceActiveContextTurns,
   isContextActive,
@@ -203,6 +204,90 @@ describe("Milestone 1I — Active Conversation Context & Continuity", () => {
       expect(ctx?.topic).toBe("reflection");
       expect((ctx as Record<string, unknown>).journalText).toBeUndefined();
       expect((ctx as Record<string, unknown>).notes).toBeUndefined();
+    });
+  });
+
+  /* ─── 2B. Handoff Active Context Merging ────────────────────────────────── */
+  describe("Handoff Active Context Merging", () => {
+    it("returns existing context when handoff is null", () => {
+      const existing: ActiveConversationContext = {
+        source: "cycle",
+        surface: "cycle",
+        topic: "cycle",
+        phase: "follicular",
+        cycleDay: 5,
+        activeForTurns: 1,
+      };
+
+      const result = mergeActiveContextWithHandoff(existing, null);
+      expect(result).toEqual(existing);
+    });
+
+    it("initializes from handoff when existing context is null", () => {
+      const handoff: CompanionHandoffContext = {
+        source: "surface",
+        surface: "cycle",
+        phase: "luteal",
+        cycleDay: 20,
+      };
+
+      const result = mergeActiveContextWithHandoff(null, handoff);
+      expect(result).not.toBeNull();
+      expect(result?.topic).toBe("cycle");
+      expect(result?.phase).toBe("luteal");
+      expect(result?.cycleDay).toBe(20);
+      expect(result?.activeForTurns).toBe(0);
+    });
+
+    it("merges and resets turn count when topics match", () => {
+      const existing: ActiveConversationContext = {
+        source: "cycle",
+        surface: "cycle",
+        topic: "cycle",
+        phase: "follicular",
+        cycleDay: 7,
+        topMood: "tender",
+        activeForTurns: 2,
+      };
+
+      const handoff: CompanionHandoffContext = {
+        source: "surface",
+        surface: "cycle",
+        phase: "ovulatory",
+        cycleDay: 14,
+      };
+
+      const result = mergeActiveContextWithHandoff(existing, handoff);
+      expect(result).not.toBeNull();
+      expect(result?.topic).toBe("cycle");
+      expect(result?.phase).toBe("ovulatory"); // updated from handoff
+      expect(result?.cycleDay).toBe(14); // updated from handoff
+      expect(result?.topMood).toBe("tender"); // preserved from existing since handoff didn't specify
+      expect(result?.activeForTurns).toBe(0); // reset for fresh follow-up turns
+    });
+
+    it("applies topic shift and resets fields when topics differ", () => {
+      const existing: ActiveConversationContext = {
+        source: "cycle",
+        surface: "cycle",
+        topic: "cycle",
+        phase: "follicular",
+        cycleDay: 7,
+        activeForTurns: 2,
+      };
+
+      const handoff: CompanionHandoffContext = {
+        source: "ambient_bloom",
+        eventType: "hydration_logged",
+        glasses: 6,
+      };
+
+      const result = mergeActiveContextWithHandoff(existing, handoff);
+      expect(result).not.toBeNull();
+      expect(result?.topic).toBe("hydration");
+      expect(result?.source).toBe("ambient_bloom");
+      expect(result?.phase).toBeUndefined(); // discarded from old cycle topic
+      expect(result?.activeForTurns).toBe(0);
     });
   });
 

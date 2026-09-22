@@ -28,6 +28,7 @@ import {
 import {
   createActiveContextFromHandoff,
   createActiveContextFromActionResult,
+  mergeActiveContextWithHandoff,
   type ActiveConversationContext,
 } from "@/lib/companion/conversation-context";
 import {
@@ -40,6 +41,7 @@ import { matchReadActionIntent } from "@/lib/companion/read-actions";
 import { matchWriteActionIntent, getWriteConfirmationPrompt } from "@/lib/companion/write-actions";
 import { executeCompanionWriteAction } from "@/lib/companion/write-action-executor";
 import type { CompanionNavScreen, CompanionActionProposal } from "@/lib/companion/actions";
+import { useCompanionConversation, type ChatMessage } from "@/lib/companion/conversation-store";
 
 export const Route = createFileRoute("/_authenticated/companion")({
   component: CompanionScreen,
@@ -64,26 +66,6 @@ const fadeUp = {
   }),
 };
 
-type ChatMessage = {
-  id: string;
-  sender: "user" | "companion";
-  text: string;
-  timestamp: string;
-  isPreview?: boolean;
-  navAction?: {
-    screen: CompanionNavScreen;
-    label: string;
-    route: CompanionAppRoute;
-  };
-  writeProposal?: {
-    proposal: CompanionActionProposal;
-    question: string;
-    confirmLabel: string;
-    declineLabel: string;
-    status: "pending" | "confirmed" | "declined";
-  };
-};
-
 function formatTime(date: Date = new Date()) {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -92,8 +74,8 @@ function CompanionScreen() {
   const navigate = useNavigate();
   const profile = useProfile();
   const [todayMood] = useTodayMood();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [activeContext, setActiveContext] = useState<ActiveConversationContext | null>(null);
+  const { messages, activeContext, setMessages, setActiveContext, clearConversation } =
+    useCompanionConversation();
   const [pendingWriteProposal, setPendingWriteProposal] = useState<CompanionActionProposal | null>(
     null,
   );
@@ -110,23 +92,19 @@ function CompanionScreen() {
     // Milestone 1G, 1H & 1I: Consume ephemeral handoff if user arrived via Ambient Bloom or Surface CTA
     const handoff = consumeCompanionHandoff();
     if (handoff) {
-      const initialActiveContext = createActiveContextFromHandoff(handoff);
-      if (initialActiveContext) {
-        setActiveContext(initialActiveContext);
-      }
+      setActiveContext((prev) => mergeActiveContextWithHandoff(prev, handoff));
       const opening = getCompanionHandoffOpening(handoff);
       if (opening) {
-        setMessages([
-          {
-            id: `handoff-opening-${Date.now()}`,
-            sender: "companion",
-            text: opening,
-            timestamp: formatTime(),
-          },
-        ]);
+        const openingMessage: ChatMessage = {
+          id: `handoff-opening-${Date.now()}`,
+          sender: "companion",
+          text: opening,
+          timestamp: formatTime(),
+        };
+        setMessages((prev) => (prev.length === 0 ? [openingMessage] : [...prev, openingMessage]));
       }
     }
-  }, []);
+  }, [setActiveContext, setMessages]);
 
   const name = displayName(profile, "love");
   const hours = today ? today.getHours() : 12;
@@ -466,10 +444,9 @@ function CompanionScreen() {
   };
 
   const handleClearConversation = () => {
-    setMessages([]);
+    clearConversation();
     setIsTyping(false);
     setInput("");
-    setActiveContext(null);
     setPendingWriteProposal(null);
     isExecutingWriteRef.current = false;
   };

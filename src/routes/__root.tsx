@@ -17,6 +17,7 @@ import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { hydrateJournalFromCloud } from "@/lib/journal-store";
 import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
 import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
+import { clearConversationStore } from "@/lib/companion/conversation-store";
 
 function NotFoundComponent() {
   return (
@@ -158,6 +159,8 @@ function RootComponent() {
         void hydrateJournalFromCloud();
         void hydrateDailyLogsFromCloud();
         void hydrateSettingsFromCloud();
+      } else if (event === "SIGNED_OUT") {
+        clearConversationStore();
       }
     });
     return () => {

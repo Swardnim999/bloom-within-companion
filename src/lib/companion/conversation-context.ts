@@ -278,6 +278,45 @@ export function createActiveContextFromHandoff(
 }
 
 /**
+ * Merges a newly consumed CompanionHandoffContext with an existing ActiveConversationContext.
+ *
+ * Rules:
+ * - If no handoff, preserves existing context.
+ * - If no existing context, initializes directly from handoff.
+ * - If existing context is present:
+ *   - Fresh handoff resets activeForTurns to 0 (gives user up to MAX_ACTIVE_TURNS for the new focus).
+ *   - If topics match, preserves un-overridden scalar fields (e.g. phase, cycleDay, topMood, topSymptom).
+ *   - If topic shifts, the new handoff topic overrides previous topic.
+ * - Defense-in-depth: Sanitizes output through validateActiveConversationContext.
+ */
+export function mergeActiveContextWithHandoff(
+  existing: ActiveConversationContext | null,
+  handoff: CompanionHandoffContext | null,
+): ActiveConversationContext | null {
+  if (!handoff) return existing;
+
+  const handoffCtx = createActiveContextFromHandoff(handoff);
+  if (!handoffCtx) return existing;
+
+  if (!existing) return handoffCtx;
+
+  const isSameTopic = existing.topic === handoffCtx.topic;
+
+  const merged: ActiveConversationContext = {
+    source: handoffCtx.source,
+    surface: handoffCtx.surface,
+    topic: handoffCtx.topic,
+    phase: handoffCtx.phase ?? (isSameTopic ? existing.phase : null),
+    cycleDay: handoffCtx.cycleDay ?? (isSameTopic ? existing.cycleDay : null),
+    topMood: handoffCtx.topMood ?? (isSameTopic ? existing.topMood : null),
+    topSymptom: handoffCtx.topSymptom ?? (isSameTopic ? existing.topSymptom : null),
+    activeForTurns: 0,
+  };
+
+  return validateActiveConversationContext(merged);
+}
+
+/**
  * Checks whether the given active context is currently active (within turn limits and non-expired).
  */
 export function isContextActive(ctx: ActiveConversationContext | null): boolean {

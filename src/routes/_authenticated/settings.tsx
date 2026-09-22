@@ -28,6 +28,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSettings, type AffirmationFrequency, type ReminderTime } from "@/lib/settings-store";
 import { downloadBloomArchive } from "@/lib/data-export";
 import { clearLocalSettings } from "@/lib/settings-store";
+import { clearConversationStore } from "@/lib/companion/conversation-store";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -441,6 +442,7 @@ function LogOutBlock() {
     clearLocalDailyLogs();
     clearLocalMoods();
     clearLocalSymptoms();
+    clearConversationStore();
     // Replace history so Back cannot restore a usable protected screen.
     navigate({ to: "/sign-in", search: { redirect: undefined }, replace: true });
   };
