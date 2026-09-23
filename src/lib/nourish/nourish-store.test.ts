@@ -17,10 +17,13 @@ import {
   subscribeNourishStore,
   todayKey,
   normalizeNourishPreferences,
+  normalizeMealPlanItem,
+  normalizeMealNutrition,
   getNourishStorageKey,
   type NourishPreferences,
   type TodayNourishPlan,
   type MealPlanItem,
+  type MealNutrition,
 } from "./nourish-store";
 
 describe("Milestone N1 — Foundational Local-First Nourish Store", () => {
@@ -561,5 +564,92 @@ describe("Milestone N1 — Foundational Local-First Nourish Store", () => {
     expect(getPreferences(userA).dietaryPreference).toBe("vegan");
     expect(getPreferences(userB).dietaryPreference).toBe("non_vegetarian");
     expect(getPreferences().dietaryPreference).toBeNull();
+  });
+
+  /* ─── 17. Nutrition Metadata Persistence & Backward Compatibility ─── */
+  it("17. Persists and reloads plans with nutrition metadata", () => {
+    const nutrition: MealNutrition = {
+      calories: 340,
+      proteinGrams: 18,
+      carbohydratesGrams: 28,
+      fatGrams: 17,
+      fiberGrams: 4,
+    };
+
+    const mealWithNutrition: MealPlanItem = {
+      id: "meal-nutr-1",
+      mealType: "breakfast",
+      name: "Masala Scrambled Eggs with Multigrain Toast",
+      description: "Soft eggs with toast.",
+      ingredients: ["Eggs", "Multigrain bread", "Butter"],
+      preparationTimeMinutes: 12,
+      tags: ["quick", "protein"],
+      nutrition,
+      createdAt: "2026-09-23T00:00:00.000Z",
+    };
+
+    const testPlan: TodayNourishPlan = {
+      date: todayKey(),
+      breakfast: mealWithNutrition,
+      lunch: null,
+      snack: null,
+      dinner: null,
+    };
+
+    setTodayPlan(testPlan);
+
+    const reloaded = getTodayPlan(todayKey());
+    expect(reloaded).not.toBeNull();
+    expect(reloaded?.breakfast?.nutrition).toEqual(nutrition);
+    expect(reloaded?.breakfast?.nutrition?.calories).toBe(340);
+    expect(reloaded?.breakfast?.nutrition?.proteinGrams).toBe(18);
+  });
+
+  it("17. Safely parses legacy plans lacking nutrition metadata without crashing", () => {
+    const rawLegacyMeal = {
+      id: "legacy-meal-1",
+      mealType: "lunch",
+      name: "Classic Rice and Dal",
+      description: "Simple soothing meal.",
+      ingredients: ["Rice", "Moong dal", "Ghee"],
+      preparationTimeMinutes: 20,
+      tags: ["comforting"],
+      createdAt: "2026-09-20T00:00:00.000Z",
+    };
+
+    const normalized = normalizeMealPlanItem(rawLegacyMeal);
+    expect(normalized).not.toBeNull();
+    expect(normalized?.name).toBe("Classic Rice and Dal");
+    expect(normalized?.nutrition).toBeUndefined();
+  });
+
+  it("17. Normalizes and rejects invalid/negative nutrition values gracefully", () => {
+    const invalidNutritionRaw = {
+      calories: -100, // Invalid negative
+      proteinGrams: "not-a-number", // Invalid type
+      carbohydratesGrams: 50,
+      fatGrams: 10,
+      fiberGrams: 5,
+    };
+
+    expect(normalizeMealNutrition(invalidNutritionRaw)).toBeUndefined();
+    expect(normalizeMealNutrition(null)).toBeUndefined();
+    expect(normalizeMealNutrition({})).toBeUndefined();
+
+    const validRaw = {
+      calories: 320.4,
+      proteinGrams: 14.1,
+      carbohydratesGrams: 45.9,
+      fatGrams: 12.0,
+      fiberGrams: 6.2,
+    };
+    const normalized = normalizeMealNutrition(validRaw);
+    expect(normalized).toEqual({
+      calories: 320,
+      proteinGrams: 14,
+      carbohydratesGrams: 46,
+      fatGrams: 12,
+      fiberGrams: 6,
+    });
   });
 });

@@ -30,6 +30,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   NourishView,
   MealCard,
+  DailyNutritionSummary,
+  calculateDailyNutrition,
   PreferencesBanner,
   formatLocalPlanDate,
   getPreferencesSummary,
@@ -39,13 +41,18 @@ import {
   clearLocalNourish,
   setTodayPlan,
   getTodayPlan,
+  clearTodayPlan,
   setPreferences,
+  getPreferences,
+  recordMealSwap,
+  getMealSwaps,
   todayKey,
   type TodayNourishPlan,
   type MealPlanItem,
   type NourishPreferences,
   DEFAULT_NOURISH_PREFERENCES,
 } from "@/lib/nourish/nourish-store";
+import { generateTodayNourishPlan } from "@/lib/nourish/meal-generator";
 
 describe("Milestone N3 — Today's Nourish Plan UI", () => {
   let storage: Record<string, string> = {};
@@ -535,6 +542,324 @@ describe("Milestone N3 — Today's Nourish Plan UI", () => {
       expect(html).toContain('aria-label="Today&#x27;s meal plan"');
       expect(html).toContain('aria-label="Back to Me"');
       expect(html).toContain('aria-label="Nourish preferences"');
+    });
+  });
+
+  /* ─── 21. Milestone N4 — UI Integration Tests ─── */
+
+  describe("21. Milestone N4 — Create today's plan UI & Store Integration", () => {
+    it("renders 'Create today's plan' button when today's plan is empty", () => {
+      clearLocalNourish(testUserId);
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+
+      expect(html).toContain("Create today&#x27;s plan");
+      expect(html).toContain('aria-label="Create today&#x27;s plan"');
+    });
+
+    it("does NOT render 'Create today's plan' button when a plan is already present", () => {
+      clearLocalNourish(testUserId);
+      setTodayPlan(
+        {
+          date: todayKey(),
+          breakfast: sampleBreakfast,
+          lunch: sampleLunch,
+          snack: sampleSnack,
+          dinner: sampleDinner,
+        },
+        testUserId,
+      );
+
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+      expect(html).not.toContain("Create today&#x27;s plan");
+    });
+
+    it("persists generated plan and populates meal cards", () => {
+      clearLocalNourish(testUserId);
+      setPreferences(
+        {
+          ...DEFAULT_NOURISH_PREFERENCES,
+          dietaryPreference: "vegetarian",
+          cuisines: ["indian"],
+        },
+        testUserId,
+      );
+
+      // Verify empty before creation
+      expect(getTodayPlan(todayKey(), testUserId)).toBeNull();
+
+      // Trigger creation
+      const generated = generateTodayNourishPlan(getPreferences(testUserId), todayKey());
+      setTodayPlan(generated, testUserId);
+
+      // Verify persisted
+      const plan = getTodayPlan(todayKey(), testUserId);
+      expect(plan).not.toBeNull();
+      expect(plan?.breakfast).not.toBeNull();
+      expect(plan?.lunch).not.toBeNull();
+      expect(plan?.snack).not.toBeNull();
+      expect(plan?.dinner).not.toBeNull();
+
+      // Renders meals
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+      expect(html).toContain(plan!.breakfast!.name);
+      expect(html).toContain(plan!.lunch!.name);
+      expect(html).not.toContain("Create today&#x27;s plan");
+    });
+
+    it("renders 'Reset today's plan' button when a plan is populated", () => {
+      clearLocalNourish(testUserId);
+      setTodayPlan(
+        {
+          date: todayKey(),
+          breakfast: sampleBreakfast,
+          lunch: sampleLunch,
+          snack: sampleSnack,
+          dinner: sampleDinner,
+        },
+        testUserId,
+      );
+
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+      expect(html).toContain("Reset today&#x27;s plan");
+      expect(html).toContain('aria-label="Reset today&#x27;s plan"');
+    });
+
+    it("does NOT render 'Reset today's plan' button when today's plan is empty", () => {
+      clearLocalNourish(testUserId);
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+      expect(html).not.toContain("Reset today&#x27;s plan");
+    });
+
+    it("clearing today's plan via clearTodayPlan resets the plan, preserves preferences, and returns to empty state", () => {
+      clearLocalNourish(testUserId);
+      const userPreferences = {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        dietaryPreference: "vegan" as const,
+        cuisines: ["asian" as const],
+        likedFoods: ["tofu"],
+        allergies: ["peanuts"],
+      };
+      setPreferences(userPreferences, testUserId);
+
+      // Create and populate plan
+      const plan = generateTodayNourishPlan(getPreferences(testUserId), todayKey());
+      setTodayPlan(plan, testUserId);
+      expect(getTodayPlan(todayKey(), testUserId)).not.toBeNull();
+
+      // Clear today's plan using existing store API
+      clearTodayPlan(todayKey(), testUserId);
+
+      // 1. Plan in store is null
+      expect(getTodayPlan(todayKey(), testUserId)).toBeNull();
+
+      // 2. Preferences remain intact
+      expect(getPreferences(testUserId)).toEqual(userPreferences);
+
+      // 3. UI renders empty state with 'Create today's plan'
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+      expect(html).toContain("Create today&#x27;s plan");
+      expect(html).not.toContain("Reset today&#x27;s plan");
+    });
+
+    it("clearing today's plan preserves meal swaps and does not regenerate automatically", () => {
+      clearLocalNourish(testUserId);
+      setTodayPlan(
+        {
+          date: todayKey(),
+          breakfast: sampleBreakfast,
+          lunch: sampleLunch,
+          snack: sampleSnack,
+          dinner: sampleDinner,
+        },
+        testUserId,
+      );
+
+      // Record a meal swap
+      recordMealSwap(
+        {
+          date: todayKey(),
+          mealType: "lunch",
+          originalMeal: sampleLunch,
+          replacedWith: {
+            ...sampleLunch,
+            id: "swapped-lunch-item",
+            name: "Warm Lentil Stew",
+          },
+        },
+        testUserId,
+      );
+
+      expect(getMealSwaps(todayKey(), testUserId).length).toBe(1);
+
+      // Clear today's plan
+      clearTodayPlan(todayKey(), testUserId);
+
+      // Meal swap history is preserved
+      expect(getMealSwaps(todayKey(), testUserId).length).toBe(1);
+      expect(getMealSwaps(todayKey(), testUserId)[0].replacedWith.name).toBe("Warm Lentil Stew");
+
+      // No automatic plan regeneration: plan remains null
+      expect(getTodayPlan(todayKey(), testUserId)).toBeNull();
+    });
+  });
+
+  /* ─── 22. Milestone N4.5 — Nutrition Foundation & Daily Nourishment UI ─── */
+
+  describe("22. Milestone N4.5 — Nutrition Foundation & Daily Nourishment UI", () => {
+    const mealWithNutrition: MealPlanItem = {
+      ...sampleBreakfast,
+      nutrition: {
+        calories: 310,
+        proteinGrams: 9,
+        carbohydratesGrams: 52,
+        fatGrams: 7,
+        fiberGrams: 8,
+      },
+    };
+
+    const mealWithNutrition2: MealPlanItem = {
+      ...sampleLunch,
+      nutrition: {
+        calories: 420,
+        proteinGrams: 13,
+        carbohydratesGrams: 60,
+        fatGrams: 15,
+        fiberGrams: 11,
+      },
+    };
+
+    it("renders compact nutrition summary on populated meal card when nutrition is present", () => {
+      const slotDef = MEAL_SLOT_DEFINITIONS[0]; // breakfast
+      const html = renderToStaticMarkup(
+        React.createElement(MealCard, { slot: slotDef, meal: mealWithNutrition }),
+      );
+
+      expect(html).toContain("310 kcal");
+      expect(html).toContain("9g protein");
+      expect(html).toContain("Details");
+    });
+
+    it("omits nutrition section on meal card when meal.nutrition is undefined (legacy meal)", () => {
+      const slotDef = MEAL_SLOT_DEFINITIONS[0];
+      const html = renderToStaticMarkup(
+        React.createElement(MealCard, { slot: slotDef, meal: sampleBreakfast }),
+      );
+
+      expect(html).toContain("Warm Spiced Golden Oats");
+      expect(html).not.toContain("kcal");
+      expect(html).not.toContain("protein");
+      expect(html).not.toContain("Details");
+    });
+
+    it("does not render nutrition or calories on an empty meal slot", () => {
+      const slotDef = MEAL_SLOT_DEFINITIONS[0];
+      const html = renderToStaticMarkup(
+        React.createElement(MealCard, { slot: slotDef, meal: null }),
+      );
+
+      expect(html).not.toContain("kcal");
+      expect(html).not.toContain("protein");
+      expect(html).not.toContain("Details");
+    });
+
+    it("calculates daily nutrition accurately by summing only populated meals", () => {
+      const partialPlan: TodayNourishPlan = {
+        date: todayKey(),
+        breakfast: mealWithNutrition,
+        lunch: mealWithNutrition2,
+        snack: null,
+        dinner: null,
+      };
+
+      const result = calculateDailyNutrition(partialPlan);
+      expect(result).not.toBeNull();
+      expect(result?.populatedCount).toBe(2);
+      expect(result?.calories).toBe(730); // 310 + 420
+      expect(result?.proteinGrams).toBe(22); // 9 + 13
+      expect(result?.carbohydratesGrams).toBe(112); // 52 + 60
+      expect(result?.fatGrams).toBe(22); // 7 + 15
+      expect(result?.fiberGrams).toBe(19); // 8 + 11
+    });
+
+    it("calculateDailyNutrition returns null when plan is null or all slots are empty", () => {
+      expect(calculateDailyNutrition(null)).toBeNull();
+
+      const emptyPlan: TodayNourishPlan = {
+        date: todayKey(),
+        breakfast: null,
+        lunch: null,
+        snack: null,
+        dinner: null,
+      };
+      expect(calculateDailyNutrition(emptyPlan)).toBeNull();
+    });
+
+    it("DailyNutritionSummary renders serene summary and estimate disclaimer", () => {
+      const plan: TodayNourishPlan = {
+        date: todayKey(),
+        breakfast: mealWithNutrition,
+        lunch: mealWithNutrition2,
+        snack: null,
+        dinner: null,
+      };
+
+      const html = renderToStaticMarkup(React.createElement(DailyNutritionSummary, { plan }));
+      expect(html).toContain("Today&#x27;s nourishment");
+      expect(html).toContain("~730 kcal");
+      expect(html).toContain("22g protein");
+      expect(html).toContain(
+        "Nutrition values are estimates and may vary with ingredients and portion sizes.",
+      );
+
+      // Ensures non-judgmental language: no calorie deficits, remaining calories, or diet targets
+      expect(html).not.toContain("remaining");
+      expect(html).not.toContain("target");
+      expect(html).not.toContain("deficit");
+      expect(html).not.toContain("goal");
+    });
+
+    it("DailyNutritionSummary renders nothing when plan is empty", () => {
+      const emptyPlan: TodayNourishPlan = {
+        date: todayKey(),
+        breakfast: null,
+        lunch: null,
+        snack: null,
+        dinner: null,
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(DailyNutritionSummary, { plan: emptyPlan }),
+      );
+      expect(html).toBe("");
+    });
+
+    it("NourishView displays Today's nourishment when plan is populated and hides it when reset", () => {
+      clearLocalNourish(testUserId);
+      setTodayPlan(
+        {
+          date: todayKey(),
+          breakfast: mealWithNutrition,
+          lunch: mealWithNutrition2,
+          snack: null,
+          dinner: null,
+        },
+        testUserId,
+      );
+
+      const htmlPopulated = renderToStaticMarkup(
+        React.createElement(NourishView, { userId: testUserId }),
+      );
+      expect(htmlPopulated).toContain("Today&#x27;s nourishment");
+      expect(htmlPopulated).toContain("~730 kcal");
+
+      // Reset today's plan
+      clearTodayPlan(todayKey(), testUserId);
+
+      const htmlReset = renderToStaticMarkup(
+        React.createElement(NourishView, { userId: testUserId }),
+      );
+      expect(htmlReset).not.toContain("Today&#x27;s nourishment");
+      expect(htmlReset).toContain("Create today&#x27;s plan");
     });
   });
 });

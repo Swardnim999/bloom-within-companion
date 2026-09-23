@@ -17,6 +17,7 @@ import {
   ChevronRight,
   RefreshCw,
   Settings as SettingsIcon,
+  UtensilsCrossed,
 } from "lucide-react";
 import { useProfile, displayName } from "@/lib/profile-store";
 import {
@@ -125,7 +126,42 @@ const emotionalPatterns: { phase: PhaseName; tone: string }[] = [
   { phase: "Menstrual", tone: "from-secondary/50 to-lavender/30" },
 ];
 
-function MeScreen() {
+export function NourishSanctuaryCard() {
+  return (
+    <Link
+      to="/nourish"
+      aria-label="Open Nourish plan and meals"
+      className="group glass relative flex items-center justify-between overflow-hidden rounded-3xl p-5 shadow-soft transition hover:shadow-glow focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+    >
+      <div className="pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br from-blush/40 via-lavender/30 to-petal/20 opacity-70" />
+      <div className="relative z-10 flex items-center gap-3.5">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/70 text-petal shadow-soft backdrop-blur-md dark:bg-white/10">
+          <UtensilsCrossed className="h-5 w-5" strokeWidth={1.7} />
+        </div>
+        <div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-petal">
+              Nourish
+            </span>
+            <span className="inline-block h-1 w-1 rounded-full bg-petal/60" />
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+              Today's plan
+            </span>
+          </div>
+          <p className="mt-0.5 font-display text-base font-medium text-foreground">
+            Mindful meals & rhythm
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Gentle, peaceful daily nourishment tailored to you
+          </p>
+        </div>
+      </div>
+      <ChevronRight className="relative z-10 h-4 w-4 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+    </Link>
+  );
+}
+
+export function MeScreen() {
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
   const [openPhase, setOpenPhase] = useState<PhaseName | null>(null);
   const [index, setIndex] = useState(0);
@@ -271,6 +307,17 @@ function MeScreen() {
               <ChevronRight className="h-4 w-4 shrink-0 text-primary-foreground/80 transition-transform group-hover:translate-x-0.5" />
             </div>
           </Link>
+        </motion.section>
+
+        {/* Nourish meal plan entry */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={2}
+          className="mt-5"
+        >
+          <NourishSanctuaryCard />
         </motion.section>
 
         {/* Emotional reflections */}

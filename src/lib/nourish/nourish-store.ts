@@ -97,7 +97,22 @@ export function isMealType(val: unknown): val is MealType {
   return typeof val === "string" && (MEAL_TYPES as readonly string[]).includes(val);
 }
 
-/* ─── 7. Meal Plan Item ──────────────────────────────────────────────────── */
+/* ─── 7. Meal Nutrition & Plan Item ──────────────────────────────────────── */
+
+/**
+ * Estimated nutritional values per serving.
+ *
+ * NOTE: These are estimated values and may vary depending on ingredients,
+ * preparation method, and portion size. They are informational only and
+ * are NEVER used as safety constraints, health judgments, or scoring factors.
+ */
+export type MealNutrition = {
+  calories: number;
+  proteinGrams: number;
+  carbohydratesGrams: number;
+  fatGrams: number;
+  fiberGrams: number;
+};
 
 export type MealPlanItem = {
   id: string;
@@ -107,6 +122,7 @@ export type MealPlanItem = {
   ingredients: string[];
   preparationTimeMinutes?: number;
   tags?: string[];
+  nutrition?: MealNutrition;
   createdAt: string;
 };
 
@@ -210,6 +226,30 @@ export function normalizeNourishPreferences(raw: unknown): NourishPreferences {
   };
 }
 
+export function normalizeMealNutrition(raw: unknown): MealNutrition | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const n = raw as Record<string, unknown>;
+  const isValidNonNeg = (v: unknown): v is number =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+  if (
+    isValidNonNeg(n.calories) &&
+    isValidNonNeg(n.proteinGrams) &&
+    isValidNonNeg(n.carbohydratesGrams) &&
+    isValidNonNeg(n.fatGrams) &&
+    isValidNonNeg(n.fiberGrams)
+  ) {
+    return {
+      calories: Math.round(n.calories),
+      proteinGrams: Math.round(n.proteinGrams),
+      carbohydratesGrams: Math.round(n.carbohydratesGrams),
+      fatGrams: Math.round(n.fatGrams),
+      fiberGrams: Math.round(n.fiberGrams),
+    };
+  }
+  return undefined;
+}
+
 export function normalizeMealPlanItem(raw: unknown): MealPlanItem | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
@@ -242,6 +282,11 @@ export function normalizeMealPlanItem(raw: unknown): MealPlanItem | null {
 
   if (Array.isArray(record.tags)) {
     item.tags = sanitizeStringList(record.tags);
+  }
+
+  const nutrition = normalizeMealNutrition(record.nutrition);
+  if (nutrition) {
+    item.nutrition = nutrition;
   }
 
   return item;

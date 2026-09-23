@@ -2,8 +2,10 @@ import { createFileRoute, useNavigate, Outlet, useChildMatches } from "@tanstack
 import { motion } from "motion/react";
 import React, { useState } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   Clock,
+  Flame,
   Heart,
   Moon,
   Salad,
@@ -11,19 +13,25 @@ import {
   Sparkles,
   Sun,
   UtensilsCrossed,
+  RotateCcw,
 } from "lucide-react";
 import {
   useTodayNourishPlan,
   useNourishPreferences,
+  getPreferences,
+  clearTodayPlan,
   todayKey,
   type MealType,
   type MealPlanItem,
+  type MealNutrition,
   type NourishPreferences,
   type DietaryPreference,
   type CuisinePreference,
   type CookingTimePreference,
   type NourishWellnessGoal,
+  type TodayNourishPlan,
 } from "@/lib/nourish/nourish-store";
+import { generateTodayNourishPlan } from "@/lib/nourish/meal-generator";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/nourish")({
@@ -173,6 +181,7 @@ export const getPreferencesSummary = (preferences: NourishPreferences): string[]
 
 export function MealCard({ slot, meal }: { slot: MealSlotDefinition; meal: MealPlanItem | null }) {
   const [expanded, setExpanded] = useState(false);
+  const [showNutritionDetails, setShowNutritionDetails] = useState(false);
 
   if (!meal) {
     return (
@@ -244,6 +253,69 @@ export function MealCard({ slot, meal }: { slot: MealSlotDefinition; meal: MealP
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{meal.description}</p>
         )}
       </div>
+
+      {/* Compact Nutrition Summary & Expandable Details */}
+      {meal.nutrition && (
+        <div className="mt-3 rounded-2xl bg-white/40 p-2.5 dark:bg-white/5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-medium text-foreground/85">
+              <span className="inline-flex items-center gap-1 text-peach">
+                <Flame className="h-3.5 w-3.5 text-peach" strokeWidth={1.8} aria-hidden="true" />
+                <span>{meal.nutrition.calories} kcal</span>
+              </span>
+              <span className="text-muted-foreground/40" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-muted-foreground">{meal.nutrition.proteinGrams}g protein</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowNutritionDetails(!showNutritionDetails)}
+              className="flex items-center gap-0.5 text-[11px] font-medium text-muted-foreground/80 transition hover:text-foreground active:scale-95"
+              aria-expanded={showNutritionDetails}
+              aria-label={`${showNutritionDetails ? "Hide" : "Show"} nutrition details for ${meal.name}`}
+            >
+              <span>{showNutritionDetails ? "Less" : "Details"}</span>
+              <ChevronDown
+                className={cn(
+                  "h-3 w-3 transition-transform duration-200",
+                  showNutritionDetails && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+
+          {showNutritionDetails && (
+            <div className="mt-2 border-t border-border/30 pt-2 text-[11px]">
+              <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-muted-foreground sm:grid-cols-4">
+                <div>
+                  <span className="text-muted-foreground/70">Protein: </span>
+                  <span className="font-medium text-foreground/90">
+                    {meal.nutrition.proteinGrams}g
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground/70">Carbs: </span>
+                  <span className="font-medium text-foreground/90">
+                    {meal.nutrition.carbohydratesGrams}g
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground/70">Fat: </span>
+                  <span className="font-medium text-foreground/90">{meal.nutrition.fatGrams}g</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground/70">Fiber: </span>
+                  <span className="font-medium text-foreground/90">
+                    {meal.nutrition.fiberGrams}g
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Ingredients */}
       {ingredientsCount > 0 && (
@@ -339,6 +411,78 @@ export function PreferencesBanner({
   );
 }
 
+/* ─── Daily Nutrition Summary Calculation & Component ────────────────────── */
+
+export function calculateDailyNutrition(plan: TodayNourishPlan | null): {
+  calories: number;
+  proteinGrams: number;
+  carbohydratesGrams: number;
+  fatGrams: number;
+  fiberGrams: number;
+  populatedCount: number;
+} | null {
+  if (!plan) return null;
+  const meals = [plan.breakfast, plan.lunch, plan.snack, plan.dinner].filter(
+    (m): m is NonNullable<typeof m> => m !== null,
+  );
+  if (meals.length === 0) return null;
+
+  const mealsWithNutrition = meals.filter((m) => m.nutrition !== undefined);
+  if (mealsWithNutrition.length === 0) return null;
+
+  return mealsWithNutrition.reduce(
+    (acc, m) => {
+      if (m.nutrition) {
+        acc.calories += m.nutrition.calories;
+        acc.proteinGrams += m.nutrition.proteinGrams;
+        acc.carbohydratesGrams += m.nutrition.carbohydratesGrams;
+        acc.fatGrams += m.nutrition.fatGrams;
+        acc.fiberGrams += m.nutrition.fiberGrams;
+        acc.populatedCount += 1;
+      }
+      return acc;
+    },
+    {
+      calories: 0,
+      proteinGrams: 0,
+      carbohydratesGrams: 0,
+      fatGrams: 0,
+      fiberGrams: 0,
+      populatedCount: 0,
+    },
+  );
+}
+
+export function DailyNutritionSummary({ plan }: { plan: TodayNourishPlan | null }) {
+  const summary = calculateDailyNutrition(plan);
+  if (!summary || summary.populatedCount === 0) return null;
+
+  return (
+    <section
+      aria-label="Today's nourishment summary"
+      className="glass shadow-soft mt-3 rounded-3xl border border-white/40 p-4 transition-all dark:border-white/10"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Salad className="h-4 w-4 text-petal" strokeWidth={1.8} aria-hidden="true" />
+          <h3 className="font-display text-xs font-semibold uppercase tracking-[0.16em] text-foreground/90">
+            Today's nourishment
+          </h3>
+        </div>
+        <div className="text-right">
+          <span className="text-sm font-medium text-foreground">~{summary.calories} kcal</span>
+          <span className="ml-1.5 text-xs text-muted-foreground">
+            · {summary.proteinGrams}g protein
+          </span>
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/75">
+        Nutrition values are estimates and may vary with ingredients and portion sizes.
+      </p>
+    </section>
+  );
+}
+
 /* ─── Main Nourish View Component ────────────────────────────────────────── */
 
 export interface NourishViewProps {
@@ -346,6 +490,8 @@ export interface NourishViewProps {
   dateKey?: string;
   onNavigateBack?: () => void;
   onNavigatePreferences?: () => void;
+  onCreatePlan?: () => void;
+  onResetPlan?: () => void;
 }
 
 export function NourishView({
@@ -353,11 +499,35 @@ export function NourishView({
   dateKey: dateKeyProp,
   onNavigateBack,
   onNavigatePreferences,
+  onCreatePlan,
+  onResetPlan,
 }: NourishViewProps) {
   const effectiveDateKey = dateKeyProp ?? todayKey();
-  const [plan] = useTodayNourishPlan(effectiveDateKey, userId);
+  const [plan, { setPlan, clearPlan }] = useTodayNourishPlan(effectiveDateKey, userId);
   const [preferences] = useNourishPreferences(userId);
   const displayDate = formatLocalPlanDate(effectiveDateKey);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+
+  const isPlanEmpty = !plan || (!plan.breakfast && !plan.lunch && !plan.snack && !plan.dinner);
+
+  const handleCreatePlan = () => {
+    if (onCreatePlan) {
+      onCreatePlan();
+    } else {
+      const currentPrefs = getPreferences(userId);
+      const newPlan = generateTodayNourishPlan(currentPrefs, effectiveDateKey);
+      setPlan(newPlan);
+    }
+  };
+
+  const handleConfirmReset = () => {
+    setIsResetConfirmOpen(false);
+    if (onResetPlan) {
+      onResetPlan();
+    } else {
+      clearPlan();
+    }
+  };
 
   return (
     <div className="relative min-h-screen overflow-x-hidden pb-32">
@@ -422,6 +592,86 @@ export function NourishView({
             onNavigatePreferences={onNavigatePreferences}
           />
         </motion.div>
+
+        {/* Reset today's plan action (rendered only when plan exists) */}
+        {!isPlanEmpty && (
+          <motion.div
+            variants={fadeUp}
+            initial="hidden"
+            animate="show"
+            custom={2.2}
+            className="mt-2.5 flex justify-end px-1"
+          >
+            {isResetConfirmOpen ? (
+              <div
+                role="alertdialog"
+                aria-label="Confirm reset today's plan"
+                className="glass shadow-soft flex items-center gap-2 rounded-2xl border border-white/50 px-3.5 py-1.5 backdrop-blur-md dark:border-white/10"
+              >
+                <span className="text-[11px] font-medium text-foreground/80">
+                  Reset today's plan?
+                </span>
+                <button
+                  type="button"
+                  onClick={handleConfirmReset}
+                  className="text-[11px] font-semibold text-rose-500 transition hover:underline active:scale-95"
+                  aria-label="Confirm reset today's plan"
+                >
+                  Yes, reset
+                </button>
+                <span className="text-muted-foreground/40" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsResetConfirmOpen(false)}
+                  className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground active:scale-95"
+                  aria-label="Cancel reset"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsResetConfirmOpen(true)}
+                className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/75 transition hover:text-foreground active:scale-95"
+                aria-label="Reset today's plan"
+              >
+                <RotateCcw className="h-3 w-3 text-muted-foreground/60" />
+                <span>Reset today's plan</span>
+              </button>
+            )}
+          </motion.div>
+        )}
+
+        {/* Daily Nutrition Summary (rendered only when plan has meals) */}
+        {!isPlanEmpty && (
+          <motion.div variants={fadeUp} initial="hidden" animate="show" custom={2.3}>
+            <DailyNutritionSummary plan={plan} />
+          </motion.div>
+        )}
+
+        {/* Create Today's Plan Action (rendered only when plan is empty) */}
+        {isPlanEmpty && (
+          <motion.div
+            variants={fadeUp}
+            initial="hidden"
+            animate="show"
+            custom={2.5}
+            className="mt-6 flex flex-col items-center justify-center text-center"
+          >
+            <button
+              type="button"
+              onClick={handleCreatePlan}
+              className="bg-gradient-hero shadow-soft flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-medium text-primary-foreground transition-all hover:opacity-95 active:scale-95"
+              aria-label="Create today's plan"
+            >
+              <Sparkles className="h-4 w-4" strokeWidth={1.8} />
+              <span>Create today's plan</span>
+            </button>
+          </motion.div>
+        )}
 
         {/* Meal Sections in Fixed Order: Breakfast, Lunch, Snack, Dinner */}
         <section aria-label="Today's meal plan" className="mt-6 space-y-4">

@@ -6,6 +6,10 @@ declare module "bun:test" {
     toBeNull(): void;
     toBeUndefined(): void;
     toBeDefined(): void;
+    toBeGreaterThan(expected: number): void;
+    toBeGreaterThanOrEqual(expected: number): void;
+    toBeLessThan(expected: number): void;
+    toBeLessThanOrEqual(expected: number): void;
     not: Matchers<T>;
     toThrow(expected?: unknown): void;
   }
@@ -18,4 +22,8 @@ declare module "bun:test" {
   export function afterEach(fn: () => void | Promise<void>): void;
   export function beforeAll(fn: () => void | Promise<void>): void;
   export function afterAll(fn: () => void | Promise<void>): void;
+  export const mock: {
+    (fn?: (...args: unknown[]) => unknown): unknown;
+    module: (moduleName: string, mockFactory: () => unknown) => void;
+  };
 }
