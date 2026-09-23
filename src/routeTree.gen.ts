@@ -26,6 +26,7 @@ import { Route as AuthenticatedJournalRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedCycleRouteImport } from './routes/_authenticated/cycle'
 import { Route as AuthenticatedCompanionRouteImport } from './routes/_authenticated/companion'
+import { Route as AuthenticatedNourishPreferencesRouteImport } from './routes/_authenticated/nourish.preferences'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -112,6 +113,12 @@ const AuthenticatedCompanionRoute = AuthenticatedCompanionRouteImport.update({
   path: '/companion',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNourishPreferencesRoute =
+  AuthenticatedNourishPreferencesRouteImport.update({
+    id: '/nourish/preferences',
+    path: '/nourish/preferences',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AuthenticatedProfileRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/symptoms': typeof AuthenticatedSymptomsRoute
+  '/nourish/preferences': typeof AuthenticatedNourishPreferencesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -148,6 +156,7 @@ export interface FileRoutesByTo {
   '/profile': typeof AuthenticatedProfileRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/symptoms': typeof AuthenticatedSymptomsRoute
+  '/nourish/preferences': typeof AuthenticatedNourishPreferencesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -168,6 +177,7 @@ export interface FileRoutesById {
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/symptoms': typeof AuthenticatedSymptomsRoute
+  '/_authenticated/nourish/preferences': typeof AuthenticatedNourishPreferencesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -188,6 +198,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/settings'
     | '/symptoms'
+    | '/nourish/preferences'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/settings'
     | '/symptoms'
+    | '/nourish/preferences'
   id:
     | '__root__'
     | '/'
@@ -225,6 +237,7 @@ export interface FileRouteTypes {
     | '/_authenticated/profile'
     | '/_authenticated/settings'
     | '/_authenticated/symptoms'
+    | '/_authenticated/nourish/preferences'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -358,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCompanionRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/nourish/preferences': {
+      id: '/_authenticated/nourish/preferences'
+      path: '/nourish/preferences'
+      fullPath: '/nourish/preferences'
+      preLoaderRoute: typeof AuthenticatedNourishPreferencesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
@@ -372,6 +392,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSymptomsRoute: typeof AuthenticatedSymptomsRoute
+  AuthenticatedNourishPreferencesRoute: typeof AuthenticatedNourishPreferencesRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -385,6 +406,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSymptomsRoute: AuthenticatedSymptomsRoute,
+  AuthenticatedNourishPreferencesRoute: AuthenticatedNourishPreferencesRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
