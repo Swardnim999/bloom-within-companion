@@ -30,6 +30,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   NourishView,
   MealCard,
+  MealSwapSheet,
   DailyNutritionSummary,
   calculateDailyNutrition,
   PreferencesBanner,
@@ -100,6 +101,28 @@ describe("Milestone N3 — Today's Nourish Plan UI", () => {
     preparationTimeMinutes: 30,
     tags: ["Comforting", "Protein"],
     createdAt: "2026-09-23T19:30:00.000Z",
+  };
+
+  const mealWithNutrition: MealPlanItem = {
+    ...sampleBreakfast,
+    nutrition: {
+      calories: 310,
+      proteinGrams: 9,
+      carbohydratesGrams: 52,
+      fatGrams: 7,
+      fiberGrams: 8,
+    },
+  };
+
+  const mealWithNutrition2: MealPlanItem = {
+    ...sampleLunch,
+    nutrition: {
+      calories: 420,
+      proteinGrams: 13,
+      carbohydratesGrams: 60,
+      fatGrams: 15,
+      fiberGrams: 11,
+    },
   };
 
   beforeEach(() => {
@@ -706,28 +729,6 @@ describe("Milestone N3 — Today's Nourish Plan UI", () => {
   /* ─── 22. Milestone N4.5 — Nutrition Foundation & Daily Nourishment UI ─── */
 
   describe("22. Milestone N4.5 — Nutrition Foundation & Daily Nourishment UI", () => {
-    const mealWithNutrition: MealPlanItem = {
-      ...sampleBreakfast,
-      nutrition: {
-        calories: 310,
-        proteinGrams: 9,
-        carbohydratesGrams: 52,
-        fatGrams: 7,
-        fiberGrams: 8,
-      },
-    };
-
-    const mealWithNutrition2: MealPlanItem = {
-      ...sampleLunch,
-      nutrition: {
-        calories: 420,
-        proteinGrams: 13,
-        carbohydratesGrams: 60,
-        fatGrams: 15,
-        fiberGrams: 11,
-      },
-    };
-
     it("renders compact nutrition summary on populated meal card when nutrition is present", () => {
       const slotDef = MEAL_SLOT_DEFINITIONS[0]; // breakfast
       const html = renderToStaticMarkup(
@@ -860,6 +861,193 @@ describe("Milestone N3 — Today's Nourish Plan UI", () => {
       );
       expect(htmlReset).not.toContain("Today&#x27;s nourishment");
       expect(htmlReset).toContain("Create today&#x27;s plan");
+    });
+  });
+
+  describe("23. Milestone N5 — Meal Swapping UI & Picker Sheet", () => {
+    it("MealCard renders Swap button when meal is populated and onSwap is provided", () => {
+      const slot = MEAL_SLOT_DEFINITIONS[0]; // breakfast
+      let swappedSlot: string | null = null;
+      const html = renderToStaticMarkup(
+        React.createElement(MealCard, {
+          slot,
+          meal: mealWithNutrition,
+          onSwap: (type) => {
+            swappedSlot = type;
+          },
+        }),
+      );
+
+      expect(html).toContain("Swap");
+      expect(html).toContain('aria-label="Swap breakfast"');
+    });
+
+    it("MealCard does NOT render Swap button when meal slot is empty", () => {
+      const slot = MEAL_SLOT_DEFINITIONS[0];
+      const html = renderToStaticMarkup(
+        React.createElement(MealCard, {
+          slot,
+          meal: null,
+          onSwap: () => {},
+        }),
+      );
+
+      expect(html).not.toContain("Swap");
+      expect(html).not.toContain('aria-label="Swap breakfast"');
+    });
+
+    it("MealSwapSheet renders null when isOpen is false", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MealSwapSheet, {
+          isOpen: false,
+          mealType: "breakfast",
+          currentPlan: null,
+          preferences: DEFAULT_NOURISH_PREFERENCES,
+          onSelectCandidate: () => {},
+          onClose: () => {},
+        }),
+      );
+      expect(html).toBe("");
+    });
+
+    it("MealSwapSheet renders header, subtitle, and alternatives when open", () => {
+      const plan: TodayNourishPlan = {
+        date: todayKey(),
+        breakfast: mealWithNutrition,
+        lunch: null,
+        snack: null,
+        dinner: null,
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MealSwapSheet, {
+          isOpen: true,
+          mealType: "breakfast",
+          currentPlan: plan,
+          preferences: DEFAULT_NOURISH_PREFERENCES,
+          onSelectCandidate: () => {},
+          onClose: () => {},
+        }),
+      );
+
+      expect(html).toContain("Swap your breakfast");
+      expect(html).toContain("Choose something that feels right today.");
+      expect(html).toContain('role="dialog"');
+      expect(html).toContain('aria-modal="true"');
+      expect(html).toContain("Close meal swap");
+
+      // Displays calories and protein on alternative candidates
+      expect(html).toContain("kcal");
+      expect(html).toContain("protein");
+
+      // Strictly does NOT expose internal scoring numbers
+      expect(html).not.toContain("score");
+      expect(html).not.toContain("scored");
+    });
+
+    it("MealSwapSheet strictly excludes the current meal from swap options", () => {
+      const plan: TodayNourishPlan = {
+        date: todayKey(),
+        breakfast: mealWithNutrition,
+        lunch: null,
+        snack: null,
+        dinner: null,
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MealSwapSheet, {
+          isOpen: true,
+          mealType: "breakfast",
+          currentPlan: plan,
+          preferences: DEFAULT_NOURISH_PREFERENCES,
+          onSelectCandidate: () => {},
+          onClose: () => {},
+        }),
+      );
+
+      // mealWithNutrition name is "Warm Oats with Almond Milk & Berries"
+      // Verify it is not offered as an alternative for itself
+      const selectCurrentAria = `Select ${mealWithNutrition.name} as replacement`;
+      expect(html).not.toContain(selectCurrentAria);
+    });
+
+    it("MealSwapSheet strictly excludes allergen-containing meals", () => {
+      const peanutPrefs: NourishPreferences = {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        allergies: ["peanut"],
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MealSwapSheet, {
+          isOpen: true,
+          mealType: "breakfast",
+          currentPlan: null,
+          preferences: peanutPrefs,
+          onSelectCandidate: () => {},
+          onClose: () => {},
+        }),
+      );
+
+      // Verify no peanut breakfast appears
+      expect(html).not.toContain("Classic Poha with Roasted Peanuts");
+    });
+
+    it("MealSwapSheet renders calm empty state when no safe alternative is available", () => {
+      const impossiblePrefs: NourishPreferences = {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        dietaryPreference: "vegan",
+        allergies: [
+          "oats",
+          "rice",
+          "flour",
+          "wheat",
+          "bread",
+          "semolina",
+          "lentil",
+          "moong",
+          "avocado",
+          "chia",
+        ],
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MealSwapSheet, {
+          isOpen: true,
+          mealType: "breakfast",
+          currentPlan: null,
+          preferences: impossiblePrefs,
+          onSelectCandidate: () => {},
+          onClose: () => {},
+        }),
+      );
+
+      expect(html).toContain("No other safe options are available for this meal right now.");
+      expect(html).toContain(
+        "Your dietary preferences or configured allergens gently limit alternative choices.",
+      );
+    });
+
+    it("NourishView renders swap buttons on populated meal slots", () => {
+      clearLocalNourish(testUserId);
+      setTodayPlan(
+        {
+          date: todayKey(),
+          breakfast: mealWithNutrition,
+          lunch: mealWithNutrition2,
+          snack: null,
+          dinner: null,
+        },
+        testUserId,
+      );
+
+      const html = renderToStaticMarkup(React.createElement(NourishView, { userId: testUserId }));
+
+      // Populated slots (breakfast, lunch) have Swap buttons
+      expect(html).toContain('aria-label="Swap breakfast"');
+      expect(html).toContain('aria-label="Swap lunch"');
+      // Empty slots (snack, dinner) do NOT have Swap buttons
+      expect(html).not.toContain('aria-label="Swap snack"');
+      expect(html).not.toContain('aria-label="Swap dinner"');
     });
   });
 });

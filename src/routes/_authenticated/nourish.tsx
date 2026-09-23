@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, Outlet, useChildMatches } from "@tanstack/react-router";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import React, { useState } from "react";
 import {
   ChevronDown,
@@ -14,12 +14,14 @@ import {
   Sun,
   UtensilsCrossed,
   RotateCcw,
+  X,
 } from "lucide-react";
 import {
   useTodayNourishPlan,
   useNourishPreferences,
   getPreferences,
   clearTodayPlan,
+  recordMealSwap,
   todayKey,
   type MealType,
   type MealPlanItem,
@@ -31,7 +33,7 @@ import {
   type NourishWellnessGoal,
   type TodayNourishPlan,
 } from "@/lib/nourish/nourish-store";
-import { generateTodayNourishPlan } from "@/lib/nourish/meal-generator";
+import { generateTodayNourishPlan, getSwapCandidates } from "@/lib/nourish/meal-generator";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/nourish")({
@@ -179,7 +181,15 @@ export const getPreferencesSummary = (preferences: NourishPreferences): string[]
 
 /* ─── Populated & Empty Meal Card Component ──────────────────────────────── */
 
-export function MealCard({ slot, meal }: { slot: MealSlotDefinition; meal: MealPlanItem | null }) {
+export function MealCard({
+  slot,
+  meal,
+  onSwap,
+}: {
+  slot: MealSlotDefinition;
+  meal: MealPlanItem | null;
+  onSwap?: (mealType: MealType) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [showNutritionDetails, setShowNutritionDetails] = useState(false);
 
@@ -232,16 +242,31 @@ export function MealCard({ slot, meal }: { slot: MealSlotDefinition; meal: MealP
           </h3>
         </div>
 
-        {/* Preparation Time (rendered only when provided) */}
-        {typeof meal.preparationTimeMinutes === "number" && meal.preparationTimeMinutes > 0 && (
-          <div
-            className="glass flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-xs"
-            aria-label={`Preparation time: ${meal.preparationTimeMinutes} minutes`}
-          >
-            <Clock className="h-3 w-3 text-petal" strokeWidth={1.8} />
-            <span>{meal.preparationTimeMinutes} min</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {/* Preparation Time (rendered only when provided) */}
+          {typeof meal.preparationTimeMinutes === "number" && meal.preparationTimeMinutes > 0 && (
+            <div
+              className="glass flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-xs"
+              aria-label={`Preparation time: ${meal.preparationTimeMinutes} minutes`}
+            >
+              <Clock className="h-3 w-3 text-petal" strokeWidth={1.8} />
+              <span>{meal.preparationTimeMinutes} min</span>
+            </div>
+          )}
+
+          {/* Swap meal action */}
+          {onSwap && (
+            <button
+              type="button"
+              onClick={() => onSwap(slot.type)}
+              className="glass flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition hover:text-foreground hover:bg-white/60 active:scale-95 dark:hover:bg-white/10"
+              aria-label={`Swap ${slot.label.toLowerCase()}`}
+            >
+              <RotateCcw className="h-3 w-3 text-petal" strokeWidth={1.8} />
+              <span>Swap</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Meal Name & Description */}
@@ -483,6 +508,140 @@ export function DailyNutritionSummary({ plan }: { plan: TodayNourishPlan | null 
   );
 }
 
+/* ─── Milestone N5: Meal Swap Sheet Component ────────────────────────────── */
+
+export function MealSwapSheet({
+  isOpen,
+  mealType,
+  currentPlan,
+  preferences,
+  onSelectCandidate,
+  onClose,
+}: {
+  isOpen: boolean;
+  mealType: MealType | null;
+  currentPlan: TodayNourishPlan | null;
+  preferences: NourishPreferences;
+  onSelectCandidate: (candidate: MealPlanItem) => void;
+  onClose: () => void;
+}) {
+  if (!isOpen || !mealType) return null;
+
+  const candidates = getSwapCandidates(mealType, currentPlan, preferences);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="meal-swap-sheet-title"
+      aria-describedby="meal-swap-sheet-subtitle"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/20 px-3 pb-3 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="glass shadow-float relative flex max-h-[85vh] w-full max-w-md flex-col rounded-3xl border border-white/50 p-5 backdrop-blur-xl dark:border-white/10 sm:p-6"
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between pb-3 border-b border-border/20">
+          <div>
+            <h3
+              id="meal-swap-sheet-title"
+              className="font-display text-lg font-medium capitalize text-foreground"
+            >
+              Swap your {mealType}
+            </h3>
+            <p id="meal-swap-sheet-subtitle" className="mt-0.5 text-xs text-muted-foreground">
+              Choose something that feels right today.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="glass flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95"
+            aria-label="Close meal swap"
+          >
+            <X className="h-4 w-4" strokeWidth={1.8} />
+          </button>
+        </div>
+
+        {/* Candidate Alternatives List */}
+        <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-1">
+          {candidates.length > 0 ? (
+            candidates.map((candidate) => (
+              <button
+                key={candidate.id}
+                type="button"
+                onClick={() => onSelectCandidate(candidate)}
+                className="glass shadow-soft group w-full rounded-2xl border border-white/50 p-3.5 text-left transition-all hover:border-petal/40 hover:bg-white/60 active:scale-[0.99] dark:border-white/10 dark:hover:bg-white/10"
+                aria-label={`Select ${candidate.name} as replacement`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <h4 className="font-display text-sm font-medium text-foreground transition group-hover:text-petal">
+                    {candidate.name}
+                  </h4>
+                  {candidate.nutrition && (
+                    <span className="shrink-0 text-xs font-medium text-peach">
+                      ~{candidate.nutrition.calories} kcal
+                    </span>
+                  )}
+                </div>
+
+                {candidate.description && (
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-2">
+                    {candidate.description}
+                  </p>
+                )}
+
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-muted-foreground/80">
+                    {typeof candidate.preparationTimeMinutes === "number" && (
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3 text-petal" strokeWidth={1.8} />
+                        <span>{candidate.preparationTimeMinutes} min</span>
+                      </span>
+                    )}
+                    {candidate.nutrition && (
+                      <>
+                        <span className="text-muted-foreground/40">·</span>
+                        <span>{candidate.nutrition.proteinGrams}g protein</span>
+                      </>
+                    )}
+                  </div>
+
+                  {Array.isArray(candidate.tags) && candidate.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {candidate.tags.slice(0, 2).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-petal/10 px-2 py-0.5 text-[9px] font-medium text-petal dark:bg-petal/15"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </button>
+            ))
+          ) : (
+            <div className="py-8 text-center" role="status">
+              <Salad className="mx-auto h-8 w-8 text-petal/60" strokeWidth={1.5} />
+              <p className="mt-3 text-sm font-medium text-foreground/85">
+                No other safe options are available for this meal right now.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground/75">
+                Your dietary preferences or configured allergens gently limit alternative choices.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ─── Main Nourish View Component ────────────────────────────────────────── */
 
 export interface NourishViewProps {
@@ -492,6 +651,7 @@ export interface NourishViewProps {
   onNavigatePreferences?: () => void;
   onCreatePlan?: () => void;
   onResetPlan?: () => void;
+  onSwapMeal?: (mealType: MealType, candidate: MealPlanItem) => void;
 }
 
 export function NourishView({
@@ -501,12 +661,14 @@ export function NourishView({
   onNavigatePreferences,
   onCreatePlan,
   onResetPlan,
+  onSwapMeal,
 }: NourishViewProps) {
   const effectiveDateKey = dateKeyProp ?? todayKey();
   const [plan, { setPlan, clearPlan }] = useTodayNourishPlan(effectiveDateKey, userId);
   const [preferences] = useNourishPreferences(userId);
   const displayDate = formatLocalPlanDate(effectiveDateKey);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const [activeSwapSlot, setActiveSwapSlot] = useState<MealType | null>(null);
 
   const isPlanEmpty = !plan || (!plan.breakfast && !plan.lunch && !plan.snack && !plan.dinner);
 
@@ -686,11 +848,38 @@ export function NourishView({
                 animate="show"
                 custom={index + 3}
               >
-                <MealCard slot={slot} meal={mealItem} />
+                <MealCard slot={slot} meal={mealItem} onSwap={() => setActiveSwapSlot(slot.type)} />
               </motion.div>
             );
           })}
         </section>
+
+        {/* Milestone N5: Meal Swap Picker Sheet */}
+        <MealSwapSheet
+          isOpen={activeSwapSlot !== null}
+          mealType={activeSwapSlot}
+          currentPlan={plan}
+          preferences={preferences}
+          onSelectCandidate={(candidate) => {
+            if (!activeSwapSlot || !plan) return;
+            if (onSwapMeal) {
+              onSwapMeal(activeSwapSlot, candidate);
+            } else {
+              const originalMeal = plan[activeSwapSlot];
+              recordMealSwap(
+                {
+                  date: effectiveDateKey,
+                  mealType: activeSwapSlot,
+                  originalMeal,
+                  replacedWith: candidate,
+                },
+                userId,
+              );
+            }
+            setActiveSwapSlot(null);
+          }}
+          onClose={() => setActiveSwapSlot(null)}
+        />
       </main>
     </div>
   );
