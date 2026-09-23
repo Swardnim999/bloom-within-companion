@@ -20,6 +20,7 @@ import { Route as AuthenticatedSymptomsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
+import { Route as AuthenticatedNourishRouteImport } from './routes/_authenticated/nourish'
 import { Route as AuthenticatedMomentsKeptRouteImport } from './routes/_authenticated/moments-kept'
 import { Route as AuthenticatedMeRouteImport } from './routes/_authenticated/me'
 import { Route as AuthenticatedJournalRouteImport } from './routes/_authenticated/journal'
@@ -82,6 +83,11 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNourishRoute = AuthenticatedNourishRouteImport.update({
+  id: '/nourish',
+  path: '/nourish',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedMomentsKeptRoute =
   AuthenticatedMomentsKeptRouteImport.update({
     id: '/moments-kept',
@@ -115,9 +121,9 @@ const AuthenticatedCompanionRoute = AuthenticatedCompanionRouteImport.update({
 } as any)
 const AuthenticatedNourishPreferencesRoute =
   AuthenticatedNourishPreferencesRouteImport.update({
-    id: '/nourish/preferences',
-    path: '/nourish/preferences',
-    getParentRoute: () => AuthenticatedRouteRoute,
+    id: '/preferences',
+    path: '/preferences',
+    getParentRoute: () => AuthenticatedNourishRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/journal': typeof AuthenticatedJournalRoute
   '/me': typeof AuthenticatedMeRoute
   '/moments-kept': typeof AuthenticatedMomentsKeptRoute
+  '/nourish': typeof AuthenticatedNourishRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/journal': typeof AuthenticatedJournalRoute
   '/me': typeof AuthenticatedMeRoute
   '/moments-kept': typeof AuthenticatedMomentsKeptRoute
+  '/nourish': typeof AuthenticatedNourishRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -173,6 +181,7 @@ export interface FileRoutesById {
   '/_authenticated/journal': typeof AuthenticatedJournalRoute
   '/_authenticated/me': typeof AuthenticatedMeRoute
   '/_authenticated/moments-kept': typeof AuthenticatedMomentsKeptRoute
+  '/_authenticated/nourish': typeof AuthenticatedNourishRouteWithChildren
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
     | '/journal'
     | '/me'
     | '/moments-kept'
+    | '/nourish'
     | '/onboarding'
     | '/profile'
     | '/settings'
@@ -213,6 +223,7 @@ export interface FileRouteTypes {
     | '/journal'
     | '/me'
     | '/moments-kept'
+    | '/nourish'
     | '/onboarding'
     | '/profile'
     | '/settings'
@@ -233,6 +244,7 @@ export interface FileRouteTypes {
     | '/_authenticated/journal'
     | '/_authenticated/me'
     | '/_authenticated/moments-kept'
+    | '/_authenticated/nourish'
     | '/_authenticated/onboarding'
     | '/_authenticated/profile'
     | '/_authenticated/settings'
@@ -329,6 +341,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/nourish': {
+      id: '/_authenticated/nourish'
+      path: '/nourish'
+      fullPath: '/nourish'
+      preLoaderRoute: typeof AuthenticatedNourishRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/moments-kept': {
       id: '/_authenticated/moments-kept'
       path: '/moments-kept'
@@ -373,13 +392,24 @@ declare module '@tanstack/react-router' {
     }
     '/_authenticated/nourish/preferences': {
       id: '/_authenticated/nourish/preferences'
-      path: '/nourish/preferences'
+      path: '/preferences'
       fullPath: '/nourish/preferences'
       preLoaderRoute: typeof AuthenticatedNourishPreferencesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      parentRoute: typeof AuthenticatedNourishRoute
     }
   }
 }
+
+interface AuthenticatedNourishRouteChildren {
+  AuthenticatedNourishPreferencesRoute: typeof AuthenticatedNourishPreferencesRoute
+}
+
+const AuthenticatedNourishRouteChildren: AuthenticatedNourishRouteChildren = {
+  AuthenticatedNourishPreferencesRoute: AuthenticatedNourishPreferencesRoute,
+}
+
+const AuthenticatedNourishRouteWithChildren =
+  AuthenticatedNourishRoute._addFileChildren(AuthenticatedNourishRouteChildren)
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedCompanionRoute: typeof AuthenticatedCompanionRoute
@@ -388,11 +418,11 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedJournalRoute: typeof AuthenticatedJournalRoute
   AuthenticatedMeRoute: typeof AuthenticatedMeRoute
   AuthenticatedMomentsKeptRoute: typeof AuthenticatedMomentsKeptRoute
+  AuthenticatedNourishRoute: typeof AuthenticatedNourishRouteWithChildren
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSymptomsRoute: typeof AuthenticatedSymptomsRoute
-  AuthenticatedNourishPreferencesRoute: typeof AuthenticatedNourishPreferencesRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -402,11 +432,11 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedJournalRoute: AuthenticatedJournalRoute,
   AuthenticatedMeRoute: AuthenticatedMeRoute,
   AuthenticatedMomentsKeptRoute: AuthenticatedMomentsKeptRoute,
+  AuthenticatedNourishRoute: AuthenticatedNourishRouteWithChildren,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSymptomsRoute: AuthenticatedSymptomsRoute,
-  AuthenticatedNourishPreferencesRoute: AuthenticatedNourishPreferencesRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
