@@ -356,7 +356,7 @@ export const NOURISH_KEYWORDS = [
 ];
 
 export const NOURISH_REGEX =
-  /\b(meal|meals|food|foods|eat|eating|ate|breakfast|lunch|snack|snacks|dinner|nourish|nourishment|hunger|hungry|appetite|cooking|cook|cooked|recipe|recipes|swap|swapping|swapped|diet|dietary|calories|calorie|protein)\b/;
+  /\b(meal|meals|food|foods|eat|eating|ate|breakfast|lunch|snack|snacks|dinner|nourish|nourishment|hunger|hungry|appetite|cooking|cook|cooked|recipe|recipes|swap|swapping|swapped|diet|dietary|calories|calorie|protein)\b|\bwhat\s+(?:can|should|do)\s+i\s+have\b/i;
 
 export const FOOD_SAFETY_REGEX =
   /\b(?:safe\s+to\s+eat|safe\s+for\s+me|safe\s+for\s+my|allergy-safe|allergy\s+safe|is\s+(?:my\s+)?(?:breakfast|lunch|dinner|snack|meal|food|this|it)\s+safe|can\s+i\s+eat\s+this\s+with\s+(?:my\s+)?allergy|what(?:'s|\s+is)\s+safe\s+(?:for\s+me\s+)?to\s+eat)\b/i;
@@ -765,7 +765,19 @@ function resolveContinuity(
         hasFollowUpPronoun ||
         currentLower.startsWith("why") ||
         currentLower.includes("protein") ||
-        currentLower.includes("calories") ||
+        currentLower.includes("calorie") ||
+        currentLower.includes("ingredient") ||
+        currentLower.includes("fiber") ||
+        currentLower.includes("carb") ||
+        currentLower.includes("fat") ||
+        currentLower.includes("macro") ||
+        currentLower.includes("nutrition") ||
+        currentLower.includes("vegetarian") ||
+        currentLower.includes("vegan") ||
+        currentLower.includes("diet") ||
+        currentLower.includes("recipe") ||
+        currentLower.includes("count") ||
+        currentLower.includes("portion") ||
         currentLower.includes("swap") ||
         currentLower.includes("cook") ||
         currentLower.includes("eat") ||
@@ -775,10 +787,31 @@ function resolveContinuity(
         currentLower.includes("lunch") ||
         currentLower.includes("breakfast") ||
         currentLower.includes("snack") ||
-        currentLower.startsWith("tell me") ||
-        currentLower.startsWith("can you") ||
+        currentLower.startsWith("tell me more") ||
+        currentLower.startsWith("tell me about") ||
+        currentLower.startsWith("can you tell me") ||
         currentLower.startsWith("how much") ||
-        currentLower.startsWith("is that")
+        currentLower.startsWith("how many") ||
+        currentLower.startsWith("and calories") ||
+        currentLower.startsWith("and protein") ||
+        currentLower.startsWith("what about") ||
+        currentLower.startsWith("what is the") ||
+        currentLower.startsWith("what's the") ||
+        currentLower.startsWith("whats the") ||
+        currentLower.startsWith("what are the") ||
+        currentLower.startsWith("whats in") ||
+        currentLower.startsWith("what's in") ||
+        currentLower.startsWith("what is in") ||
+        currentLower.startsWith("is that") ||
+        currentLower.startsWith("is this") ||
+        currentLower.startsWith("is it") ||
+        currentLower.startsWith("does it") ||
+        currentLower.startsWith("does this") ||
+        currentLower.startsWith("what can i have") ||
+        currentLower.startsWith("what should i have") ||
+        currentLower.startsWith("what do i have") ||
+        currentLower.startsWith("what can i eat") ||
+        currentLower.startsWith("what should i eat")
       ) {
         return {
           inheritedSymptoms: [],
@@ -1057,8 +1090,7 @@ export function analyzeIntent(
   const hasNourishTopic =
     hasNourishExplicit ||
     hasFoodSafety ||
-    (continuity.isFollowUp && continuity.inheritedTopics.includes("nourish")) ||
-    (continuity.isFollowUp && activeContext?.topic === "nourish");
+    (continuity.isFollowUp && continuity.inheritedTopics.includes("nourish"));
   if (hasNourishTopic && !mentionedTopics.includes("nourish")) {
     mentionedTopics.push("nourish");
   }

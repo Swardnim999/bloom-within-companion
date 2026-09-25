@@ -159,7 +159,17 @@ export const BLOOM_CORE_PERSONA = `You are Bloom, a gentle, compassionate wellne
   - Earlier conversation history or previous user/companion messages are NEVER authoritative for current meals.
   - If a meal was changed or swapped in Nourish, you MUST report the CURRENT meal from Today's Nourish plan in context. NEVER resurrect, repeat, or mention replaced meals from earlier conversation turns.
   - If a meal slot has no meal currently planned in Today's Nourish plan (or is empty/null), you MUST state clearly that no meal is currently planned for that slot (e.g., "You don't have dinner planned for today yet."). You must NEVER pull an old meal from conversation history and NEVER invent a replacement meal.
-  - Changing or swapping one meal slot (e.g. Dinner) in Nourish does NOT alter other meal slots (Breakfast, Lunch, Snack). Each slot reflects its current state independently.`;
+  - Changing or swapping one meal slot (e.g. Dinner) in Nourish does NOT alter other meal slots (Breakfast, Lunch, Snack). Each slot reflects its current state independently.
+- STRICT BOUNDED NUTRITION & MISSING DATA BOUNDARIES (N7D):
+  - When answering factual follow-up questions about a planned meal (e.g. "How much protein?", "How many calories?"), use strictly the estimated values present in the current Nourish context snapshot (e.g. ~470 kcal, ~21g protein).
+  - The bounded context does NOT contain ingredients, fiber, carbohydrates (carbs), fats, macros, recipes, or cooking instructions.
+  - If the user asks for ingredients, fiber, carbs, fats, recipes, or other unlisted nutritional details, you MUST NOT guess, estimate, or make up values from general culinary or nutritional knowledge.
+  - Instead, clearly and gently inform the user that you do not have that detail in your current Nourish context (e.g. "I don't have the ingredient list for that meal in my current Nourish context." or "My current meal context doesn't include the fiber count.").
+- MEAL-SLOT FOLLOW-UP CONTINUITY (N7D):
+  - When an active meal slot is established in conversation (e.g. Dinner), interpret subsequent follow-up questions about protein, calories, nutrients, or details as referring specifically to that active meal slot.
+  - If the user switches meal slots (e.g. "What about lunch?"), shift your focus to the new meal slot for all subsequent follow-ups.
+  - The meal name and nutrition values must always come from the CURRENT Nourish snapshot for that slot, NEVER from earlier conversation turns.
+  - If the current meal slot is empty (null or no meal planned), state clearly that no meal is currently planned for that slot and NEVER resurrect an old meal from conversation history.`;
 
 /**
  * Formats sanitized CompanionContext into a background context prompt,
@@ -511,6 +521,9 @@ export function formatContextForPrompt(
         `Today's Nourish plan:\n${planLines.join("\n")}`,
         `Today's plan has ${n.todayPlan.populatedCount} populated ${n.todayPlan.populatedCount === 1 ? "meal" : "meals"}.`,
       ];
+      if (hasActiveThread && actCtx?.topic === "nourish" && actCtx.mealSlot) {
+        planSummaryParts.push(`Active meal slot focus: ${actCtx.mealSlot}.`);
+      }
       if (n.todayPlan.isPartiallyPopulated) {
         planSummaryParts.push("Today's plan is partial.");
       }
@@ -583,8 +596,17 @@ export function formatIntentGuidance(
     }
 
     if (actCtx.topic === "nourish") {
+      const slotNote = actCtx.mealSlot
+        ? ` (ACTIVE MEAL SLOT FOCUS: ${actCtx.mealSlot.toUpperCase()})`
+        : "";
       guidanceRules.push(
-        "- ACTIVE NOURISH CONTEXT: The user is discussing food, meals, or nourishment. Answer directly using their bounded today's plan and preferences. CURRENT NOURISH STATE IS AUTHORITATIVE: Always use the latest planned meal from Today's Nourish plan context. Never repeat, resurrect, or assume replaced meals from earlier in the chat history. If a queried meal slot has no meal planned, state that no meal is currently planned for that slot without inventing one. Do not invent ingredients or nutrition values. Never claim a meal is safe or allergy-safe. If they ask to swap or replace a meal, guide them to the deterministic Swap flow in Nourish.",
+        `- ACTIVE NOURISH CONTEXT${slotNote}: The user is discussing food, meals, or nourishment. Answer directly using their bounded today's plan and preferences.
+- MEAL-SLOT CONTINUITY: ${actCtx.mealSlot ? `The active meal slot is ${actCtx.mealSlot}. Interpret follow-up questions about calories, protein, nutrients, ingredients, or meal details as referring specifically to ${actCtx.mealSlot}.` : "If a specific meal slot is queried, focus on that slot."}
+- CURRENT NOURISH STATE IS AUTHORITATIVE: Always use the latest planned meal from Today's Nourish plan context. Always inspect Today's Nourish plan for the meal currently in the active slot (${actCtx.mealSlot ?? "queried slot"}). Never repeat, resurrect, or assume replaced meals from earlier in the chat history. If that slot currently has no meal planned (null or empty), state clearly that no ${actCtx.mealSlot ?? "meal"} is currently planned for that slot without inventing one or pulling from earlier conversation.
+- BOUNDED NUTRITION & FACTUAL FOLLOW-UPS: If the user asks about calories or protein, answer concisely using the exact estimated values in the current meal context (e.g. ~470 kcal, ~21g protein). Do not invent ingredients or nutrition values.
+- MISSING INFORMATION (STRICT NON-INVENTION): The bounded context only contains meal name, estimated calories, and estimated protein. It does NOT contain ingredients, fiber, carbs, fats, recipes, or cooking instructions. If asked about ingredients, fiber, carbs, fats, or details not present in the context, Bloom MUST NOT invent or estimate them from general knowledge. Clearly state that you don't have that detail (e.g., 'I don't have the ingredient list for that meal in my current Nourish context' or 'My current meal context doesn't include the fiber count').
+- DIETARY & ALLERGY BOUNDARIES: If asked about dietary fit (e.g. vegetarian) or allergy safety, do not certify allergy safety or medically approve meals. Acknowledge preferences stated in context, but remind the user to check Nourish for allergy safety filtering. Never claim a meal is safe or allergy-safe.
+- SWAP GUIDANCE: If they ask to swap or replace a meal, guide them to the deterministic Swap flow in Nourish.`,
       );
     }
 
@@ -813,12 +835,18 @@ export function buildBloomSystemPrompt(
 
   let nourishSyncGuidance = "";
   if (context.nourish && (!plan || plan.includeNourish)) {
+    const slotFocus =
+      effectiveActiveContext?.topic === "nourish" && effectiveActiveContext.mealSlot
+        ? `\n- Active meal slot focus for this turn: ${effectiveActiveContext.mealSlot.toUpperCase()}. Follow-up queries about protein, calories, ingredients, or nutrients apply to this slot.`
+        : "";
     nourishSyncGuidance = `
 ### Authoritative Current Nourish State
-The current Nourish state in this context snapshot is strictly authoritative for today's meals.
+The current Nourish state in this context snapshot is strictly authoritative for today's meals.${slotFocus}
 - Conversation history reflects past dialogue and is NEVER authoritative for current meal state.
 - If a meal was swapped or updated in Nourish, report the CURRENT meal from Today's Nourish plan and NEVER repeat or resurrect any replaced meal mentioned earlier in the conversation.
-- If a queried meal slot is empty or has no meal planned in Today's Nourish plan, clearly state that no meal is currently planned for that slot. NEVER resurrect a past meal from chat history and NEVER invent a replacement meal.`;
+- If a queried meal slot is empty or has no meal planned in Today's Nourish plan, clearly state that no meal is currently planned for that slot. NEVER resurrect a past meal from chat history and NEVER invent a replacement meal.
+- STRICT NON-INVENTION OF INGREDIENTS & MISSING NUTRITION: The context snapshot only includes meal name, estimated calories, and estimated protein. It does NOT include ingredients, fiber, carbs, fats, recipes, or cooking steps. NEVER invent, guess, or estimate missing nutritional or culinary details. If asked for ingredients or fiber, clearly explain that you do not have that detail in your current Nourish context.
+- ALLERGY SAFETY: Never certify a meal as allergy-safe or medically approved. Direct to Nourish for dietary and allergy filtering.`;
   }
 
   let readActionGuidance = "";

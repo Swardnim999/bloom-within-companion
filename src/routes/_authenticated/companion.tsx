@@ -44,6 +44,7 @@ import { matchWriteActionIntent, getWriteConfirmationPrompt } from "@/lib/compan
 import { executeCompanionWriteAction } from "@/lib/companion/write-action-executor";
 import type { CompanionNavScreen, CompanionActionProposal } from "@/lib/companion/actions";
 import { useCompanionConversation, type ChatMessage } from "@/lib/companion/conversation-store";
+import { CompanionMarkdown } from "@/components/companion-markdown";
 
 export const Route = createFileRoute("/_authenticated/companion")({
   component: CompanionScreen,
@@ -593,7 +594,11 @@ function CompanionScreen() {
                           <span>Bloom Companion</span>
                         </div>
                       )}
-                      <p className="whitespace-pre-wrap">{msg.text}</p>
+                      {isUser ? (
+                        <p className="whitespace-pre-wrap">{msg.text}</p>
+                      ) : (
+                        <CompanionMarkdown text={msg.text} />
+                      )}
                       {msg.navAction && (
                         <div className="mt-2.5">
                           <button

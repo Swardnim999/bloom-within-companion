@@ -261,12 +261,7 @@ export function analyzeRelevance(
   const hasFoodSafety =
     isFoodSafetyInquiry(currentLower) || intent.mentionedTopics.includes("food_safety");
   const hasNourishTopic =
-    intent.mentionedTopics.includes("nourish") ||
-    hasFoodSafety ||
-    NOURISH_REGEX.test(currentLower) ||
-    (isContextActive(activeContext ?? null) &&
-      activeContext?.topic === "nourish" &&
-      !intent.shiftedTopic);
+    intent.mentionedTopics.includes("nourish") || hasFoodSafety || NOURISH_REGEX.test(currentLower);
 
   // Synchronize matched topics
   const matchedTopics: string[] = [];

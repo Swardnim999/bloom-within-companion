@@ -329,6 +329,27 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         };
       }
 
+      /* 7c. Determine Effective Active Context with Immediate Meal-Slot Focus */
+      const slotInMsg = extractMealType(data.message);
+      const effectiveActiveContext: ActiveConversationContext | null = validatedActiveContext
+        ? {
+            ...validatedActiveContext,
+            mealSlot:
+              (validatedActiveContext.topic === "nourish" || relevancePlan.includeNourish) &&
+              slotInMsg
+                ? slotInMsg
+                : (validatedActiveContext.mealSlot ?? slotInMsg ?? null),
+          }
+        : slotInMsg && relevancePlan.includeNourish
+          ? {
+              source: null,
+              surface: null,
+              topic: "nourish",
+              mealSlot: slotInMsg,
+              activeForTurns: 1,
+            }
+          : null;
+
       /* 8. Provider Execution (with sanitized read action grounding or fallback) */
       let reply: string;
       try {
@@ -338,7 +359,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           history: data.history,
           context: sanitizedContext,
           relevancePlan,
-          activeContext: validatedActiveContext,
+          activeContext: effectiveActiveContext,
           readActionResult: executedActionResult,
         });
       } catch (providerError) {
@@ -371,35 +392,42 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         } else {
           nextActiveContext = null;
         }
-      } else if (validatedActiveContext && isContextActive(validatedActiveContext)) {
+      } else if (effectiveActiveContext && isContextActive(effectiveActiveContext)) {
         // If explicit topic shift occurred, update the active topic
         const topicUpdated = relevancePlan.shiftedTopic
           ? updateActiveTopic(
-              validatedActiveContext,
+              effectiveActiveContext,
               relevancePlan.shiftedTopic as ActiveConversationTopic,
             )
-          : validatedActiveContext;
+          : effectiveActiveContext;
         if (topicUpdated) {
-          const slotInMsg = extractMealType(data.message);
+          const isSlotSwitch =
+            topicUpdated.topic === "nourish" &&
+            slotInMsg &&
+            validatedActiveContext?.mealSlot &&
+            slotInMsg !== validatedActiveContext.mealSlot;
+
           const contextWithSlot: ActiveConversationContext = {
             ...topicUpdated,
             mealSlot:
               topicUpdated.topic === "nourish" && slotInMsg
                 ? slotInMsg
                 : (topicUpdated.mealSlot ?? null),
+            activeForTurns: isSlotSwitch ? 1 : topicUpdated.activeForTurns,
           };
           // Advance turn count (expires to null after MAX_ACTIVE_TURNS = 3)
-          nextActiveContext = advanceActiveContextTurns(contextWithSlot);
+          nextActiveContext = isSlotSwitch
+            ? contextWithSlot
+            : advanceActiveContextTurns(contextWithSlot);
         } else {
           nextActiveContext = null;
         }
       } else if (relevancePlan.includeNourish) {
-        const slotInMsg = extractMealType(data.message);
         nextActiveContext = {
           source: null,
           surface: null,
           topic: "nourish",
-          mealSlot: slotInMsg ?? validatedActiveContext?.mealSlot ?? null,
+          mealSlot: slotInMsg ?? null,
           activeForTurns: 1,
         };
       }

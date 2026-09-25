@@ -137,7 +137,6 @@ const SWAP_TRIGGERS = [
   /\b(?:change|changing)\b/i,
   /\b(?:another|different|alternative)\b/i,
   /\bsomething\s+else\b/i,
-  /\bwhat\s+(?:else\s+can\s+i|can\s+i)\s+(?:eat|have)\b/i,
   /\b(?:give\s+me|find|get|show\s+me|choose|need|want)\s+(?:another|a\s+different|an\s+alternative)\b/i,
 ];
 
@@ -145,8 +144,9 @@ const SWAP_TRIGGERS = [
 const FACTUAL_INQUIRY_STARTS = [
   /^what(?:'s|\s+is)\s+(?:for|in)\s+/i,
   /^what\s+did\s+i\s+(?:have|eat|plan)\b/i,
-  /^what\s+do\s+i\s+have\s+(?:for|planned)\b/i,
-  /^what\s+(?:should|can)\s+i\s+eat\s+(?:for\s+)?(?:breakfast|lunch|snack|dinner)\b/i,
+  /^what\s+do\s+i\s+have\b/i,
+  /^what\s+(?:should|can)\s+i\s+(?:eat|have)\b/i,
+  /^what\s+about\s+(?:breakfast|lunch|snack|dinner)\b/i,
   /^how\s+much\s+protein\b/i,
   /^how\s+many\s+calories\b/i,
   /^is\s+(?:my\s+)?(?:breakfast|lunch|snack|dinner)\s+safe\b/i,
@@ -161,20 +161,33 @@ export function isSwapIntent(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
 
-  // 1. Check if it's purely a factual/informational inquiry without swap verbs
+  // 1. Explicit swap/change words must be present to even consider swap intent
+  const hasSwapWord =
+    /\b(?:swap|swapping|swapped|replace|replacing|replacement|substitute|substituting|substitution|switch|switching|change|changing|another|different|alternative|something\s+else)\b/i.test(
+      trimmed,
+    );
+
+  if (!hasSwapWord) {
+    return false;
+  }
+
+  // 2. Pure factual/informational inquiries that may mention a swap word in non-actionable way
   for (const pattern of FACTUAL_INQUIRY_STARTS) {
     if (pattern.test(trimmed)) {
-      // If it starts like "what's for dinner", verify it doesn't also contain explicit replacement words
-      const hasExplicitSwapVerb = /\b(?:swap|replace|substitute|switch|alternative)\b/i.test(
-        trimmed,
-      );
-      if (!hasExplicitSwapVerb) {
+      const hasActionableSwapRequest =
+        /\b(?:can\s+i|please|let's|lets|want\s+to|like\s+to|give\s+me|need\s+to)\s+(?:swap|replace|change|switch|substitute)\b/i.test(
+          trimmed,
+        ) ||
+        /\b(?:another|different|new)\s+(?:one|meal|option|breakfast|lunch|snack|dinner)\b/i.test(
+          trimmed,
+        );
+      if (!hasActionableSwapRequest) {
         return false;
       }
     }
   }
 
-  // 2. Check for explicit swap triggers
+  // 3. Check for explicit swap triggers
   return SWAP_TRIGGERS.some((regex) => regex.test(trimmed));
 }
 
