@@ -16,6 +16,8 @@
  */
 
 import type { BloomEvent, BloomEventType } from "./events";
+import { normalizeSymptom } from "@/lib/symptom-catalog";
+import type { ContextualBloomActionId } from "./contextual-actions";
 
 /* ─── Types ──────────────────────────────────────────────────────────── */
 
@@ -25,6 +27,8 @@ export type BloomInterventionCategory =
   | "cycle_transition"
   | "journal_reflection"
   | "symptom_support"
+  | "emotional_support"
+  | "positive_acknowledgment"
   | "mood_presence"
   | "wellness_milestone"
   | "none";
@@ -42,6 +46,8 @@ export interface BloomInterventionDecision {
   reason: string;
   /** Timestamp when the decision was made */
   timestamp: number;
+  /** Optional deterministic action intent (e.g. "talk_it_through", "stay_with_it", or null) */
+  action?: ContextualBloomActionId | null;
   /** Minimal, non-sensitive context for future rendering */
   metadata?: {
     dateKey?: string;
@@ -49,6 +55,7 @@ export interface BloomInterventionDecision {
     subType?: string;
     dominantMood?: string;
     glasses?: number;
+    action?: ContextualBloomActionId | null;
   };
 }
 
@@ -71,28 +78,58 @@ export const DEFAULT_GLOBAL_COOLDOWN_MS = 30_000; // 30 seconds minimum between 
 export const DEFAULT_CATEGORY_COOLDOWN_MS = 120_000; // 2 minutes between same category interventions
 export const DEFAULT_BURST_WINDOW_MS = 10_000; // 10 seconds burst window
 
-// Challenging symptoms that warrant a supportive micro-interaction
-const CHALLENGING_SYMPTOMS = new Set([
-  "headache",
-  "migraine",
+// A. Active physical symptoms warranting micro symptom support ("talk_it_through")
+export const ACTIVE_PHYSICAL_SYMPTOMS = new Set([
   "cramps",
-  "abdominal pain",
+  "headache",
+  "lower back ache",
   "nausea",
   "fatigue",
+  "tender breasts",
+  "bloating",
+  "dizziness",
+  // Legacy / backward-compatible physical symptoms
+  "backache",
+  "migraine",
+  "abdominal pain",
   "exhaustion",
   "insomnia",
-  "bloating",
-  "backache",
-  "brain fog",
   "joint pain",
-  "tender breasts",
+  "brain fog",
 ]);
 
-// Vulnerable moods that warrant a supportive micro-interaction
-const VULNERABLE_MOODS = new Set(["low", "heavy", "tender", "overwhelmed", "anxious"]);
+// Internal alias preserving backward compatibility
+export const CHALLENGING_SYMPTOMS = ACTIVE_PHYSICAL_SYMPTOMS;
+
+// B. Low-acuity / sensitive physical symptoms that remain silent individually
+export const SILENT_PHYSICAL_SYMPTOMS = new Set(["acne", "cravings"]);
+
+// C. Vulnerable emotional symptoms warranting micro emotional support ("talk_it_through")
+export const ACTIVE_EMOTIONAL_SYMPTOMS = new Set([
+  "anxious",
+  "overwhelmed",
+  "tearful",
+  "lonely",
+  "irritable",
+]);
+
+// D. Positive emotional symptoms warranting quiet non-actionable micro acknowledgment (no action)
+export const POSITIVE_EMOTIONAL_SYMPTOMS = new Set(["joyful", "grateful"]);
+
+// E. Silent emotional symptoms that remain intentionally silent
+export const SILENT_EMOTIONAL_SYMPTOMS = new Set(["hopeful"]);
+
+// F. Vulnerable moods warranting gentle micro presence ("stay_with_it")
+export const VULNERABLE_MOODS = new Set(["low", "heavy", "tender"]);
+
+// G. Positive moods warranting quiet non-actionable micro acknowledgment (no action)
+export const POSITIVE_MOODS = new Set(["radiant", "blooming"]);
+
+// H. Equanimous moods that remain completely silent
+export const SILENT_MOODS = new Set(["calm", "reflective"]);
 
 // Hydration milestones that warrant a wellness encouragement
-const HYDRATION_MILESTONES = new Set([6, 8, 10]);
+export const HYDRATION_MILESTONES = new Set([6, 8, 10]);
 
 /* ─── Ephemeral In-Memory State ───────────────────────────────────────── */
 
@@ -160,6 +197,7 @@ export interface EvaluatedRule {
   level: BloomInterventionLevel;
   category: BloomInterventionCategory;
   reason: string;
+  action?: ContextualBloomActionId | null;
   metadata?: BloomInterventionDecision["metadata"];
 }
 
@@ -175,7 +213,8 @@ export function evaluateEventRule(event: BloomEvent): EvaluatedRule {
         level: "nudge",
         category: "cycle_transition",
         reason: "period_start_transition",
-        metadata: { dateKey: event.dateKey },
+        action: "explore_phase",
+        metadata: { dateKey: event.dateKey, action: "explore_phase" },
       };
 
     /* 2. Period Ended — Cycle transition */
@@ -184,7 +223,8 @@ export function evaluateEventRule(event: BloomEvent): EvaluatedRule {
         level: "micro",
         category: "cycle_transition",
         reason: "period_end_transition",
-        metadata: { dateKey: event.dateKey },
+        action: null,
+        metadata: { dateKey: event.dateKey, action: null },
       };
 
     /* 3. Journal Saved — Quiet acknowledgment of reflection */
@@ -193,9 +233,11 @@ export function evaluateEventRule(event: BloomEvent): EvaluatedRule {
         level: "micro",
         category: "journal_reflection",
         reason: "journal_reflection_saved",
+        action: "reflect_with_bloom",
         metadata: {
           dateKey: event.dateKey,
           dominantMood: event.mood ?? undefined,
+          action: "reflect_with_bloom",
         },
       };
 
@@ -205,29 +247,60 @@ export function evaluateEventRule(event: BloomEvent): EvaluatedRule {
         level: "micro",
         category: "wellness_milestone",
         reason: "restful_day_achieved",
-        metadata: { dateKey: event.dateKey },
+        action: null,
+        metadata: { dateKey: event.dateKey, action: null },
       };
 
     /* 5. Mood Logged */
     case "mood_logged": {
-      const lower = event.mood.toLowerCase();
-      // Only vulnerable or heavy moods warrant a gentle presence
+      const lower = event.mood.toLowerCase().trim();
+
+      // Vulnerable moods warrant gentle presence with stay_with_it action
       if (VULNERABLE_MOODS.has(lower)) {
         return {
           level: "micro",
           category: "mood_presence",
           reason: "vulnerable_mood_logged",
+          action: "stay_with_it",
           metadata: {
             dateKey: event.dateKey,
             dominantMood: event.mood,
+            action: "stay_with_it",
           },
         };
       }
-      // Calm, radiant, or ordinary moods remain silent to avoid chatty disruption
+
+      // Positive moods receive quiet non-actionable micro acknowledgment
+      if (POSITIVE_MOODS.has(lower)) {
+        return {
+          level: "micro",
+          category: "positive_acknowledgment",
+          reason: "positive_mood_logged",
+          action: null,
+          metadata: {
+            dateKey: event.dateKey,
+            dominantMood: event.mood,
+            action: null,
+          },
+        };
+      }
+
+      // Equanimous moods (calm, reflective) remain completely silent
+      if (SILENT_MOODS.has(lower)) {
+        return {
+          level: "none",
+          category: "none",
+          reason: "equanimous_mood_silent",
+          action: null,
+        };
+      }
+
+      // Any other unknown/unspecified mood remains silent
       return {
         level: "none",
         category: "none",
         reason: "ordinary_mood_silent",
+        action: null,
       };
     }
 
@@ -238,75 +311,138 @@ export function evaluateEventRule(event: BloomEvent): EvaluatedRule {
           level: "none",
           category: "none",
           reason: "empty_symptoms_silent",
+          action: null,
         };
       }
 
-      // Check if any challenging symptoms were logged
-      const challenging = event.symptoms.filter((s) => CHALLENGING_SYMPTOMS.has(s.toLowerCase()));
+      // Canonical normalization via N8B resolver
+      const normalizedList = event.symptoms.map((s) => normalizeSymptom(s).toLowerCase().trim());
 
-      if (challenging.length > 0) {
+      // 1. Active physical symptoms warrant micro symptom support ("talk_it_through")
+      const activePhysical = normalizedList.filter((s) => ACTIVE_PHYSICAL_SYMPTOMS.has(s));
+      if (activePhysical.length > 0) {
         return {
           level: "micro",
           category: "symptom_support",
           reason: "challenging_symptoms_logged",
+          action: "talk_it_through",
           metadata: {
             dateKey: event.dateKey,
-            itemCount: challenging.length,
-            subType: challenging[0],
+            itemCount: activePhysical.length,
+            subType: activePhysical[0],
+            action: "talk_it_through",
           },
         };
       }
 
-      // If multiple mild symptoms were logged, offer a small presence
+      // 2. Active emotional symptoms warrant micro emotional support ("talk_it_through")
+      const activeEmotional = normalizedList.filter((s) => ACTIVE_EMOTIONAL_SYMPTOMS.has(s));
+      if (activeEmotional.length > 0) {
+        return {
+          level: "micro",
+          category: "emotional_support",
+          reason: "vulnerable_emotional_symptom_logged",
+          action: "talk_it_through",
+          metadata: {
+            dateKey: event.dateKey,
+            itemCount: activeEmotional.length,
+            subType: activeEmotional[0],
+            action: "talk_it_through",
+          },
+        };
+      }
+
+      // 3. Positive emotional symptoms warrant quiet non-actionable micro acknowledgment (no action)
+      const positiveEmotional = normalizedList.filter((s) => POSITIVE_EMOTIONAL_SYMPTOMS.has(s));
+      if (positiveEmotional.length > 0) {
+        return {
+          level: "micro",
+          category: "positive_acknowledgment",
+          reason: "positive_emotional_symptom_logged",
+          action: null,
+          metadata: {
+            dateKey: event.dateKey,
+            itemCount: positiveEmotional.length,
+            subType: positiveEmotional[0],
+            action: null,
+          },
+        };
+      }
+
+      // 4. Low-acuity / sensitive physical symptoms: intentionally silent
+      if (normalizedList.every((s) => SILENT_PHYSICAL_SYMPTOMS.has(s))) {
+        return {
+          level: "none",
+          category: "none",
+          reason: "sensitive_physical_symptom_silent",
+          action: null,
+        };
+      }
+
+      // 5. Silent emotional symptoms (hopeful): intentionally silent
+      if (normalizedList.every((s) => SILENT_EMOTIONAL_SYMPTOMS.has(s))) {
+        return {
+          level: "none",
+          category: "none",
+          reason: "silent_emotional_symptom",
+          action: null,
+        };
+      }
+
+      // 6. If multiple mild symptoms were logged, offer a small presence
       if (event.symptoms.length >= 3) {
         return {
           level: "micro",
           category: "symptom_support",
           reason: "multiple_symptoms_cluster",
+          action: "talk_it_through",
           metadata: {
             dateKey: event.dateKey,
             itemCount: event.symptoms.length,
+            action: "talk_it_through",
           },
         };
       }
 
-      // 1-2 mild symptoms remain silent
+      // 7. 1-2 mild symptoms remain silent
       return {
         level: "none",
         category: "none",
         reason: "mild_symptoms_silent",
+        action: null,
       };
     }
 
     /* 7. Self Care Logged */
     case "self_care_logged": {
-      // Individual self-care activities remain silent; restful_day_logged celebrates the milestone
       return {
         level: "none",
         category: "none",
         reason: "self_care_silent",
+        action: null,
       };
     }
 
     /* 8. Hydration Logged */
     case "hydration_logged": {
-      // Meaningful daily targets (e.g. 6 or 8 glasses) warrant a gentle milestone micro-moment
       if (HYDRATION_MILESTONES.has(event.glasses)) {
         return {
           level: "micro",
           category: "wellness_milestone",
           reason: "hydration_target_met",
+          action: null,
           metadata: {
             dateKey: event.dateKey,
             glasses: event.glasses,
+            action: null,
           },
         };
       }
-      // Incremental water logging remains silent
       return {
         level: "none",
         category: "none",
         reason: "routine_hydration_silent",
+        action: null,
       };
     }
 
@@ -315,6 +451,7 @@ export function evaluateEventRule(event: BloomEvent): EvaluatedRule {
         level: "none",
         category: "none",
         reason: "unknown_event_silent",
+        action: null,
       };
   }
 }
@@ -357,6 +494,7 @@ export function processBloomEvent(
       eventType: event.type,
       reason: rule.reason,
       timestamp: now,
+      action: null,
     };
   }
 
@@ -369,6 +507,7 @@ export function processBloomEvent(
       eventType: event.type,
       reason: rule.reason,
       timestamp: now,
+      action: rule.action ?? null,
       metadata: rule.metadata,
     };
     state.decisionHistory.push(decision);
@@ -389,6 +528,7 @@ export function processBloomEvent(
       eventType: event.type,
       reason: "duplicate_event_suppressed",
       timestamp: now,
+      action: null,
     };
   }
 
@@ -403,6 +543,7 @@ export function processBloomEvent(
         eventType: event.type,
         reason: "burst_suppressed",
         timestamp: now,
+        action: null,
       };
     }
 
@@ -414,6 +555,7 @@ export function processBloomEvent(
         eventType: event.type,
         reason: "global_cooldown_active",
         timestamp: now,
+        action: null,
       };
     }
   }
@@ -428,6 +570,7 @@ export function processBloomEvent(
       eventType: event.type,
       reason: "category_cooldown_active",
       timestamp: now,
+      action: null,
     };
   }
 
@@ -444,6 +587,7 @@ export function processBloomEvent(
     eventType: event.type,
     reason: rule.reason,
     timestamp: now,
+    action: rule.action ?? null,
     metadata: rule.metadata,
   };
 

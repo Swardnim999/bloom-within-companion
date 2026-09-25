@@ -76,7 +76,48 @@ const LEGACY_CATEGORY_OF = new Map<string, SymptomCategory>([
   ["tender", "emotional"],
 ]);
 
+/**
+ * Explicit aliases mapping legacy or alternative symptom names to canonical catalog identifiers.
+ * Strictly deterministic naming consistency mappings without medical interpretation.
+ */
+export const SYMPTOM_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  backache: "lower back ache",
+  "lower back pain": "lower back ache",
+  "back pain": "lower back ache",
+});
+
+const CANONICAL_SYMPTOMS = new Map<string, string>(ALL_SYMPTOMS.map((s) => [s.toLowerCase(), s]));
+
+/**
+ * Deterministic normalizer resolving symptom aliases and casing variations
+ * to their canonical catalog identifiers.
+ *
+ * Guarantees:
+ * - Canonical catalog items remain canonical ("lower back ache" -> "lower back ache").
+ * - Approved aliases map to canonical catalog values ("backache" -> "lower back ache").
+ * - Unknown symptoms remain completely unchanged ("some unknown symptom" -> "some unknown symptom").
+ * - Pure function, deterministic, side-effect free, zero mutation.
+ * - Zero fuzzy matching, zero LLM calls, zero medical interpretations.
+ */
+export function normalizeSymptom(symptom: string): string {
+  if (typeof symptom !== "string") return symptom;
+  const trimmed = symptom.trim();
+  const lower = trimmed.toLowerCase();
+
+  const aliasMatch = SYMPTOM_ALIASES[lower];
+  if (aliasMatch) {
+    return aliasMatch;
+  }
+
+  const canonicalMatch = CANONICAL_SYMPTOMS.get(lower);
+  if (canonicalMatch) {
+    return canonicalMatch;
+  }
+
+  return symptom;
+}
+
 export function categorizeSymptom(s: string): SymptomCategory {
-  const key = s.toLowerCase();
+  const key = normalizeSymptom(s).toLowerCase();
   return CATEGORY_OF.get(key) ?? LEGACY_CATEGORY_OF.get(key) ?? "physical";
 }

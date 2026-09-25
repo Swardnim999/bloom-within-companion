@@ -65,6 +65,20 @@ export function getContextualActionForEvent(
     return null;
   }
 
+  // Positive states have NO Companion action requirement
+  if (
+    decision.category === "positive_acknowledgment" ||
+    decision.action === null ||
+    decision.metadata?.action === null
+  ) {
+    return null;
+  }
+
+  // Explicit decision action takes precedence
+  if (decision.action && CONTEXTUAL_ACTION_MAP[decision.action]) {
+    return CONTEXTUAL_ACTION_MAP[decision.action];
+  }
+
   switch (decision.eventType) {
     case "symptom_logged":
       return CONTEXTUAL_ACTION_MAP.talk_it_through;

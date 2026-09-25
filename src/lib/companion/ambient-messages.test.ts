@@ -125,11 +125,11 @@ describe("Milestone 1F-D — Contextual Micro-Responses", () => {
       }
     });
 
-    it("returns null copy for ordinary moods because 1F-B suppresses them", () => {
+    it("returns null copy for equanimous moods because silence policy suppresses them", () => {
       const event: BloomEvent = {
         type: "mood_logged",
         timestamp: Date.now(),
-        mood: "radiant",
+        mood: "calm",
       };
       const decision = processBloomEvent(event, { ignoreCooldowns: true });
       expect(decision.shouldIntervene).toBe(false);

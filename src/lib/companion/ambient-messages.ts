@@ -17,6 +17,7 @@
 import type { BloomEvent } from "./events";
 import type { BloomInterventionDecision } from "./intervention";
 import { getContextualActionForEvent, type ContextualBloomActionId } from "./contextual-actions";
+import { normalizeSymptom } from "@/lib/symptom-catalog";
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
 
@@ -85,7 +86,8 @@ export function getSymptomCallerMessage(symptomOrCluster: string, isCluster = fa
     return "That's a lot to keep track of today. I've got the check-in. 🌸";
   }
 
-  const normalized = symptomOrCluster.toLowerCase().trim();
+  const rawLower = symptomOrCluster.toLowerCase().trim();
+  const normalized = normalizeSymptom(symptomOrCluster).toLowerCase().trim();
   switch (normalized) {
     case "headache":
       return "Headache noted. Take care of yourself today. 🌸";
@@ -103,8 +105,10 @@ export function getSymptomCallerMessage(symptomOrCluster: string, isCluster = fa
       return "Sleep wasn't easy. Go as gently as you need to today. 🌸";
     case "bloating":
       return "Bloating noted. Giving your body room to just be today. 🌸";
-    case "backache":
-      return "Backache noted. Hoping you find a comfortable rhythm today. 🌸";
+    case "lower back ache":
+      return rawLower === "backache"
+        ? "Backache noted. Hoping you find a comfortable rhythm today. 🌸"
+        : "Lower back ache noted. Hoping you find a comfortable rhythm today. 🌸";
     case "brain fog":
       return "Brain fog noted. No rush on anything today. 🌸";
     case "joint pain":

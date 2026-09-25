@@ -162,7 +162,7 @@ describe("Milestone 1F-B — Ambient Bloom Intervention Engine", () => {
       expect(decision.reason).toBe("routine_hydration_silent");
     });
 
-    it("remains silent for calm, radiant, or ordinary moods to avoid conversational clutter", () => {
+    it("remains silent for calm, reflective, or ordinary moods to avoid conversational clutter", () => {
       const calmEvent: MoodLoggedEvent = {
         type: "mood_logged",
         timestamp: 1000,
@@ -172,18 +172,18 @@ describe("Milestone 1F-B — Ambient Bloom Intervention Engine", () => {
 
       expect(calmDecision.shouldIntervene).toBe(false);
       expect(calmDecision.level).toBe("none");
-      expect(calmDecision.reason).toBe("ordinary_mood_silent");
+      expect(calmDecision.reason).toBe("equanimous_mood_silent");
 
-      const radiantEvent: MoodLoggedEvent = {
+      const reflectiveEvent: MoodLoggedEvent = {
         type: "mood_logged",
         timestamp: 2000,
-        mood: "radiant",
+        mood: "reflective",
       };
-      const radiantDecision = processBloomEvent(radiantEvent, { now: 2000 });
+      const reflectiveDecision = processBloomEvent(reflectiveEvent, { now: 2000 });
 
-      expect(radiantDecision.shouldIntervene).toBe(false);
-      expect(radiantDecision.level).toBe("none");
-      expect(radiantDecision.reason).toBe("ordinary_mood_silent");
+      expect(reflectiveDecision.shouldIntervene).toBe(false);
+      expect(reflectiveDecision.level).toBe("none");
+      expect(reflectiveDecision.reason).toBe("equanimous_mood_silent");
     });
 
     it("remains silent for empty symptoms or single mild symptom", () => {

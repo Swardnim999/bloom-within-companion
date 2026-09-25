@@ -17,6 +17,7 @@
 
 import type { BloomEvent, BloomEventType } from "./events";
 import type { BloomInterventionDecision } from "./intervention";
+import { normalizeSymptom } from "@/lib/symptom-catalog";
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
 
@@ -304,7 +305,8 @@ export function createAmbientHandoff(
           ? event.symptoms.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
           : [];
       const subType =
-        decision.metadata?.subType ?? (symptomsList.length > 0 ? symptomsList[0] : "symptom");
+        decision.metadata?.subType ??
+        (symptomsList.length > 0 ? normalizeSymptom(symptomsList[0]) : "symptom");
       return Object.freeze({
         source: "ambient_bloom",
         eventType: "symptom_logged",
@@ -520,9 +522,10 @@ export function getCompanionHandoffOpening(handoff: CompanionHandoffContext): st
         return "I noticed you logged several symptoms today. 🌸\nHow are you feeling right now?";
       }
 
-      const symptom = (handoff.subType || (handoff.symptoms && handoff.symptoms[0]) || "")
+      const rawSymptom = (handoff.subType || (handoff.symptoms && handoff.symptoms[0]) || "")
         .toLowerCase()
         .trim();
+      const symptom = normalizeSymptom(rawSymptom);
 
       if (symptom === "cramps") {
         return "I noticed you logged cramps today. 🌸\nHow are you doing?";
