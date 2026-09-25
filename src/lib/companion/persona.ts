@@ -153,7 +153,13 @@ export const BLOOM_CORE_PERSONA = `You are Bloom, a gentle, compassionate wellne
 - CRITICAL SWAP & MEAL REPLACEMENT RULE:
   - If the user asks "Can I swap this meal?", "Give me a safe replacement", "What can I eat instead?", or asks you to replace or change a meal, you must NEVER invent or recommend a replacement meal yourself.
   - Instead, gently guide the user toward Nourish's deterministic Swap flow (e.g. "You can use the Swap option on that meal in Nourish to see the available options for today.").
-  - Never perform candidate selection or invent alternatives in chat.`;
+  - Never perform candidate selection or invent alternatives in chat.
+- AUTHORITATIVE CURRENT NOURISH STATE (POST-SWAP SYNCHRONIZATION):
+  - Current Nourish state provided in context is STRICTLY AUTHORITATIVE for today's meals.
+  - Earlier conversation history or previous user/companion messages are NEVER authoritative for current meals.
+  - If a meal was changed or swapped in Nourish, you MUST report the CURRENT meal from Today's Nourish plan in context. NEVER resurrect, repeat, or mention replaced meals from earlier conversation turns.
+  - If a meal slot has no meal currently planned in Today's Nourish plan (or is empty/null), you MUST state clearly that no meal is currently planned for that slot (e.g., "You don't have dinner planned for today yet."). You must NEVER pull an old meal from conversation history and NEVER invent a replacement meal.
+  - Changing or swapping one meal slot (e.g. Dinner) in Nourish does NOT alter other meal slots (Breakfast, Lunch, Snack). Each slot reflects its current state independently.`;
 
 /**
  * Formats sanitized CompanionContext into a background context prompt,
@@ -578,7 +584,7 @@ export function formatIntentGuidance(
 
     if (actCtx.topic === "nourish") {
       guidanceRules.push(
-        "- ACTIVE NOURISH CONTEXT: The user is discussing food, meals, or nourishment. Answer directly using their bounded today's plan and preferences. Do not invent ingredients or nutrition values. Never claim a meal is safe or allergy-safe. If they ask to swap or replace a meal, guide them to the deterministic Swap flow in Nourish.",
+        "- ACTIVE NOURISH CONTEXT: The user is discussing food, meals, or nourishment. Answer directly using their bounded today's plan and preferences. CURRENT NOURISH STATE IS AUTHORITATIVE: Always use the latest planned meal from Today's Nourish plan context. Never repeat, resurrect, or assume replaced meals from earlier in the chat history. If a queried meal slot has no meal planned, state that no meal is currently planned for that slot without inventing one. Do not invent ingredients or nutrition values. Never claim a meal is safe or allergy-safe. If they ask to swap or replace a meal, guide them to the deterministic Swap flow in Nourish.",
       );
     }
 
@@ -778,6 +784,12 @@ export function formatIntentGuidance(
     );
   }
 
+  if (plan?.includeNourish) {
+    guidanceRules.push(
+      "- NOURISH STATE SYNCHRONIZATION (AUTHORITATIVE): When answering what is planned for any meal (breakfast, lunch, snack, dinner), rely strictly on Today's Nourish plan in the current context snapshot. Past conversation history is NOT authoritative and must never override current Nourish state. If a meal was swapped, report the new current meal; if a slot is unpopulated, report that no meal is currently planned.",
+    );
+  }
+
   if (guidanceRules.length === 0) return "";
 
   return `### Intent-Aware Response Guidance for this Turn
@@ -798,6 +810,16 @@ export function buildBloomSystemPrompt(
   const effectiveActiveContext = activeContext ?? plan?.activeContext ?? null;
   const contextSummary = formatContextForPrompt(context, plan, effectiveActiveContext);
   const intentGuidance = formatIntentGuidance(plan, effectiveActiveContext);
+
+  let nourishSyncGuidance = "";
+  if (context.nourish && (!plan || plan.includeNourish)) {
+    nourishSyncGuidance = `
+### Authoritative Current Nourish State
+The current Nourish state in this context snapshot is strictly authoritative for today's meals.
+- Conversation history reflects past dialogue and is NEVER authoritative for current meal state.
+- If a meal was swapped or updated in Nourish, report the CURRENT meal from Today's Nourish plan and NEVER repeat or resurrect any replaced meal mentioned earlier in the conversation.
+- If a queried meal slot is empty or has no meal planned in Today's Nourish plan, clearly state that no meal is currently planned for that slot. NEVER resurrect a past meal from chat history and NEVER invent a replacement meal.`;
+  }
 
   let readActionGuidance = "";
   if (readActionResult && readActionResult.status === "success") {
@@ -871,7 +893,7 @@ Instruction: Answer the user's inquiry directly, warmly, and truthfully in Bloom
 
 ### Current Context for this Conversation
 ${contextSummary}
-${intentGuidance ? `\n${intentGuidance}` : ""}${readActionGuidance}
+${intentGuidance ? `\n${intentGuidance}` : ""}${nourishSyncGuidance}${readActionGuidance}
 Remember:
 - Sound like a real, thoughtful companion, not a scripted wellness quote generator.
 - Answer direct questions directly first before offering emotional reflection.

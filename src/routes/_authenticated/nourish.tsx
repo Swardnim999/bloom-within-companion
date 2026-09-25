@@ -34,7 +34,7 @@ import {
   type TodayNourishPlan,
 } from "@/lib/nourish/nourish-store";
 import { generateTodayNourishPlan, getSwapCandidates } from "@/lib/nourish/meal-generator";
-import { consumeNourishHandoff } from "@/lib/companion/nourish-handoff";
+import { consumeNourishHandoff, peekNourishHandoff } from "@/lib/companion/nourish-handoff";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/nourish")({
@@ -673,20 +673,22 @@ export function NourishView({
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
   const [activeSwapSlot, setActiveSwapSlot] = useState<MealType | null>(() => {
     if (initialSwapSlot) return initialSwapSlot;
-    const handoff = consumeNourishHandoff();
-    if (handoff && handoff.action === "swap" && handoff.mealType) {
-      if (plan && plan[handoff.mealType]) {
-        return handoff.mealType;
+    const peeked = peekNourishHandoff();
+    if (peeked && peeked.action === "swap" && peeked.mealType) {
+      if (plan && plan[peeked.mealType]) {
+        consumeNourishHandoff();
+        return peeked.mealType;
       }
     }
     return null;
   });
 
   React.useEffect(() => {
-    const handoff = consumeNourishHandoff();
-    if (handoff && handoff.action === "swap" && handoff.mealType) {
-      if (plan && plan[handoff.mealType]) {
-        setActiveSwapSlot(handoff.mealType);
+    const peeked = peekNourishHandoff();
+    if (peeked && peeked.action === "swap" && peeked.mealType) {
+      if (plan && plan[peeked.mealType]) {
+        consumeNourishHandoff();
+        setActiveSwapSlot(peeked.mealType);
       }
     }
   }, [plan]);

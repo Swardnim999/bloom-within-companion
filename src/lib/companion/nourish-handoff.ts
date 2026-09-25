@@ -330,3 +330,71 @@ export function evaluateNourishSwapIntent(options: EvaluateSwapOptions): Nourish
     reply: `Absolutely 🌸 Let’s find another ${resolvedMealType} for you.`,
   };
 }
+
+/* ─── 5. Current Slot State Extractor (N7C) ────────────────────────────── */
+
+export type CurrentSlotMealInfo = {
+  name: string;
+  calories?: number;
+  proteinGrams?: number;
+};
+
+/**
+ * Milestone N7C — Deterministic current slot meal extractor.
+ *
+ * Extracts the bounded, privacy-safe meal representation ({ name, calories?, proteinGrams? })
+ * for a specific meal slot from the current Nourish plan snapshot.
+ *
+ * Guaranteed invariants:
+ * - 100% deterministic (no AI calls)
+ * - Returns null if the slot is unpopulated or empty
+ * - Never returns allergies, avoidedFoods, likedFoods, catalog IDs, internal meal IDs, raw ingredients, or notes
+ */
+export function getCurrentSlotMeal(
+  slot: NourishMealType,
+  todayPlan: CompanionTodayPlanContext | TodayNourishPlan | Record<string, unknown> | null,
+): CurrentSlotMealInfo | null {
+  if (!todayPlan || typeof todayPlan !== "object") return null;
+
+  const rawSlot = (todayPlan as Record<string, unknown>)[slot];
+  if (!rawSlot || typeof rawSlot !== "object") return null;
+
+  const s = rawSlot as Record<string, unknown>;
+  const name = typeof s.name === "string" ? s.name.trim() : "";
+  if (!name) return null;
+
+  const result: CurrentSlotMealInfo = { name };
+
+  // Check top-level nutrition (CompanionTodayPlanContext) or nested nutrition (MealPlanItem)
+  if (typeof s.calories === "number" && Number.isFinite(s.calories) && s.calories >= 0) {
+    result.calories = Math.round(s.calories);
+  } else if (
+    s.nutrition &&
+    typeof s.nutrition === "object" &&
+    typeof (s.nutrition as Record<string, unknown>).calories === "number"
+  ) {
+    const c = (s.nutrition as Record<string, unknown>).calories as number;
+    if (Number.isFinite(c) && c >= 0) {
+      result.calories = Math.round(c);
+    }
+  }
+
+  if (
+    typeof s.proteinGrams === "number" &&
+    Number.isFinite(s.proteinGrams) &&
+    s.proteinGrams >= 0
+  ) {
+    result.proteinGrams = Math.round(s.proteinGrams);
+  } else if (
+    s.nutrition &&
+    typeof s.nutrition === "object" &&
+    typeof (s.nutrition as Record<string, unknown>).proteinGrams === "number"
+  ) {
+    const p = (s.nutrition as Record<string, unknown>).proteinGrams as number;
+    if (Number.isFinite(p) && p >= 0) {
+      result.proteinGrams = Math.round(p);
+    }
+  }
+
+  return result;
+}
