@@ -13,6 +13,13 @@ import { getWaterFor, getOnPeriodFor, computeHydrationStats } from "@/lib/daily-
 import { computeRestfulDays } from "@/lib/restful-days";
 import { computePhaseInsights, type PhaseName } from "@/lib/emotional-patterns";
 import { kindFor } from "@/lib/cycle";
+import {
+  getPreferences as getNourishPreferences,
+  getTodayPlan as getNourishTodayPlan,
+  getMealSwaps as getNourishMealSwaps,
+  NOURISH_EVENT,
+} from "@/lib/nourish/nourish-store";
+import { getCachedUserId } from "@/lib/session";
 
 const WATER_KEY = "bloom.water.byDay.v1";
 
@@ -23,6 +30,7 @@ const STORE_EVENTS = [
   "bloom-water-change",
   "bloom-period-change",
   "bloom-journal-change",
+  NOURISH_EVENT,
 ] as const;
 
 function readWaterAll(): Record<string, number> {
@@ -55,7 +63,10 @@ function phaseNameFor(kind: string): PhaseName | null {
  * Reads all relevant Bloom client stores and returns a sanitized CompanionContext.
  * Gracefully handles SSR environments by returning safe defaults.
  */
-export function readCurrentCompanionContext(options?: { date?: Date }): CompanionContext {
+export function readCurrentCompanionContext(options?: {
+  date?: Date;
+  userId?: string | null;
+}): CompanionContext {
   const targetDate = options?.date ? new Date(options.date) : new Date();
 
   if (typeof window === "undefined") {
@@ -63,6 +74,13 @@ export function readCurrentCompanionContext(options?: { date?: Date }): Companio
   }
 
   const dateKey = todayKey(targetDate);
+  const effectiveUserId =
+    options?.userId !== undefined
+      ? options.userId && options.userId.trim()
+        ? options.userId.trim()
+        : null
+      : getCachedUserId();
+
   const profile = readProfile();
   const derived: DerivedProfile = derive(profile);
 
@@ -164,6 +182,10 @@ export function readCurrentCompanionContext(options?: { date?: Date }): Companio
     profile: derived,
   });
 
+  const nourishPreferences = getNourishPreferences(effectiveUserId);
+  const nourishPlan = getNourishTodayPlan(dateKey, effectiveUserId);
+  const nourishSwaps = getNourishMealSwaps(dateKey, effectiveUserId);
+
   const sources: RawCompanionSources = {
     profile: derived,
     todayDate: targetDate,
@@ -177,6 +199,11 @@ export function readCurrentCompanionContext(options?: { date?: Date }): Companio
     phaseInsight,
     allPhaseInsights,
     historical,
+    nourish: {
+      preferences: nourishPreferences,
+      todayPlan: nourishPlan,
+      swapCountToday: nourishSwaps.length,
+    },
   };
 
   return buildCompanionContext(sources);
@@ -186,15 +213,20 @@ export function readCurrentCompanionContext(options?: { date?: Date }): Companio
  * React hook that returns the active CompanionContext and updates in real time
  * whenever local stores (profile, mood, symptoms, hydration, etc.) change.
  */
-export function useCompanionContext(options?: { date?: Date }): CompanionContext {
+export function useCompanionContext(options?: {
+  date?: Date;
+  userId?: string | null;
+}): CompanionContext {
   const [context, setContext] = useState<CompanionContext>(() =>
     readCurrentCompanionContext(options),
   );
 
   const targetDate = options?.date;
+  const targetUserId = options?.userId;
 
   useEffect(() => {
-    const refresh = () => setContext(readCurrentCompanionContext({ date: targetDate }));
+    const refresh = () =>
+      setContext(readCurrentCompanionContext({ date: targetDate, userId: targetUserId }));
     refresh();
 
     STORE_EVENTS.forEach((evt) => window.addEventListener(evt, refresh));
@@ -204,7 +236,7 @@ export function useCompanionContext(options?: { date?: Date }): CompanionContext
       STORE_EVENTS.forEach((evt) => window.removeEventListener(evt, refresh));
       window.removeEventListener("storage", refresh);
     };
-  }, [targetDate]);
+  }, [targetDate, targetUserId]);
 
   return context;
 }
@@ -223,5 +255,8 @@ export function inspectCompanionContext(ctx: CompanionContext): void {
   console.log("Cycle:", ctx.cycle);
   console.log("Today:", ctx.today);
   console.log("Patterns:", ctx.patterns);
+  if (ctx.nourish) {
+    console.log("Nourish:", ctx.nourish);
+  }
   console.groupEnd();
 }

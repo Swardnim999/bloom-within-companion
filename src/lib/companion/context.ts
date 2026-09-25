@@ -10,6 +10,18 @@ import {
 } from "@/lib/cycle";
 import { categorizeSymptom, type SymptomCategory } from "@/lib/symptom-catalog";
 import { type DerivedProfile, type Profile, derive } from "@/lib/profile-store";
+import {
+  type DietaryPreference,
+  type CuisinePreference,
+  type CookingTimePreference,
+  type NourishWellnessGoal,
+  type NourishPreferences,
+  type TodayNourishPlan,
+  isDietaryPreference,
+  isCuisinePreference,
+  isCookingTimePreference,
+  isNourishWellnessGoal,
+} from "@/lib/nourish/nourish-store";
 
 /* ─── Types ──────────────────────────────────────────────────────────── */
 
@@ -140,12 +152,45 @@ export type CompanionHistoricalContext = {
   } | null;
 };
 
+export type CompanionMealItemContext = {
+  name: string;
+  calories?: number;
+  proteinGrams?: number;
+};
+
+export type CompanionTodayPlanContext = {
+  isPartiallyPopulated: boolean;
+  populatedCount: number;
+  breakfast?: CompanionMealItemContext | null;
+  lunch?: CompanionMealItemContext | null;
+  snack?: CompanionMealItemContext | null;
+  dinner?: CompanionMealItemContext | null;
+};
+
+export type CompanionNourishContext = {
+  preferencesConfigured: boolean;
+  dietaryPreference: DietaryPreference | null;
+  cuisines: CuisinePreference[];
+  cookingTime: CookingTimePreference | null;
+  wellnessGoal: NourishWellnessGoal | null;
+  todayPlan: CompanionTodayPlanContext | null;
+  swapCountToday: number;
+};
+
 export type CompanionContext = {
   user: CompanionUserContext;
   cycle: CompanionCycleContext;
   today: CompanionTodayContext;
   patterns: CompanionPatternsContext;
   historical?: CompanionHistoricalContext | null;
+  nourish?: CompanionNourishContext | null;
+};
+
+export type RawNourishSource = {
+  preferences?: NourishPreferences | Record<string, unknown> | null;
+  todayPlan?: TodayNourishPlan | Record<string, unknown> | null;
+  swapCountToday?: number | null;
+  preferencesConfigured?: boolean;
 };
 
 export type RawCompanionSources = {
@@ -171,6 +216,7 @@ export type RawCompanionSources = {
   } | null;
   allPhaseInsights?: Record<string, CompanionPhaseInsight> | null;
   historical?: CompanionHistoricalContext | null;
+  nourish?: RawNourishSource | null;
 };
 
 /* ─── Helpers ────────────────────────────────────────────────────────── */
@@ -415,5 +461,141 @@ export function buildCompanionContext(sources: RawCompanionSources = {}): Compan
     today: todayContext,
     patterns,
     historical: sources.historical ?? null,
+    nourish: buildCompanionNourishContext(sources.nourish),
+  };
+}
+
+function sanitizeMealItem(item: unknown): CompanionMealItemContext | null {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+  const record = item as Record<string, unknown>;
+  if (typeof record.name !== "string" || !record.name.trim()) return null;
+
+  const cleanItem: CompanionMealItemContext = {
+    name: record.name.trim(),
+  };
+
+  const nutrition = record.nutrition;
+  if (nutrition && typeof nutrition === "object" && !Array.isArray(nutrition)) {
+    const n = nutrition as Record<string, unknown>;
+    if (typeof n.calories === "number" && Number.isFinite(n.calories) && n.calories >= 0) {
+      cleanItem.calories = Math.round(n.calories);
+    }
+    if (
+      typeof n.proteinGrams === "number" &&
+      Number.isFinite(n.proteinGrams) &&
+      n.proteinGrams >= 0
+    ) {
+      cleanItem.proteinGrams = Math.round(n.proteinGrams);
+    }
+  } else {
+    if (
+      typeof record.calories === "number" &&
+      Number.isFinite(record.calories) &&
+      record.calories >= 0
+    ) {
+      cleanItem.calories = Math.round(record.calories);
+    }
+    if (
+      typeof record.proteinGrams === "number" &&
+      Number.isFinite(record.proteinGrams) &&
+      record.proteinGrams >= 0
+    ) {
+      cleanItem.proteinGrams = Math.round(record.proteinGrams);
+    }
+  }
+
+  return cleanItem;
+}
+
+export function buildCompanionNourishContext(
+  raw?: RawNourishSource | null,
+): CompanionNourishContext | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const rawPrefs = raw.preferences ?? (raw as Record<string, unknown>);
+  let dietaryPreference: DietaryPreference | null = null;
+  const cuisines: CuisinePreference[] = [];
+  let cookingTime: CookingTimePreference | null = null;
+  let wellnessGoal: NourishWellnessGoal | null = null;
+  let hasOtherConfiguredField = false;
+
+  if (rawPrefs && typeof rawPrefs === "object" && !Array.isArray(rawPrefs)) {
+    const p = rawPrefs as Record<string, unknown>;
+    if (isDietaryPreference(p.dietaryPreference)) {
+      dietaryPreference = p.dietaryPreference;
+    }
+    if (Array.isArray(p.cuisines)) {
+      for (const c of p.cuisines) {
+        if (isCuisinePreference(c) && !cuisines.includes(c)) {
+          cuisines.push(c);
+        }
+      }
+    }
+    if (isCookingTimePreference(p.cookingTime)) {
+      cookingTime = p.cookingTime;
+    }
+    if (isNourishWellnessGoal(p.wellnessGoal)) {
+      wellnessGoal = p.wellnessGoal;
+    }
+    if (
+      (Array.isArray(p.allergies) && p.allergies.length > 0) ||
+      (Array.isArray(p.likedFoods) && p.likedFoods.length > 0) ||
+      (Array.isArray(p.avoidedFoods) && p.avoidedFoods.length > 0)
+    ) {
+      hasOtherConfiguredField = true;
+    }
+  }
+
+  const preferencesConfigured =
+    typeof raw.preferencesConfigured === "boolean"
+      ? raw.preferencesConfigured
+      : Boolean(
+          dietaryPreference !== null ||
+          cuisines.length > 0 ||
+          cookingTime !== null ||
+          wellnessGoal !== null ||
+          hasOtherConfiguredField,
+        );
+
+  let todayPlan: CompanionTodayPlanContext | null = null;
+  if (raw.todayPlan && typeof raw.todayPlan === "object" && !Array.isArray(raw.todayPlan)) {
+    const plan = raw.todayPlan as Record<string, unknown>;
+    const breakfast = sanitizeMealItem(plan.breakfast);
+    const lunch = sanitizeMealItem(plan.lunch);
+    const snack = sanitizeMealItem(plan.snack);
+    const dinner = sanitizeMealItem(plan.dinner);
+
+    const populatedCount = [breakfast, lunch, snack, dinner].filter(Boolean).length;
+    if (populatedCount > 0) {
+      todayPlan = {
+        isPartiallyPopulated: populatedCount < 4,
+        populatedCount,
+        breakfast: breakfast ?? null,
+        lunch: lunch ?? null,
+        snack: snack ?? null,
+        dinner: dinner ?? null,
+      };
+    }
+  }
+
+  let swapCountToday = 0;
+  if (
+    typeof raw.swapCountToday === "number" &&
+    Number.isFinite(raw.swapCountToday) &&
+    raw.swapCountToday >= 0
+  ) {
+    swapCountToday = Math.floor(raw.swapCountToday);
+  }
+
+  return {
+    preferencesConfigured,
+    dietaryPreference,
+    cuisines,
+    cookingTime,
+    wellnessGoal,
+    todayPlan,
+    swapCountToday,
   };
 }

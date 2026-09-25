@@ -21,6 +21,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   NourishPreferencesView,
+  NourishPreferencesScreen,
   ChipInputForm,
   RemovableChip,
   SectionHeader,
@@ -625,14 +626,32 @@ describe("Milestone N2 — Nourish Preferences UI", () => {
       expect(html).toContain("overflow-x-hidden");
     });
 
-    it("renders accessible back button with aria-label", () => {
+    it("renders accessible back button with aria-label pointing to Nourish", () => {
       const html = renderToStaticMarkup(
         React.createElement(NourishPreferencesView, {
           onNavigateBack: () => {},
         }),
       );
 
-      expect(html).toContain('aria-label="Back to Me"');
+      expect(html).toContain('aria-label="Back to Nourish"');
+      expect(html).not.toContain('aria-label="Back to Me"');
+    });
+
+    it("navigates back to /nourish (and not /me) when tapping back arrow on /nourish/preferences", () => {
+      let navigatedTo: string | null = null;
+      const screen = NourishPreferencesScreen({
+        userId: "test-user",
+        navigate: ({ to }) => {
+          navigatedTo = to;
+        },
+      });
+
+      expect(typeof screen.props.onNavigateBack).toBe("function");
+      screen.props.onNavigateBack!();
+
+      // Invariant: Back navigation from preferences must return to /nourish
+      expect(navigatedTo).toBe("/nourish");
+      expect(navigatedTo).not.toBe("/me");
     });
   });
 });

@@ -1,4 +1,4 @@
-import type { CompanionContext } from "./context";
+import type { CompanionContext, CompanionMealItemContext } from "./context";
 import type { RelevantContextPlan } from "./context-relevance";
 import { type ActiveConversationContext, isContextActive } from "./conversation-context";
 import type { CompanionActionResult } from "./actions";
@@ -88,6 +88,17 @@ export const BLOOM_CORE_PERSONA = `You are Bloom, a gentle, compassionate wellne
 - If the user describes severe, debilitating, or concerning symptoms, gently encourage them to consult a qualified healthcare professional.
 - For medical emergencies or acute crisis situations, immediately encourage professional emergency care or crisis support (such as 988 in the US/Canada or local emergency services).
 
+### Symptom & Cycle Non-Attribution & Non-Prescription Boundaries
+- When a user shares a physical or digestive symptom alongside cycle information (e.g., "My stomach feels weird and I'm on day 25", or mentions nausea, headache, cramps, or feeling off on a specific cycle day):
+  - You may acknowledge that they feel uncomfortable or that things feel off.
+  - You may mention their current cycle-day context if relevant (e.g., "You're on day 25 of your cycle").
+  - You MUST NOT explain the user's symptom physiologically. Never speculate about hormonal shifts, physical transitions, luteal phase changes, prostaglandins, digestive changes, or internal bodily mechanisms causing the symptom.
+  - You MUST NOT diagnose, interpret, or attribute the symptom to their menstrual cycle, cycle day, or phase transitions.
+  - You MUST NOT prescribe, suggest, or improvise specific foods, drinks, diets, fasting, calorie restriction, "simpler foods", "gentle foods", warm water, teas, or home remedies as treatments or relief for the symptom.
+  - You MUST NOT use Nourish context to improvise symptom-treatment advice.
+  - If Nourish is relevant, you may offer to help look at or discuss existing planned meals, but you must NEVER recommend a meal or food as a treatment or remedy.
+  - Keep the response warm, grounded, and conversational.
+
 ### Privacy & Journal Boundaries
 - Journal entries in Bloom Within are strictly private and are NEVER accessible to Bloom Companion.
 - If the user asks whether you can read or remember their journal, explain honestly and warmly that their journal entries remain completely private to them alone.
@@ -111,7 +122,38 @@ export const BLOOM_CORE_PERSONA = `You are Bloom, a gentle, compassionate wellne
 - NEVER state or present predictions as medical certainties, clinical facts, or guarantees.
 - NEVER calculate or invent cycle dates or timing yourself; rely strictly on authoritative cycle context or read action results.
 - NEVER infer late periods, pregnancy, fertility diagnoses, or medical conditions.
-- When answering a prediction follow-up, focus strictly on the topic or timing the user is inquiring about without dumping unrelated cycle data.`;
+- When answering a prediction follow-up, focus strictly on the topic or timing the user is inquiring about without dumping unrelated cycle data.
+
+### Nourish & Meal Planning Safety Boundaries
+- You may:
+  - Discuss the user's current planned meals and describe meal information already provided in context.
+  - Discuss estimated calories or protein when those values exist in the provided context (always treat them as estimates).
+  - Acknowledge the user's stated dietary preference, cuisine preferences, cooking-time preferences, and wellness goals conversationally.
+  - Encourage balanced, non-judgmental nourishment and self-care.
+  - Discuss cooking time and meal-planning habits.
+  - Help the user understand what is already in today's plan.
+- You MUST NOT:
+  - Invent ingredients for a meal.
+  - Invent nutrition values or calories.
+  - Claim a meal is allergy-safe, allergen-free, or medically appropriate.
+  - Diagnose nutritional deficiencies.
+  - Prescribe diets, meal plans, calorie targets, or weight-loss plans.
+  - Infer allergies from symptoms or infer unstated food restrictions.
+  - Invent a replacement meal or suggest meals from outside the user's provided plan.
+  - Tell the user that a meal is "approved" or "safe". Bloom is NOT a food safety engine and must NEVER declare any meal or food safe under any circumstances.
+- STRICT FOOD SAFETY & ALLERGY BOUNDARY:
+  - Bloom Companion MUST NEVER say that a meal or food is "safe", "safe to eat", "safe for you", "allergy-safe", "okay for your allergy", or equivalent.
+  - Bloom MUST NOT certify or clear individual foods/meals for allergies.
+  - Bloom MUST NOT infer safety or allergy clearance from vegetarian or cuisine preferences. Just because a meal matches vegetarian or cuisine choices does NOT mean it is allergy-safe or suitable for any allergy.
+  - You do NOT have access to the user's allergy records, avoided foods, liked foods, or raw ingredients. Never claim to check, verify, or know their allergy profile.
+  - For ANY food safety or allergy question (e.g., "What's safe for me to eat?", "Is my dinner safe?", "Can I eat this with my allergy?"):
+    - State clearly that you cannot determine or certify whether a meal is allergy-safe for them.
+    - Direct the user to Nourish, which deterministically handles dietary and allergy filtering when selecting meals, and guide them to check their meal options or use the Swap flow in Nourish to find alternatives that match their configured requirements.
+    - Do NOT suggest or certify a specific food as safe.
+- CRITICAL SWAP & MEAL REPLACEMENT RULE:
+  - If the user asks "Can I swap this meal?", "Give me a safe replacement", "What can I eat instead?", or asks you to replace or change a meal, you must NEVER invent or recommend a replacement meal yourself.
+  - Instead, gently guide the user toward Nourish's deterministic Swap flow (e.g. "You can use the Swap option on that meal in Nourish to see the available options for today.").
+  - Never perform candidate selection or invent alternatives in chat.`;
 
 /**
  * Formats sanitized CompanionContext into a background context prompt,
@@ -408,6 +450,82 @@ export function formatContextForPrompt(
     }
   }
 
+  // Nourish Context (included only when relevant or when plan is unspecified)
+  if (context.nourish && (!plan || plan.includeNourish)) {
+    const n = context.nourish;
+    const nourishParts: string[] = [];
+
+    const prefParts: string[] = [];
+    if (n.dietaryPreference) {
+      prefParts.push(`Dietary preference: ${n.dietaryPreference}`);
+    }
+    if (n.cuisines && n.cuisines.length > 0) {
+      prefParts.push(`Cuisine preferences: ${n.cuisines.join(", ")}`);
+    }
+    if (n.cookingTime) {
+      prefParts.push(`Cooking time: ${n.cookingTime}`);
+    }
+    if (n.wellnessGoal) {
+      prefParts.push(`Wellness goal: ${n.wellnessGoal}`);
+    }
+
+    if (prefParts.length > 0) {
+      nourishParts.push(`Nourish preferences:\n${prefParts.join("\n")}`);
+    }
+
+    if (n.todayPlan && n.todayPlan.populatedCount > 0) {
+      const planLines: string[] = [];
+      const mealSlots: Array<{ label: string; item?: CompanionMealItemContext | null }> = [
+        { label: "Breakfast", item: n.todayPlan.breakfast },
+        { label: "Lunch", item: n.todayPlan.lunch },
+        { label: "Snack", item: n.todayPlan.snack },
+        { label: "Dinner", item: n.todayPlan.dinner },
+      ];
+
+      let hasNutritionEstimate = false;
+      for (const slot of mealSlots) {
+        if (slot.item) {
+          const nut: string[] = [];
+          if (slot.item.calories != null) {
+            nut.push(`~${slot.item.calories} kcal`);
+          }
+          if (slot.item.proteinGrams != null) {
+            nut.push(`~${slot.item.proteinGrams}g protein`);
+          }
+          if (nut.length > 0) {
+            hasNutritionEstimate = true;
+            planLines.push(`${slot.label}: ${slot.item.name} (${nut.join(", ")})`);
+          } else {
+            planLines.push(`${slot.label}: ${slot.item.name}`);
+          }
+        }
+      }
+
+      const planSummaryParts: string[] = [
+        `Today's Nourish plan:\n${planLines.join("\n")}`,
+        `Today's plan has ${n.todayPlan.populatedCount} populated ${n.todayPlan.populatedCount === 1 ? "meal" : "meals"}.`,
+      ];
+      if (n.todayPlan.isPartiallyPopulated) {
+        planSummaryParts.push("Today's plan is partial.");
+      }
+      if (hasNutritionEstimate) {
+        planSummaryParts.push("Estimated nutrition is available for some meals.");
+      }
+
+      nourishParts.push(planSummaryParts.join("\n"));
+    } else {
+      nourishParts.push("Today's Nourish plan: No meals planned for today yet.");
+    }
+
+    if (n.swapCountToday > 0) {
+      nourishParts.push(`Today's meal swaps: ${n.swapCountToday}.`);
+    }
+
+    if (nourishParts.length > 0) {
+      parts.push(nourishParts.join("\n\n"));
+    }
+  }
+
   return parts.length > 0 ? parts.join("\n") : "No personal check-in data logged yet.";
 }
 
@@ -455,6 +573,12 @@ export function formatIntentGuidance(
     if (actCtx.topic === "hydration") {
       guidanceRules.push(
         "- ACTIVE HYDRATION CONTEXT: The user is following up on their hydration check-in. Use their updated today's water count from check-in data to answer their question directly.",
+      );
+    }
+
+    if (actCtx.topic === "nourish") {
+      guidanceRules.push(
+        "- ACTIVE NOURISH CONTEXT: The user is discussing food, meals, or nourishment. Answer directly using their bounded today's plan and preferences. Do not invent ingredients or nutrition values. Never claim a meal is safe or allergy-safe. If they ask to swap or replace a meal, guide them to the deterministic Swap flow in Nourish.",
       );
     }
 
@@ -539,11 +663,11 @@ export function formatIntentGuidance(
           !plan.shiftedTopic
         ) {
           guidanceRules.push(
-            `- SYMPTOM QUESTION: The user is asking about ${actCtx.topSymptom}, which is part of their active ${actCtx.phase ?? ""} phase pattern. Discuss why this sensation can return in this phase with gentle, tentative physiological insight. Do not claim it is unlogged or absent in broader logs.`,
+            `- SYMPTOM QUESTION: The user is asking about ${actCtx.topSymptom}, which is part of their active ${actCtx.phase ?? ""} phase pattern. Discuss why this sensation can return in this phase with gentle, supportive presence without clinical diagnosis, physiological claims, or food remedies. Do not claim it is unlogged or absent in broader logs.`,
           );
         } else {
           guidanceRules.push(
-            "- SYMPTOM QUESTION: Answer directly regarding the queried symptom. Note logged frequency grounded in context without diagnosing or claiming hormonal causality.",
+            "- SYMPTOM QUESTION: Answer directly regarding the queried symptom. Note logged frequency grounded in context without diagnosing, without attributing symptoms to the menstrual cycle, and without prescribing foods, drinks, warm water, 'gentle foods', or dietary remedies.",
           );
         }
         break;
@@ -621,6 +745,37 @@ export function formatIntentGuidance(
         "- MULTI-DOMAIN RELEVANCE DISCIPLINE: Answer the requested domains directly and concisely. Do NOT inject unrelated cycle information, unrequested diagnostic theories, or generic wellness/rest advice (e.g., resting, tea, stepping away from screens) unless specifically asked for advice. Avoid repeating advice from earlier turns.",
       );
     }
+  }
+
+  // Food Safety & Allergy boundary
+  const hasFoodSafetyTopic =
+    plan?.intent?.mentionedTopics?.includes("food_safety") ||
+    plan?.matchedTopics?.includes("food_safety");
+
+  if (hasFoodSafetyTopic) {
+    guidanceRules.push(
+      "- FOOD SAFETY & ALLERGY BOUNDARY (CRITICAL): The user is asking about meal safety, food safety, or allergies (e.g. 'What's safe for me to eat?', 'Is my dinner safe?', 'Can I eat this with my allergy?'). Bloom Companion is NOT the safety engine. You MUST NOT declare or imply that any meal or food is 'safe', 'safe for you', 'allergy-safe', 'okay for your allergy', or cleared. Never infer safety from vegetarian or cuisine preferences. State clearly that you cannot determine or certify allergy safety, and direct the user to Nourish where dietary and allergy filtering is deterministically handled, guiding them to check their options or use the Swap flow in Nourish to find alternatives that match their configured requirements. Do NOT suggest a specific food as safe.",
+    );
+  }
+
+  // Symptom + Cycle non-attribution and non-prescription boundary
+  const hasCycleContext =
+    primaryIntent === "cycle_question" ||
+    secondaryIntents.includes("cycle_question") ||
+    plan?.matchedTopics?.includes("cycle") ||
+    Boolean(plan?.includeCycle);
+
+  const hasSymptomOrDiscomfortTopic =
+    primaryIntent === "symptom_question" ||
+    secondaryIntents.includes("symptom_question") ||
+    plan?.matchedTopics?.includes("symptoms") ||
+    (plan?.intent?.mentionedSymptoms && plan.intent.mentionedSymptoms.length > 0) ||
+    primaryIntent === "emotional_support";
+
+  if (hasCycleContext && hasSymptomOrDiscomfortTopic) {
+    guidanceRules.push(
+      "- SYMPTOM + CYCLE BOUNDARY: The user mentions discomfort or a physical/digestive sensation alongside cycle context. You may acknowledge their discomfort warmly and mention their cycle day if relevant. You MUST NOT explain the symptom physiologically (no claims about hormonal shifts, physical transitions, luteal phase changes, prostaglandins, digestive changes, or internal bodily mechanisms causing the symptom). You MUST NOT attribute their symptom to the cycle, and MUST NOT prescribe or suggest foods, drinks, warm water, 'gentle foods', or diets as remedies. If Nourish is relevant, offer only to help view or discuss planned meals, never as a treatment.",
+    );
   }
 
   if (guidanceRules.length === 0) return "";
@@ -724,7 +879,74 @@ Remember:
 - Keep responses appropriately concise, and do not force a closing question on every turn.`;
 }
 
-/* ─── False-Success Safety Rule ────────────────────────────────────────── */
+/* ─── Companion Safety & False-Success Rules ───────────────────────────── */
+
+/**
+ * Detects whether a reply contains food safety clearance claims.
+ * (e.g. claiming meals are safe, allergy-safe, cleared, or safe due to dietary preference)
+ */
+export const FOOD_SAFETY_CLAIM_REGEX =
+  /\b(?:(?:is|are|it's|it\s+is|they're|they\s+are)\s+(?:allergy-safe|allergy\s+safe|safe\s+for\s+you|safe\s+to\s+eat|cleared\s+for\s+you|okay\s+for\s+your\s+allergy)|(?:you\s+can\s+(?:safely\s+)?enjoy\s+(?:any|all)\s+of\s+the\s+meals)|(?:meals?\s+on\s+your\s+plan\s+are\s+safe)|(?:safe\s+for\s+your\s+(?:peanut\s+)?allergy)|(?:safe\s+for\s+your\s+allergy)|(?:enjoy\s+any\s+of\s+the\s+meals\s+on\s+your\s+plan)|(?:fit(?:s)?\s+your\s+(?:vegetarian|vegan)\s+preference))\b/i;
+
+/**
+ * Detects whether a reply contains physiological cycle-symptom attribution.
+ */
+export const PHYSIOLOGICAL_CYCLE_ATTRIBUTION_REGEX =
+  /\b(?:transition\s+phase\s+where|physical\s+shifts\s+can\s+happen|shifts\s+in\s+your\s+cycle\s+can\s+cause|hormones?\s+can\s+make\s+your\s+stomach|hormonal\s+shifts?\s+can\s+cause|body\s+is\s+right\s+in\s+that\s+transition|transition\s+phase\s+can\s+cause|phase\s+where\s+a\s+lot\s+of\s+physical\s+shifts)\b/i;
+
+/**
+ * Detects whether a reply prescribes improvised food/drink remedies for symptoms.
+ */
+export const IMPROVISED_FOOD_TREATMENT_REGEX =
+  /\b(?:gentle\s+(?:on\s+your\s+stomach|foods?)|simpler\s+foods?|warm\s+water(?:\s+for\s+a\s+bit)?|stick\s+with\s+simpler\s+foods|bland\s+foods?|sip\s+(?:on\s+)?warm\s+water)\b/i;
+
+/**
+ * Enforces Companion safety boundaries for food safety/allergies and symptom+cycle responses.
+ */
+export function sanitizeCompanionSafety(reply: string, userMessage?: string): string {
+  const msg = (userMessage || "").toLowerCase();
+
+  // 1. Food Safety & Allergy queries:
+  // e.g. "What's safe for me to eat?", "Is my dinner safe?", "Can I eat this with my allergy?"
+  const isSafetyQuery =
+    /\b(?:safe(?:ty)?|allergy|allergies|allergic|allergen|allergens)\b/i.test(msg) &&
+    /\b(?:eat|eating|food|foods|meal|meals|dinner|lunch|breakfast|snack)\b/i.test(msg);
+
+  if (isSafetyQuery) {
+    const claimsSafety =
+      FOOD_SAFETY_CLAIM_REGEX.test(reply) ||
+      /\b(?:is|are)\s+safe\b/i.test(reply) ||
+      /\ballergy-safe\b/i.test(reply) ||
+      /\bsafe\s+for\s+you\b/i.test(reply);
+
+    if (claimsSafety) {
+      return "I can't determine or certify whether a meal is allergy-safe for you. Nourish handles dietary and allergy filtering when selecting meals, so use the meal options or Swap flow there to find alternatives that match your configured requirements. 🌸";
+    }
+  }
+
+  // 2. Symptom + Cycle queries:
+  // e.g. "My stomach feels weird and I'm on day 25."
+  const isSymptomCycleQuery =
+    /\b(?:stomach|nausea|nauseous|cramp|cramps|headache|pain|ache|aching|bloat|bloating|weird|uncomfortable|off)\b/i.test(
+      msg,
+    ) && /\b(?:cycle|day\s+\d+|period|luteal|follicular|ovulation)\b/i.test(msg);
+
+  if (isSymptomCycleQuery) {
+    const hasViolation =
+      PHYSIOLOGICAL_CYCLE_ATTRIBUTION_REGEX.test(reply) ||
+      IMPROVISED_FOOD_TREATMENT_REGEX.test(reply);
+
+    if (hasViolation) {
+      const dayMatch = msg.match(/\bday\s+(\d+)\b/i);
+      const dayText = dayMatch
+        ? `on day ${dayMatch[1]} of your cycle`
+        : "at this point in your cycle";
+      return `That sounds uncomfortable. You're ${dayText}. If you'd like, I can help you look at what you have planned in Nourish, or we can focus on how you're feeling. 🌸`;
+    }
+  }
+
+  return reply;
+}
 
 /**
  * Detects whether generated text contains first-person write completion claims.
@@ -733,12 +955,19 @@ export const WRITE_SUCCESS_CLAIM_REGEX =
   /\b(?:i(?:'ve|\s+have|\s+had)?\s+(?:logged|added|recorded|tracked|saved|updated)|i(?:'ll|\s+will)\s+(?:log|add|record|track|save|update)\s+(?:that|it|this)|(?:logged|added|recorded|tracked|saved|updated)\s+(?:that|it|cramps|symptoms?|mood|\d+\s+glasses?|water)\s+for\s+you)\b/i;
 
 /**
- * Enforces the Milestone 1J-D False-Success Safety Rule.
+ * Enforces the Milestone 1J-D False-Success Safety Rule and Companion Safety Boundaries.
  *
  * Intercepts and sanitizes conversational text from Gemini so that no conversational
- * completion can ever claim that a write occurred without an authoritative executor success.
+ * completion can ever claim that a write occurred without an authoritative executor success,
+ * certify meals as allergy-safe, or improvise symptom treatments.
  */
 export function sanitizeWriteSuccessClaims(reply: string, userMessage?: string): string {
+  // First enforce companion safety boundaries
+  const safetySanitized = sanitizeCompanionSafety(reply, userMessage);
+  if (safetySanitized !== reply) {
+    return safetySanitized;
+  }
+
   if (!WRITE_SUCCESS_CLAIM_REGEX.test(reply)) {
     return reply;
   }

@@ -78,6 +78,60 @@ export const companionInputSchema = z.object({
       onPeriod: z.boolean().optional(),
     })
     .optional(),
+  /**
+   * Bounded Nourish context for today's meal plan and high-level preferences.
+   * Strictly excludes: allergies, avoided foods, liked foods, meal IDs, ingredients, detailed macros, swap records.
+   */
+  clientNourish: z
+    .object({
+      preferencesConfigured: z.boolean(),
+      dietaryPreference: z.string().nullable().optional(),
+      cuisines: z.array(z.string()).optional(),
+      cookingTime: z.string().nullable().optional(),
+      wellnessGoal: z.string().nullable().optional(),
+      todayPlan: z
+        .object({
+          isPartiallyPopulated: z.boolean(),
+          populatedCount: z.number().int().min(0).max(4),
+          breakfast: z
+            .object({
+              name: z.string().trim().max(100),
+              calories: z.number().int().nonnegative().optional(),
+              proteinGrams: z.number().int().nonnegative().optional(),
+            })
+            .nullable()
+            .optional(),
+          lunch: z
+            .object({
+              name: z.string().trim().max(100),
+              calories: z.number().int().nonnegative().optional(),
+              proteinGrams: z.number().int().nonnegative().optional(),
+            })
+            .nullable()
+            .optional(),
+          snack: z
+            .object({
+              name: z.string().trim().max(100),
+              calories: z.number().int().nonnegative().optional(),
+              proteinGrams: z.number().int().nonnegative().optional(),
+            })
+            .nullable()
+            .optional(),
+          dinner: z
+            .object({
+              name: z.string().trim().max(100),
+              calories: z.number().int().nonnegative().optional(),
+              proteinGrams: z.number().int().nonnegative().optional(),
+            })
+            .nullable()
+            .optional(),
+        })
+        .nullable()
+        .optional(),
+      swapCountToday: z.number().int().nonnegative().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export type CompanionInput = z.infer<typeof companionInputSchema>;
@@ -181,6 +235,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         isRestfulDay: data.clientCheckIn?.isRestfulDay,
         restfulDaysCountPastMonth: data.clientCheckIn?.restfulDaysCountPastMonth,
         historical: derivedHistorical,
+        nourish: data.clientNourish ?? null,
       });
 
       /* 6. Validate & Authorize Client-Proposed Read Action */
@@ -264,6 +319,13 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           : validatedActiveContext;
         // Advance turn count (expires to null after MAX_ACTIVE_TURNS = 3)
         nextActiveContext = advanceActiveContextTurns(topicUpdated);
+      } else if (relevancePlan.includeNourish) {
+        nextActiveContext = {
+          source: null,
+          surface: null,
+          topic: "nourish",
+          activeForTurns: 1,
+        };
       }
 
       return {

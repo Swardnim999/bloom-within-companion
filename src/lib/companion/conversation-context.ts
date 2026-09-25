@@ -27,7 +27,8 @@ export type ActiveConversationTopic =
   | "mood"
   | "hydration"
   | "wellness"
-  | "reflection";
+  | "reflection"
+  | "nourish";
 
 export type ActiveConversationContext = {
   source: ActiveConversationSource | null;
@@ -50,7 +51,16 @@ export const activeConversationContextSchema = z
       .optional(),
     surface: z.enum(["cycle", "emotional_patterns", "ambient_bloom"]).nullable().optional(),
     topic: z
-      .enum(["cycle", "pattern", "symptom", "mood", "hydration", "wellness", "reflection"])
+      .enum([
+        "cycle",
+        "pattern",
+        "symptom",
+        "mood",
+        "hydration",
+        "wellness",
+        "reflection",
+        "nourish",
+      ])
       .nullable()
       .optional(),
     phase: z.string().nullable().optional(),
@@ -113,6 +123,7 @@ const VALID_TOPICS = new Set([
   "hydration",
   "wellness",
   "reflection",
+  "nourish",
   null,
 ]);
 

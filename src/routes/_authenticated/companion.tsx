@@ -20,6 +20,7 @@ import { heroFor } from "@/lib/cycle";
 import { useTodayMood } from "@/lib/mood-store";
 import { sendCompanionMessage, authorizeCompanionWriteAction } from "@/lib/api/companion.functions";
 import { readCurrentCompanionContext } from "@/lib/companion/client-context";
+import { getCachedUserId } from "@/lib/session";
 import type { CompanionHistoryMessage } from "@/lib/companion/provider";
 import {
   consumeCompanionHandoff,
@@ -72,6 +73,8 @@ function formatTime(date: Date = new Date()) {
 
 function CompanionScreen() {
   const navigate = useNavigate();
+  const routeContext = Route.useRouteContext?.() as { userId?: string | null } | undefined;
+  const userId = routeContext?.userId ?? getCachedUserId();
   const profile = useProfile();
   const [todayMood] = useTodayMood();
   const { messages, activeContext, setMessages, setActiveContext, clearConversation } =
@@ -288,7 +291,7 @@ function CompanionScreen() {
     setIsTyping(true);
 
     try {
-      const currentCtx = readCurrentCompanionContext();
+      const currentCtx = readCurrentCompanionContext({ userId });
       const recentHistory: CompanionHistoryMessage[] = messages.slice(-10).map((m) => ({
         role: m.sender === "companion" ? "companion" : "user",
         content: m.text,
@@ -310,6 +313,7 @@ function CompanionScreen() {
             restfulDaysCountPastMonth: currentCtx.patterns.restfulDaysCountPastMonth,
             onPeriod: currentCtx.cycle.phase === "period" || currentCtx.cycle.phase === "predicted",
           },
+          clientNourish: currentCtx.nourish ?? null,
         },
       });
 

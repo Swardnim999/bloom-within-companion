@@ -311,7 +311,7 @@ export function NourishPreferencesView({
             type="button"
             onClick={onNavigateBack}
             className="glass shadow-soft flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 transition hover:text-foreground active:scale-95"
-            aria-label="Back to Me"
+            aria-label="Back to Nourish"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.8} />
           </button>
@@ -823,12 +823,30 @@ export function NourishPreferencesView({
 
 /* ─── Route Component ─── */
 
-export function NourishPreferencesScreen() {
+function RoutedNourishPreferencesScreen() {
   const navigate = useNavigate();
-  const routeContext = Route.useRouteContext() as { userId?: string | null } | undefined;
+  const routeContext = Route.useRouteContext?.() as { userId?: string | null } | undefined;
   const userId = routeContext?.userId ?? null;
 
-  return <NourishPreferencesView userId={userId} onNavigateBack={() => navigate({ to: "/me" })} />;
+  return (
+    <NourishPreferencesView userId={userId} onNavigateBack={() => navigate({ to: "/nourish" })} />
+  );
+}
+
+export function NourishPreferencesScreen({
+  navigate,
+  userId = null,
+}: {
+  navigate?: (opts: { to: string }) => void;
+  userId?: string | null;
+} = {}) {
+  if (navigate) {
+    return (
+      <NourishPreferencesView userId={userId} onNavigateBack={() => navigate({ to: "/nourish" })} />
+    );
+  }
+
+  return <RoutedNourishPreferencesScreen />;
 }
 
 /* ─── Sub-Components ─── */

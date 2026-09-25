@@ -39,12 +39,60 @@ export function isNetworkError(e: unknown): boolean {
   return looksLikeNetworkError(e);
 }
 
+let _cachedUserId: string | null = null;
+
+export function setCachedUserId(id: string | null): void {
+  _cachedUserId = id;
+}
+
+/** Synchronous access to the currently known user ID from memory or local auth tokens. */
+export function getCachedUserId(): string | null {
+  if (_cachedUserId) return _cachedUserId;
+  if (typeof window === "undefined" || !window.localStorage) return null;
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (
+        key &&
+        ((key.startsWith("sb-") && key.endsWith("-auth-token")) ||
+          key.includes("supabase.auth.token"))
+      ) {
+        const item = window.localStorage.getItem(key);
+        if (item) {
+          const parsed = JSON.parse(item);
+          const uid = parsed?.user?.id;
+          if (typeof uid === "string" && uid.trim()) {
+            _cachedUserId = uid.trim();
+            return _cachedUserId;
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore JSON or storage errors
+  }
+  return null;
+}
+
+if (typeof window !== "undefined") {
+  try {
+    supabase.auth.onAuthStateChange?.((_event, session) => {
+      _cachedUserId = session?.user?.id ?? null;
+    });
+  } catch {
+    // Ignore in environments where Supabase proxy isn't initialized yet
+  }
+}
+
 export async function getSessionState(): Promise<SessionState> {
   // 1. Locally persisted session — no network needed.
   try {
     const { data } = await supabase.auth.getSession();
     const user = data.session?.user;
-    if (user) return { status: "authenticated", userId: user.id };
+    if (user) {
+      _cachedUserId = user.id;
+      return { status: "authenticated", userId: user.id };
+    }
   } catch (e) {
     if (looksLikeNetworkError(e)) return { status: "offline" };
   }
@@ -55,11 +103,16 @@ export async function getSessionState(): Promise<SessionState> {
   // 3. Confirm with the auth server.
   try {
     const { data, error } = await supabase.auth.getUser();
-    if (data.user) return { status: "authenticated", userId: data.user.id };
+    if (data.user) {
+      _cachedUserId = data.user.id;
+      return { status: "authenticated", userId: data.user.id };
+    }
     if (error && isNetworkError(error)) return { status: "offline" };
+    _cachedUserId = null;
     return { status: "unauthenticated" };
   } catch (e) {
     if (looksLikeNetworkError(e)) return { status: "offline" };
+    _cachedUserId = null;
     return { status: "unauthenticated" };
   }
 }

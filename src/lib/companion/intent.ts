@@ -191,6 +191,13 @@ const EMOTIONAL_DISTRESS_PHRASES = [
   "feel awful",
   "feeling off",
   "feel off",
+  "feels off",
+  "feeling weird",
+  "feel weird",
+  "feels weird",
+  "stomach feels",
+  "stomach is upset",
+  "stomach discomfort",
   "feeling down",
   "feel down",
   "hard day",
@@ -315,6 +322,56 @@ const WELLNESS_KEYWORDS = [
   "breath",
 ];
 
+export const NOURISH_KEYWORDS = [
+  "meal",
+  "meals",
+  "food",
+  "foods",
+  "eat",
+  "eating",
+  "ate",
+  "breakfast",
+  "lunch",
+  "snack",
+  "snacks",
+  "dinner",
+  "nourish",
+  "nourishment",
+  "hunger",
+  "hungry",
+  "appetite",
+  "cooking",
+  "cook",
+  "cooked",
+  "recipe",
+  "recipes",
+  "swap",
+  "swapping",
+  "swapped",
+  "diet",
+  "dietary",
+  "calories",
+  "calorie",
+  "protein",
+];
+
+export const NOURISH_REGEX =
+  /\b(meal|meals|food|foods|eat|eating|ate|breakfast|lunch|snack|snacks|dinner|nourish|nourishment|hunger|hungry|appetite|cooking|cook|cooked|recipe|recipes|swap|swapping|swapped|diet|dietary|calories|calorie|protein)\b/;
+
+export const FOOD_SAFETY_REGEX =
+  /\b(?:safe\s+to\s+eat|safe\s+for\s+me|safe\s+for\s+my|allergy-safe|allergy\s+safe|is\s+(?:my\s+)?(?:breakfast|lunch|dinner|snack|meal|food|this|it)\s+safe|can\s+i\s+eat\s+this\s+with\s+(?:my\s+)?allergy|what(?:'s|\s+is)\s+safe\s+(?:for\s+me\s+)?to\s+eat)\b/i;
+
+export function isFoodSafetyInquiry(textLower: string): boolean {
+  if (FOOD_SAFETY_REGEX.test(textLower)) return true;
+  const hasSafetyWord = /\b(?:safe(?:ty)?|allergy|allergies|allergic|allergen|allergens)\b/i.test(
+    textLower,
+  );
+  const hasFoodWord = /\b(?:eat|eating|food|foods|meal|meals|dinner|lunch|breakfast|snack)\b/i.test(
+    textLower,
+  );
+  return hasSafetyWord && hasFoodWord;
+}
+
 /* ─── Helpers ─────────────────────────────────────────────────────────── */
 
 function normalizeText(text: string): string {
@@ -408,6 +465,7 @@ function resolveContinuity(
     /\b(symptom|symptoms|pain|ache|aching|aches|migraine|cramp|cramps|bloating|fatigue|nausea)\b/.test(
       currentLower,
     );
+  const hasNourishExplicit = NOURISH_REGEX.test(currentLower);
 
   const hasActiveContext = isContextActive(activeContext ?? null);
 
@@ -531,6 +589,59 @@ function resolveContinuity(
         shiftedTopic: "symptom",
       };
     }
+    if (activeContext.topic === "nourish") {
+      if (hasHydrationExplicit && !hasNourishExplicit) {
+        return {
+          inheritedSymptoms: [],
+          inheritedTopics: [],
+          isFollowUp: false,
+          isAmbiguousWithoutAntecedent: false,
+          shiftedTopic: "hydration",
+        };
+      }
+      if (hasCycleExplicit && !hasNourishExplicit) {
+        return {
+          inheritedSymptoms: [],
+          inheritedTopics: [],
+          isFollowUp: false,
+          isAmbiguousWithoutAntecedent: false,
+          shiftedTopic: "cycle",
+        };
+      }
+      if (hasMoodExplicit && !hasNourishExplicit) {
+        return {
+          inheritedSymptoms: [],
+          inheritedTopics: [],
+          isFollowUp: false,
+          isAmbiguousWithoutAntecedent: false,
+          shiftedTopic: "mood",
+        };
+      }
+      if (hasSymptomExplicit && !hasNourishExplicit) {
+        return {
+          inheritedSymptoms: [],
+          inheritedTopics: [],
+          isFollowUp: false,
+          isAmbiguousWithoutAntecedent: false,
+          shiftedTopic: "symptom",
+        };
+      }
+    }
+    if (
+      activeContext.topic !== "nourish" &&
+      hasNourishExplicit &&
+      !hasCycleExplicit &&
+      !hasHydrationExplicit &&
+      !hasMoodExplicit
+    ) {
+      return {
+        inheritedSymptoms: [],
+        inheritedTopics: [],
+        isFollowUp: false,
+        isAmbiguousWithoutAntecedent: false,
+        shiftedTopic: "nourish",
+      };
+    }
   }
 
   // Detect follow-up markers referring to prior turn or active context
@@ -643,6 +754,35 @@ function resolveContinuity(
         return {
           inheritedSymptoms: [],
           inheritedTopics: ["mood"],
+          isFollowUp: true,
+          isAmbiguousWithoutAntecedent: false,
+        };
+      }
+    }
+
+    if (activeContext.topic === "nourish") {
+      if (
+        hasFollowUpPronoun ||
+        currentLower.startsWith("why") ||
+        currentLower.includes("protein") ||
+        currentLower.includes("calories") ||
+        currentLower.includes("swap") ||
+        currentLower.includes("cook") ||
+        currentLower.includes("eat") ||
+        currentLower.includes("meal") ||
+        currentLower.includes("food") ||
+        currentLower.includes("dinner") ||
+        currentLower.includes("lunch") ||
+        currentLower.includes("breakfast") ||
+        currentLower.includes("snack") ||
+        currentLower.startsWith("tell me") ||
+        currentLower.startsWith("can you") ||
+        currentLower.startsWith("how much") ||
+        currentLower.startsWith("is that")
+      ) {
+        return {
+          inheritedSymptoms: [],
+          inheritedTopics: ["nourish"],
           isFollowUp: true,
           isAmbiguousWithoutAntecedent: false,
         };
@@ -904,11 +1044,26 @@ export function analyzeIntent(
   const hasCycleTopic =
     CYCLE_QUESTION_KEYWORDS.some((kw) => currentLower.includes(kw)) ||
     /\b(cycle|period|follicular|luteal|ovulation|fertile)\b/.test(currentLower) ||
+    /\bday\s+\d+\b/.test(currentLower) ||
     (continuity.isFollowUp && continuity.inheritedTopics.includes("cycle"));
   if (hasCycleTopic) mentionedTopics.push("cycle");
 
   if (continuity.isFollowUp && continuity.inheritedTopics.includes("pattern")) {
     if (!mentionedTopics.includes("pattern")) mentionedTopics.push("pattern");
+  }
+
+  const hasNourishExplicit = NOURISH_REGEX.test(currentLower);
+  const hasFoodSafety = isFoodSafetyInquiry(currentLower);
+  const hasNourishTopic =
+    hasNourishExplicit ||
+    hasFoodSafety ||
+    (continuity.isFollowUp && continuity.inheritedTopics.includes("nourish")) ||
+    (continuity.isFollowUp && activeContext?.topic === "nourish");
+  if (hasNourishTopic && !mentionedTopics.includes("nourish")) {
+    mentionedTopics.push("nourish");
+  }
+  if (hasFoodSafety && !mentionedTopics.includes("food_safety")) {
+    mentionedTopics.push("food_safety");
   }
 
   /* ─────────────────────────────────────────────────────────────────────────
@@ -1215,6 +1370,27 @@ export function analyzeIntent(
 
     return {
       primaryIntent: "mood_question",
+      secondaryIntents: secondary,
+      confidence: "high",
+      mentionedTopics,
+      mentionedSymptoms,
+      requiresSafetyPriority: false,
+      activeTopic: activeContext?.topic ?? null,
+      shiftedTopic: continuity.shiftedTopic ?? null,
+    };
+  }
+
+  // Nourish / Meal question (asking about meals, food, cooking, swap, recipes, today's plan)
+  if (
+    hasNourishTopic ||
+    (continuity.isFollowUp && continuity.inheritedTopics.includes("nourish")) ||
+    (continuity.isFollowUp && activeContext?.topic === "nourish")
+  ) {
+    const secondary: CompanionIntent[] = [];
+    if (isPracticalGuidance) secondary.push("practical_guidance");
+
+    return {
+      primaryIntent: "factual_question",
       secondaryIntents: secondary,
       confidence: "high",
       mentionedTopics,

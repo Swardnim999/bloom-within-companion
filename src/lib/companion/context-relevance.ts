@@ -1,7 +1,13 @@
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { MOOD_KEYS } from "@/lib/mood-store";
 import type { CompanionHistoryMessage } from "./provider";
-import { analyzeIntent, type CompanionIntentResult } from "./intent";
+import {
+  analyzeIntent,
+  type CompanionIntentResult,
+  isFoodSafetyInquiry,
+  NOURISH_KEYWORDS,
+  NOURISH_REGEX,
+} from "./intent";
 import {
   type ActiveConversationContext,
   type ActiveConversationTopic,
@@ -22,6 +28,7 @@ export type RelevantContextPlan = {
   includeTodaySymptoms: boolean;
   includeTodayHydration: boolean;
   includeTodaySelfCare: boolean;
+  includeNourish: boolean;
 
   // Historical context flags (gated by relevance)
   includeHistorical: boolean;
@@ -245,8 +252,20 @@ export function analyzeRelevance(
   const hasCycleTopic =
     intent.mentionedTopics.includes("cycle") ||
     CYCLE_KEYWORDS.some((kw) => currentLower.includes(kw)) ||
+    /\bday\s+\d+\b/.test(currentLower) ||
     (isContextActive(activeContext ?? null) &&
       Boolean(activeContext?.phase || activeContext?.cycleDay) &&
+      !intent.shiftedTopic);
+
+  // 8. Check Nourish / Meal Topic
+  const hasFoodSafety =
+    isFoodSafetyInquiry(currentLower) || intent.mentionedTopics.includes("food_safety");
+  const hasNourishTopic =
+    intent.mentionedTopics.includes("nourish") ||
+    hasFoodSafety ||
+    NOURISH_REGEX.test(currentLower) ||
+    (isContextActive(activeContext ?? null) &&
+      activeContext?.topic === "nourish" &&
       !intent.shiftedTopic);
 
   // Synchronize matched topics
@@ -257,6 +276,8 @@ export function analyzeRelevance(
   if (hasHydrationTopic) matchedTopics.push("hydration");
   if (hasWellnessTopic) matchedTopics.push("wellness");
   if (hasCycleTopic) matchedTopics.push("cycle");
+  if (hasNourishTopic) matchedTopics.push("nourish");
+  if (hasFoodSafety) matchedTopics.push("food_safety");
   if (intent.mentionedTopics.includes("pattern")) matchedTopics.push("pattern");
 
   // Determine Historical Inclusion
@@ -306,6 +327,7 @@ export function analyzeRelevance(
       includeTodaySymptoms: false,
       includeTodayHydration: false,
       includeTodaySelfCare: false,
+      includeNourish: false,
 
       includeHistorical: false,
       includeHistoricalMood: false,
@@ -320,7 +342,8 @@ export function analyzeRelevance(
   }
 
   const isSpecificDomainQuery =
-    (hasSymptomTopic || hasHydrationTopic || hasHistoricalIntent) && !hasCycleTopic;
+    (hasSymptomTopic || hasHydrationTopic || hasHistoricalIntent || hasNourishTopic) &&
+    !hasCycleTopic;
 
   const isGeneralSupportQuery =
     intent.primaryIntent === "emotional_support" || intent.primaryIntent === "reflection";
@@ -337,6 +360,7 @@ export function analyzeRelevance(
     includeTodayHydration:
       hasHydrationTopic || (!isSpecificDomainQuery && !hasSymptomTopic && !hasMoodTopic),
     includeTodaySelfCare: hasWellnessTopic || (!isSpecificDomainQuery && isGeneralSupportQuery),
+    includeNourish: hasNourishTopic,
 
     includeHistorical,
     includeHistoricalMood,
