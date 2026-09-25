@@ -34,6 +34,11 @@ import {
   executeCompanionReadAction,
   formatReadActionResponse,
 } from "@/lib/companion/read-action-executor";
+import {
+  type NourishHandoff,
+  evaluateNourishSwapIntent,
+  extractMealType,
+} from "@/lib/companion/nourish-handoff";
 import type { Profile } from "@/lib/profile-store";
 
 /* ─── Validation Schemas ──────────────────────────────────────────────── */
@@ -140,6 +145,7 @@ export type CompanionResponse = {
   reply: string;
   ok: boolean;
   activeContext?: ActiveConversationContext | null;
+  nourishHandoff?: NourishHandoff | null;
 };
 
 export const SAFE_FALLBACK_REPLY =
@@ -267,6 +273,62 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       const validatedActiveContext = validateActiveConversationContext(data.activeContext);
       const relevancePlan = analyzeRelevance(data.message, data.history, validatedActiveContext);
 
+      /* 7b. Milestone N7B: Direct Nourish Swap Intent Evaluation (100% Deterministic) */
+      const swapEval = evaluateNourishSwapIntent({
+        message: data.message,
+        history: data.history,
+        activeContext: validatedActiveContext,
+        todayPlan: sanitizedContext.nourish?.todayPlan ?? null,
+      });
+
+      if (swapEval.type === "swap_handoff") {
+        const nextActiveContext: ActiveConversationContext = {
+          source: null,
+          surface: null,
+          topic: "nourish",
+          mealSlot: swapEval.mealType,
+          activeForTurns: 1,
+        };
+        return {
+          reply: swapEval.reply,
+          ok: true,
+          activeContext: nextActiveContext,
+          nourishHandoff: swapEval.handoff,
+        };
+      }
+
+      if (swapEval.type === "empty_slot") {
+        const nextActiveContext: ActiveConversationContext = {
+          source: null,
+          surface: null,
+          topic: "nourish",
+          mealSlot: swapEval.mealType,
+          activeForTurns: 1,
+        };
+        return {
+          reply: swapEval.reply,
+          ok: true,
+          activeContext: nextActiveContext,
+          nourishHandoff: null,
+        };
+      }
+
+      if (swapEval.type === "ambiguous_slot") {
+        const nextActiveContext: ActiveConversationContext = {
+          source: null,
+          surface: null,
+          topic: "nourish",
+          mealSlot: null,
+          activeForTurns: 1,
+        };
+        return {
+          reply: swapEval.reply,
+          ok: true,
+          activeContext: nextActiveContext,
+          nourishHandoff: null,
+        };
+      }
+
       /* 8. Provider Execution (with sanitized read action grounding or fallback) */
       let reply: string;
       try {
@@ -317,13 +379,27 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
               relevancePlan.shiftedTopic as ActiveConversationTopic,
             )
           : validatedActiveContext;
-        // Advance turn count (expires to null after MAX_ACTIVE_TURNS = 3)
-        nextActiveContext = advanceActiveContextTurns(topicUpdated);
+        if (topicUpdated) {
+          const slotInMsg = extractMealType(data.message);
+          const contextWithSlot: ActiveConversationContext = {
+            ...topicUpdated,
+            mealSlot:
+              topicUpdated.topic === "nourish" && slotInMsg
+                ? slotInMsg
+                : (topicUpdated.mealSlot ?? null),
+          };
+          // Advance turn count (expires to null after MAX_ACTIVE_TURNS = 3)
+          nextActiveContext = advanceActiveContextTurns(contextWithSlot);
+        } else {
+          nextActiveContext = null;
+        }
       } else if (relevancePlan.includeNourish) {
+        const slotInMsg = extractMealType(data.message);
         nextActiveContext = {
           source: null,
           surface: null,
           topic: "nourish",
+          mealSlot: slotInMsg ?? validatedActiveContext?.mealSlot ?? null,
           activeForTurns: 1,
         };
       }
@@ -332,6 +408,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         reply,
         ok: true,
         activeContext: nextActiveContext,
+        nourishHandoff: null,
       };
     } catch (error) {
       // Server-only logging without exposing sensitive data

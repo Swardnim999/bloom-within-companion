@@ -34,6 +34,7 @@ import {
   type TodayNourishPlan,
 } from "@/lib/nourish/nourish-store";
 import { generateTodayNourishPlan, getSwapCandidates } from "@/lib/nourish/meal-generator";
+import { consumeNourishHandoff } from "@/lib/companion/nourish-handoff";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/nourish")({
@@ -647,6 +648,7 @@ export function MealSwapSheet({
 export interface NourishViewProps {
   userId?: string | null;
   dateKey?: string;
+  initialSwapSlot?: MealType | null;
   onNavigateBack?: () => void;
   onNavigatePreferences?: () => void;
   onCreatePlan?: () => void;
@@ -657,6 +659,7 @@ export interface NourishViewProps {
 export function NourishView({
   userId = null,
   dateKey: dateKeyProp,
+  initialSwapSlot = null,
   onNavigateBack,
   onNavigatePreferences,
   onCreatePlan,
@@ -668,7 +671,25 @@ export function NourishView({
   const [preferences] = useNourishPreferences(userId);
   const displayDate = formatLocalPlanDate(effectiveDateKey);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
-  const [activeSwapSlot, setActiveSwapSlot] = useState<MealType | null>(null);
+  const [activeSwapSlot, setActiveSwapSlot] = useState<MealType | null>(() => {
+    if (initialSwapSlot) return initialSwapSlot;
+    const handoff = consumeNourishHandoff();
+    if (handoff && handoff.action === "swap" && handoff.mealType) {
+      if (plan && plan[handoff.mealType]) {
+        return handoff.mealType;
+      }
+    }
+    return null;
+  });
+
+  React.useEffect(() => {
+    const handoff = consumeNourishHandoff();
+    if (handoff && handoff.action === "swap" && handoff.mealType) {
+      if (plan && plan[handoff.mealType]) {
+        setActiveSwapSlot(handoff.mealType);
+      }
+    }
+  }, [plan]);
 
   const isPlanEmpty = !plan || (!plan.breakfast && !plan.lunch && !plan.snack && !plan.dinner);
 

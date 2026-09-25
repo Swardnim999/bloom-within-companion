@@ -38,6 +38,7 @@ import {
   getNavigationLabel,
   type CompanionAppRoute,
 } from "@/lib/companion/navigation-actions";
+import { type NourishHandoff, setNourishHandoff } from "@/lib/companion/nourish-handoff";
 import { matchReadActionIntent } from "@/lib/companion/read-actions";
 import { matchWriteActionIntent, getWriteConfirmationPrompt } from "@/lib/companion/write-actions";
 import { executeCompanionWriteAction } from "@/lib/companion/write-action-executor";
@@ -326,6 +327,7 @@ function CompanionScreen() {
         sender: "companion",
         text: response.reply,
         timestamp: formatTime(),
+        nourishHandoff: response.nourishHandoff ?? undefined,
       };
       setMessages((prev) => [...prev, companionMessage]);
     } catch {
@@ -445,6 +447,11 @@ function CompanionScreen() {
       timestamp: formatTime(),
     };
     setMessages((prev) => [...prev, declineNotice]);
+  };
+
+  const handleNourishHandoff = (handoff: NourishHandoff) => {
+    setNourishHandoff(handoff);
+    navigate({ to: "/nourish" });
   };
 
   const handleClearConversation = () => {
@@ -595,6 +602,19 @@ function CompanionScreen() {
                             className="inline-flex items-center gap-1.5 rounded-full bg-gradient-hero px-3.5 py-1.5 text-xs font-medium text-primary-foreground shadow-soft transition active:scale-95"
                           >
                             <span>{msg.navAction.label}</span>
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        </div>
+                      )}
+                      {msg.nourishHandoff && (
+                        <div className="mt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleNourishHandoff(msg.nourishHandoff!)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-hero px-3.5 py-1.5 text-xs font-medium text-primary-foreground shadow-soft transition hover:opacity-95 active:scale-95"
+                            aria-label={`Swap ${msg.nourishHandoff.mealType}`}
+                          >
+                            <span>Swap {msg.nourishHandoff.mealType}</span>
                             <span aria-hidden="true">→</span>
                           </button>
                         </div>

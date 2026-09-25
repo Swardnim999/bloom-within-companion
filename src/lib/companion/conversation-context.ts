@@ -38,6 +38,7 @@ export type ActiveConversationContext = {
   cycleDay?: number | null;
   topMood?: string | null;
   topSymptom?: string | null;
+  mealSlot?: "breakfast" | "lunch" | "snack" | "dinner" | null;
   activeForTurns: number;
 };
 
@@ -67,6 +68,7 @@ export const activeConversationContextSchema = z
     cycleDay: z.number().nullable().optional(),
     topMood: z.string().nullable().optional(),
     topSymptom: z.string().nullable().optional(),
+    mealSlot: z.enum(["breakfast", "lunch", "snack", "dinner"]).nullable().optional(),
     activeForTurns: z.number().int().min(0).max(MAX_ACTIVE_TURNS).default(0),
   })
   .nullable()
@@ -104,6 +106,7 @@ const ALLOWED_KEYS = new Set([
   "cycleDay",
   "topMood",
   "topSymptom",
+  "mealSlot",
   "activeForTurns",
 ]);
 
@@ -198,6 +201,13 @@ export function validateActiveConversationContext(raw: unknown): ActiveConversat
 
   if (typeof record.topSymptom === "string" && record.topSymptom.trim()) {
     result.topSymptom = record.topSymptom.trim();
+  }
+
+  if (
+    typeof record.mealSlot === "string" &&
+    ["breakfast", "lunch", "snack", "dinner"].includes(record.mealSlot)
+  ) {
+    result.mealSlot = record.mealSlot as "breakfast" | "lunch" | "snack" | "dinner";
   }
 
   return Object.freeze(result);
@@ -321,6 +331,7 @@ export function mergeActiveContextWithHandoff(
     cycleDay: handoffCtx.cycleDay ?? (isSameTopic ? existing.cycleDay : null),
     topMood: handoffCtx.topMood ?? (isSameTopic ? existing.topMood : null),
     topSymptom: handoffCtx.topSymptom ?? (isSameTopic ? existing.topSymptom : null),
+    mealSlot: isSameTopic ? (existing.mealSlot ?? null) : null,
     activeForTurns: 0,
   };
 
@@ -373,6 +384,7 @@ export function updateActiveTopic(
   return Object.freeze({
     ...ctx,
     topic: newTopic,
+    mealSlot: newTopic === "nourish" ? (ctx.mealSlot ?? null) : null,
   });
 }
 

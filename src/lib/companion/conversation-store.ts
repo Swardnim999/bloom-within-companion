@@ -19,6 +19,7 @@ import { useSyncExternalStore } from "react";
 import type { ActiveConversationContext } from "./conversation-context";
 import type { CompanionActionProposal, CompanionNavScreen } from "./actions";
 import type { CompanionAppRoute } from "./navigation-actions";
+import type { NourishHandoff } from "./nourish-handoff";
 
 export type ChatMessage = {
   id: string;
@@ -38,6 +39,7 @@ export type ChatMessage = {
     declineLabel: string;
     status: "pending" | "confirmed" | "declined";
   };
+  nourishHandoff?: NourishHandoff;
 };
 
 export interface CompanionConversationState {
