@@ -453,9 +453,7 @@ describe("Milestone 1F-E — Ambient Bloom Event Aggregation", () => {
       expect(step5.aggregation).not.toBeNull();
       expect(step5.aggregation!.id).not.toBe(aggregationId);
       expect(step5.aggregatedDecision!.shouldIntervene).toBe(true);
-      expect(step5.copy?.message).toBe(
-        "Fatigue noted. Be mindful of what your body is asking for today. 🌸",
-      );
+      expect(step5.copy?.message).toBe("Fatigue noted. Be gentle with yourself today. 🌸");
     });
   });
 });

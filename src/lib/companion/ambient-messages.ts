@@ -50,73 +50,132 @@ export function getHydrationCallerMessage(glasses: number): string {
 /* ─── 2. Mood Copy ──────────────────────────────────────────────────────── */
 
 /**
- * Deterministic copy for vulnerable moods that pass 1F-B's silence policy.
+ * Deterministic copy for moods that pass the intervention policy.
  * Acknowledging and supportive without diagnosing or prescribing rest/tea.
+ * Positive moods receive gentle acknowledgment without celebratory excess.
+ * Silent moods (calm, reflective) and unsupported moods produce empty string (no copy).
  */
 export function getMoodCallerMessage(mood: string): string {
+  if (!mood) return "";
   const normalized = mood.toLowerCase().trim();
   switch (normalized) {
+    // 4. Vulnerable moods (N8D)
     case "low":
       return "Looks like today feels a little heavy. I'm here if you want some company. 🌸";
     case "tender":
       return "A tender kind of day? Be kind to yourself. 🌸";
+    case "heavy":
+      return "Some days feel heavier than others. I'm here if you'd like to talk. 🌸";
     case "anxious":
       return "Your mind may be carrying a little more today. You don't have to sort it all out at once. 🌸";
     case "overwhelmed":
       return "That's a lot to be carrying. You can take this one moment at a time. 🌸";
-    case "heavy":
-      return "Some days feel heavier than others. I'm here if you'd like to talk. 🌸";
+
+    // 5. Positive moods (N8D)
+    case "radiant":
+      return "A radiant kind of day. Glad you're feeling that brightness. 🌸";
+    case "blooming":
+      return "In full bloom today. Glad things feel open and light. 🌸";
+
+    // 6. Silent moods (N8D)
+    case "calm":
+    case "reflective":
+      return "";
+
+    // Unsupported / unknown moods produce no ambient copy
     default:
-      return "Holding a little space for you today. 🌸";
+      return "";
   }
 }
 
 /* ─── 3. Symptoms Copy ──────────────────────────────────────────────────── */
 
 /**
- * Deterministic copy for challenging symptoms or clusters.
+ * Deterministic copy for active symptoms, emotional symptoms, or clusters.
  * Strict rules:
  * - Acknowledges rather than diagnoses.
  * - Cramps and abdominal pain are separate and distinct.
  * - No implied causation by the menstrual cycle.
  * - No medical certainty or treatment instructions.
+ * - Positive emotional symptoms receive quiet, non-gamified acknowledgment.
+ * - Silent symptoms (acne, cravings, hopeful) and unsupported symptoms produce empty string (no copy).
  */
 export function getSymptomCallerMessage(symptomOrCluster: string, isCluster = false): string {
   if (isCluster) {
     return "That's a lot to keep track of today. I've got the check-in. 🌸";
   }
 
+  if (!symptomOrCluster) {
+    return "";
+  }
+
   const rawLower = symptomOrCluster.toLowerCase().trim();
   const normalized = normalizeSymptom(symptomOrCluster).toLowerCase().trim();
   switch (normalized) {
-    case "headache":
-      return "Headache noted. Take care of yourself today. 🌸";
-    case "migraine":
-      return "Migraine noted. Take care of yourself today. 🌸";
+    // 1. Active physical symptoms (N8D)
     case "cramps":
       return "Cramps noted. I hope today feels a little kinder to you. 🌸";
-    case "abdominal pain":
-      return "Abdominal pain noted. Take care of yourself today. 🌸";
-    case "fatigue":
-      return "Fatigue noted. Be mindful of what your body is asking for today. 🌸";
-    case "exhaustion":
-      return "Exhaustion noted. Be mindful of what your body is asking for today. 🌸";
-    case "insomnia":
-      return "Sleep wasn't easy. Go as gently as you need to today. 🌸";
-    case "bloating":
-      return "Bloating noted. Giving your body room to just be today. 🌸";
+    case "headache":
+      return "Headache noted. Take care of yourself today. 🌸";
     case "lower back ache":
       return rawLower === "backache"
         ? "Backache noted. Hoping you find a comfortable rhythm today. 🌸"
         : "Lower back ache noted. Hoping you find a comfortable rhythm today. 🌸";
+    case "nausea":
+      return "Nausea noted. Take things one moment at a time. 🌸";
+    case "fatigue":
+      return "Fatigue noted. Be gentle with yourself today. 🌸";
+    case "tender breasts":
+      return "Tender breasts noted. Be gentle with yourself today. 🌸";
+    case "bloating":
+      return "Bloating noted. Giving your body room to just be today. 🌸";
+    case "dizziness":
+      return "Dizziness noted. Take things slowly and gently today. 🌸";
+
+    // Legacy / backward-compatible physical symptoms
+    case "migraine":
+      return "Migraine noted. Take care of yourself today. 🌸";
+    case "abdominal pain":
+      return "Abdominal pain noted. Take care of yourself today. 🌸";
+    case "exhaustion":
+      return "Exhaustion noted. Be mindful of what your body is asking for today. 🌸";
+    case "insomnia":
+      return "Sleep wasn't easy. Go as gently as you need to today. 🌸";
     case "brain fog":
       return "Brain fog noted. No rush on anything today. 🌸";
     case "joint pain":
       return "Joint pain noted. Honoring what your body needs right now. 🌸";
-    case "nausea":
-      return "Nausea noted. Take things one moment at a time. 🌸";
+
+    // 2. Vulnerable emotional symptoms (N8D)
+    case "anxious":
+      return "Your mind may be carrying a little more today. You don't have to sort it all out at once. 🌸";
+    case "overwhelmed":
+      return "That's a lot to be carrying. You can take this one moment at a time. 🌸";
+    case "tearful":
+      return "Holding gentle space for you today. Be kind to yourself through whatever is here. 🌸";
+    case "lonely":
+      return "I'm right here with you today. You don't have to carry things alone. 🌸";
+    case "irritable":
+      return "Some days carry a little more friction. Giving yourself room to take things slowly today. 🌸";
+
+    // 3. Positive emotional symptoms (N8D)
+    case "joyful":
+      return "A bright, joyful moment today. Glad there's some lightness with you. 🌸";
+    case "grateful":
+      return "A quiet moment of gratitude noted. Glad there's something good with you today. 🌸";
+
+    // 7. Silent physical symptoms (N8D)
+    case "acne":
+    case "cravings":
+      return "";
+
+    // 8. Hopeful (N8D: silent)
+    case "hopeful":
+      return "";
+
+    // Unsupported / unknown symptoms produce no ambient copy
     default:
-      return `${symptomOrCluster} noted. Take care of yourself today. 🌸`;
+      return "";
   }
 }
 
@@ -218,12 +277,15 @@ export function getAmbientBloomCopy(
     case "mood_logged": {
       const mood =
         decision.metadata?.dominantMood ??
-        (event && event.type === "mood_logged" ? event.mood : "low");
-      return {
-        message: getMoodCallerMessage(mood),
-        actionLabel: action?.label,
-        actionId: action?.id,
-      };
+        (event && event.type === "mood_logged" ? event.mood : "");
+      const message = getMoodCallerMessage(mood);
+      if (!message) return null;
+      const copy: AmbientBloomCopy = { message };
+      if (action) {
+        copy.actionLabel = action.label;
+        copy.actionId = action.id;
+      }
+      return copy;
     }
 
     case "symptom_logged": {
@@ -232,12 +294,15 @@ export function getAmbientBloomCopy(
         decision.metadata?.subType ??
         (event && event.type === "symptom_logged" && event.symptoms.length > 0
           ? event.symptoms[0]
-          : "symptom");
-      return {
-        message: getSymptomCallerMessage(symptom, isCluster),
-        actionLabel: action?.label,
-        actionId: action?.id,
-      };
+          : "");
+      const message = getSymptomCallerMessage(symptom, isCluster);
+      if (!message) return null;
+      const copy: AmbientBloomCopy = { message };
+      if (action) {
+        copy.actionLabel = action.label;
+        copy.actionId = action.id;
+      }
+      return copy;
     }
 
     case "restful_day_logged": {
