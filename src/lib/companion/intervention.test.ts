@@ -8,6 +8,7 @@ import {
   DEFAULT_BURST_WINDOW_MS,
   type BloomInterventionDecision,
 } from "./intervention";
+import { processBloomEventWithAggregation } from "./aggregation";
 import type {
   BloomEvent,
   HydrationLoggedEvent,
@@ -228,40 +229,50 @@ describe("Milestone 1F-B — Ambient Bloom Intervention Engine", () => {
     });
   });
 
-  /* ── 4. Cooldown Behavior (Global and Category) ── */
+  /* ── 4. Cooldown Behavior (Category-Scoped & Cross-Domain Preservation) ── */
   describe("4. Cooldown Anti-Spam", () => {
-    it("enforces global cooldown between different event interventions", () => {
-      const event1: MoodLoggedEvent = {
+    it("preserves cross-domain evaluations without global cooldown suppression", () => {
+      // B. Cross-domain preservation: symptom at t=0 → mood at t=20s is NOT globally suppressed
+      const symptomEvent: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: 0,
+        symptoms: ["cramps"],
+      };
+      const decision1 = processBloomEvent(symptomEvent, { now: 0 });
+      expect(decision1.shouldIntervene).toBe(true);
+      expect(decision1.category).toBe("symptom_support");
+
+      const moodEvent: MoodLoggedEvent = {
+        type: "mood_logged",
+        timestamp: 20_000,
+        mood: "low",
+      };
+      const decision2 = processBloomEvent(moodEvent, { now: 20_000 });
+      expect(decision2.shouldIntervene).toBe(true);
+      expect(decision2.category).toBe("mood_presence");
+
+      // B. Cross-domain preservation: mood at t=0 → hydration at t=15s is NOT globally suppressed
+      resetInterventionEngine();
+      const moodEvent1: MoodLoggedEvent = {
         type: "mood_logged",
         timestamp: 0,
-        mood: "heavy",
+        mood: "tender",
       };
-      const decision1 = processBloomEvent(event1, { now: 0 });
-      expect(decision1.shouldIntervene).toBe(true);
+      const d1 = processBloomEvent(moodEvent1, { now: 0 });
+      expect(d1.shouldIntervene).toBe(true);
 
-      // Event 2 arrives 15 seconds later (within 30s global cooldown)
-      const event2: JournalSavedEvent = {
-        type: "journal_saved",
+      const hydrationEvent: HydrationLoggedEvent = {
+        type: "hydration_logged",
         timestamp: 15_000,
-        hasMood: false,
+        glasses: 8,
       };
-      const decision2 = processBloomEvent(event2, {
-        now: 15_000,
-        burstWindowMs: 0, // Disable burst window to specifically test global cooldown
-      });
-      expect(decision2.shouldIntervene).toBe(false);
-      expect(decision2.reason).toBe("global_cooldown_active");
-
-      // Event 3 arrives 35 seconds later (after global cooldown of 30s)
-      const decision3 = processBloomEvent(event2, {
-        now: 35_000,
-        burstWindowMs: 0,
-      });
-      expect(decision3.shouldIntervene).toBe(true);
-      expect(decision3.category).toBe("journal_reflection");
+      const d2 = processBloomEvent(hydrationEvent, { now: 15_000 });
+      expect(d2.shouldIntervene).toBe(true);
+      expect(d2.category).toBe("wellness_milestone");
     });
 
-    it("enforces category cooldown preventing the same category from firing too frequently", () => {
+    it("enforces category cooldown (30s) preventing the same category from firing too frequently", () => {
+      // C. Same-domain cooldown: same category within 30s is suppressed
       const moodEvent1: MoodLoggedEvent = {
         type: "mood_logged",
         timestamp: 0,
@@ -270,18 +281,18 @@ describe("Milestone 1F-B — Ambient Bloom Intervention Engine", () => {
       const decision1 = processBloomEvent(moodEvent1, { now: 0 });
       expect(decision1.shouldIntervene).toBe(true);
 
-      // Another vulnerable mood arrives 40 seconds later (past global cooldown 30s, but within category cooldown 120s)
+      // Another vulnerable mood arrives 20 seconds later (within 30s category cooldown)
       const moodEvent2: MoodLoggedEvent = {
         type: "mood_logged",
-        timestamp: 40_000,
+        timestamp: 20_000,
         mood: "low",
       };
-      const decision2 = processBloomEvent(moodEvent2, { now: 40_000 });
+      const decision2 = processBloomEvent(moodEvent2, { now: 20_000, burstWindowMs: 0 });
       expect(decision2.shouldIntervene).toBe(false);
       expect(decision2.reason).toBe("category_cooldown_active");
 
-      // After category cooldown elapses (130s later)
-      const decision3 = processBloomEvent(moodEvent2, { now: 130_000 });
+      // C. Same-domain cooldown: same category after 30s is allowed (35s later)
+      const decision3 = processBloomEvent(moodEvent2, { now: 35_000 });
       expect(decision3.shouldIntervene).toBe(true);
       expect(decision3.category).toBe("mood_presence");
     });
@@ -314,46 +325,201 @@ describe("Milestone 1F-B — Ambient Bloom Intervention Engine", () => {
     });
   });
 
-  /* ── 6. Event Burst Suppression ── */
-  describe("6. Event Burst Suppression", () => {
-    it("favors a single meaningful intervention when multiple check-in events arrive in quick succession", () => {
-      // User checks in: logs tender mood, then headache, then water intake within 3 seconds
+  /* ── 6. Category/Domain Scoped Burst Suppression (N8E) ── */
+  describe("6. Category/Domain Scoped Burst Suppression", () => {
+    // A. Same-category burst suppression
+    it("A. suppresses rapid repeat of events in the same category within 10s", () => {
       const t0 = 100_000;
 
-      const event1: MoodLoggedEvent = {
+      // Event 1: cramps at t=0 (category: symptom_support)
+      const event1: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0,
+        symptoms: ["cramps"],
+      };
+      const decision1 = processBloomEvent(event1, { now: t0 });
+      expect(decision1.shouldIntervene).toBe(true);
+      expect(decision1.category).toBe("symptom_support");
+
+      // Event 2: headache at t=3s (same category: symptom_support within 10s)
+      const event2: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0 + 3000,
+        symptoms: ["headache"],
+      };
+      const decision2 = processBloomEvent(event2, { now: t0 + 3000 });
+      expect(decision2.shouldIntervene).toBe(false);
+      expect(decision2.reason).toBe("burst_suppressed");
+
+      // Also verify another domain: tender mood at t=0, heavy mood at t=2s
+      resetInterventionEngine();
+      const mood1: MoodLoggedEvent = {
         type: "mood_logged",
         timestamp: t0,
         mood: "tender",
       };
+      const d1 = processBloomEvent(mood1, { now: t0 });
+      expect(d1.shouldIntervene).toBe(true);
+      expect(d1.category).toBe("mood_presence");
+
+      const mood2: MoodLoggedEvent = {
+        type: "mood_logged",
+        timestamp: t0 + 2000,
+        mood: "heavy",
+      };
+      const d2 = processBloomEvent(mood2, { now: t0 + 2000 });
+      expect(d2.shouldIntervene).toBe(false);
+      expect(d2.reason).toBe("burst_suppressed");
+    });
+
+    // B. Different-category/domain event within 10s is allowed
+    it("B. allows cross-domain/category events within 10s without burst suppression", () => {
+      const t0 = 100_000;
+
+      // Event 1: cramps at t=0 (category: symptom_support)
+      const event1: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0,
+        symptoms: ["cramps"],
+      };
       const decision1 = processBloomEvent(event1, { now: t0 });
       expect(decision1.shouldIntervene).toBe(true);
-      expect(decision1.level).toBe("micro");
-      expect(decision1.category).toBe("mood_presence");
+      expect(decision1.category).toBe("symptom_support");
 
-      // Event 2 (symptom logged 1 second later)
+      // Event 2: anxious at t=3s (category: emotional_support) -> NOT burst_suppressed
       const event2: SymptomLoggedEvent = {
         type: "symptom_logged",
-        timestamp: t0 + 1000,
+        timestamp: t0 + 3000,
+        symptoms: ["anxious"],
+      };
+      const decision2 = processBloomEvent(event2, { now: t0 + 3000 });
+      expect(decision2.shouldIntervene).toBe(true);
+      expect(decision2.category).toBe("emotional_support");
+      expect(decision2.reason).toBe("vulnerable_emotional_symptom_logged");
+
+      // Event 3: low mood at t=6s (category: mood_presence) -> NOT burst_suppressed
+      const event3: MoodLoggedEvent = {
+        type: "mood_logged",
+        timestamp: t0 + 6000,
+        mood: "low",
+      };
+      const decision3 = processBloomEvent(event3, { now: t0 + 6000 });
+      expect(decision3.shouldIntervene).toBe(true);
+      expect(decision3.category).toBe("mood_presence");
+      expect(decision3.reason).toBe("vulnerable_mood_logged");
+
+      // Verify all 3 cross-domain events were approved in history
+      const history = getInterventionHistory();
+      expect(history.length).toBe(3);
+      expect(history.map((h) => h.category)).toEqual([
+        "symptom_support",
+        "emotional_support",
+        "mood_presence",
+      ]);
+    });
+
+    // C. Different-category event can participate in aggregation
+    it("C. allows different-category event within 10s to participate in aggregation", () => {
+      const t0 = 100_000;
+
+      // Event 1: cramps at t=0 starts an aggregation session
+      const event1: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0,
+        symptoms: ["cramps"],
+      };
+      const step1 = processBloomEventWithAggregation(event1, null, { now: t0 });
+      expect(step1.action).toBe("created");
+      expect(step1.aggregation!.symptoms).toEqual(["cramps"]);
+
+      // Event 2: low mood at t=3s arrives within 10s burst window of event1
+      // Because burst suppression is category-scoped, mood is approved and evolves the aggregation
+      const event2: MoodLoggedEvent = {
+        type: "mood_logged",
+        timestamp: t0 + 3000,
+        mood: "low",
+      };
+      const step2 = processBloomEventWithAggregation(event2, step1.aggregation, { now: t0 + 3000 });
+      expect(step2.action).toBe("evolved");
+      expect(step2.aggregation!.symptoms).toEqual(["cramps"]);
+      expect(step2.aggregation!.mood).toBe("low");
+      expect(step2.copy?.message).toContain("cramps");
+      expect(step2.copy?.message).toContain("low");
+    });
+
+    // D. 30s same-category cooldown still works
+    it("D. preserves 30s same-category cooldown while releasing after expiry", () => {
+      const t0 = 100_000;
+
+      // Event 1: cramps at t=0
+      const event1: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0,
+        symptoms: ["cramps"],
+      };
+      const decision1 = processBloomEvent(event1, { now: t0 });
+      expect(decision1.shouldIntervene).toBe(true);
+
+      // Event 2: headache at t=3s (within 10s burst window) -> burst_suppressed
+      const event2: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0 + 3000,
         symptoms: ["headache"],
       };
-      const decision2 = processBloomEvent(event2, { now: t0 + 1000 });
+      const decision2 = processBloomEvent(event2, { now: t0 + 3000 });
       expect(decision2.shouldIntervene).toBe(false);
       expect(decision2.reason).toBe("burst_suppressed");
 
-      // Event 3 (hydration 6 glasses logged 2 seconds later)
-      const event3: HydrationLoggedEvent = {
-        type: "hydration_logged",
-        timestamp: t0 + 2000,
-        glasses: 6,
+      // Event 3: bloating at t=15s (outside 10s burst, but within 30s category cooldown) -> category_cooldown_active
+      const event3: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0 + 15_000,
+        symptoms: ["bloating"],
       };
-      const decision3 = processBloomEvent(event3, { now: t0 + 2000 });
+      const decision3 = processBloomEvent(event3, { now: t0 + 15_000 });
       expect(decision3.shouldIntervene).toBe(false);
-      expect(decision3.reason).toBe("burst_suppressed");
+      expect(decision3.reason).toBe("category_cooldown_active");
 
-      // Verify that out of the 3 events, only 1 intervention was approved
-      const history = getInterventionHistory();
-      expect(history.length).toBe(1);
-      expect(history[0].eventType).toBe("mood_logged");
+      // Event 4: tender breasts at t=35s (outside 30s category cooldown) -> approved
+      const event4: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0 + 35_000,
+        symptoms: ["tender breasts"],
+      };
+      const decision4 = processBloomEvent(event4, { now: t0 + 35_000 });
+      expect(decision4.shouldIntervene).toBe(true);
+      expect(decision4.category).toBe("symptom_support");
+    });
+
+    // E. Explicit globalCooldownMs > 0 still works if that API is intentionally supported
+    it("E. respects explicit globalCooldownMs > 0 override if passed by caller", () => {
+      const t0 = 100_000;
+
+      // Event 1: cramps at t=0
+      const event1: SymptomLoggedEvent = {
+        type: "symptom_logged",
+        timestamp: t0,
+        symptoms: ["cramps"],
+      };
+      const decision1 = processBloomEvent(event1, { now: t0, globalCooldownMs: 60_000 });
+      expect(decision1.shouldIntervene).toBe(true);
+
+      // Event 2: mood at t=15s (different category, outside 10s burst window)
+      // Under default globalCooldownMs=0, this would intervene.
+      // But caller explicitly passed globalCooldownMs=60_000, so it is blocked.
+      const event2: MoodLoggedEvent = {
+        type: "mood_logged",
+        timestamp: t0 + 15_000,
+        mood: "low",
+      };
+      const decision2 = processBloomEvent(event2, { now: t0 + 15_000, globalCooldownMs: 60_000 });
+      expect(decision2.shouldIntervene).toBe(false);
+      expect(decision2.reason).toBe("global_cooldown_active");
+
+      // Event 3: mood at t=65s (after 60s global cooldown expires) -> approved
+      const decision3 = processBloomEvent(event2, { now: t0 + 65_000, globalCooldownMs: 60_000 });
+      expect(decision3.shouldIntervene).toBe(true);
+      expect(decision3.category).toBe("mood_presence");
     });
   });
 

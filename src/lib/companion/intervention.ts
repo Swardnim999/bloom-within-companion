@@ -64,19 +64,19 @@ export interface InterventionEngineOptions {
   now?: number;
   /** Ignore cooldowns (useful for isolated rule testing) */
   ignoreCooldowns?: boolean;
-  /** Custom global cooldown in milliseconds (defaults to 30,000ms) */
+  /** Custom global cooldown in milliseconds (defaults to 0) */
   globalCooldownMs?: number;
-  /** Custom category cooldown in milliseconds (defaults to 120,000ms) */
+  /** Custom category cooldown in milliseconds (defaults to 30,000ms) */
   categoryCooldownMs?: number;
-  /** Custom event burst suppression window in milliseconds (defaults to 10,000ms) */
+  /** Custom event burst suppression window in milliseconds (defaults to 10,000ms same category/domain) */
   burstWindowMs?: number;
 }
 
 /* ─── Engine Constants ────────────────────────────────────────────────── */
 
-export const DEFAULT_GLOBAL_COOLDOWN_MS = 30_000; // 30 seconds minimum between any interventions
-export const DEFAULT_CATEGORY_COOLDOWN_MS = 120_000; // 2 minutes between same category interventions
-export const DEFAULT_BURST_WINDOW_MS = 10_000; // 10 seconds burst window
+export const DEFAULT_GLOBAL_COOLDOWN_MS = 0; // Cooldown is domain/category scoped in N8E
+export const DEFAULT_CATEGORY_COOLDOWN_MS = 30_000; // 30 seconds between same category interventions
+export const DEFAULT_BURST_WINDOW_MS = 10_000; // 10 seconds burst window for same category
 
 // A. Active physical symptoms warranting micro symptom support ("talk_it_through")
 export const ACTIVE_PHYSICAL_SYMPTOMS = new Set([
@@ -532,10 +532,13 @@ export function processBloomEvent(
     };
   }
 
-  // 3. Event Burst Suppression & 4. Global Cooldown Check
-  if (state.lastInterventionTime !== null) {
-    const timeSinceLastIntervention = now - state.lastInterventionTime;
-    if (timeSinceLastIntervention < burstWindowMs) {
+  // 3. Category/Domain Timing Checks (Scoped Ephemeral Timing)
+  const lastCatTime = state.lastCategoryInterventionTime.get(rule.category);
+  if (lastCatTime !== undefined) {
+    const timeSinceLastCategory = now - lastCatTime;
+
+    // 3a. Same-category burst suppression (10s window on rapid successive interventions within same category)
+    if (timeSinceLastCategory < burstWindowMs) {
       return {
         shouldIntervene: false,
         level: "none",
@@ -547,6 +550,23 @@ export function processBloomEvent(
       };
     }
 
+    // 3b. Category Cooldown Check (30s cooldown on same category interventions)
+    if (timeSinceLastCategory < categoryCooldownMs) {
+      return {
+        shouldIntervene: false,
+        level: "none",
+        category: "none",
+        eventType: event.type,
+        reason: "category_cooldown_active",
+        timestamp: now,
+        action: null,
+      };
+    }
+  }
+
+  // 4. Optional Global Cooldown Check (if explicitly configured > 0)
+  if (globalCooldownMs > 0 && state.lastInterventionTime !== null) {
+    const timeSinceLastIntervention = now - state.lastInterventionTime;
     if (timeSinceLastIntervention < globalCooldownMs) {
       return {
         shouldIntervene: false,
@@ -558,20 +578,6 @@ export function processBloomEvent(
         action: null,
       };
     }
-  }
-
-  // 5. Category Cooldown Check
-  const lastCatTime = state.lastCategoryInterventionTime.get(rule.category);
-  if (lastCatTime !== undefined && now - lastCatTime < categoryCooldownMs) {
-    return {
-      shouldIntervene: false,
-      level: "none",
-      category: "none",
-      eventType: event.type,
-      reason: "category_cooldown_active",
-      timestamp: now,
-      action: null,
-    };
   }
 
   // 6. Approved Intervention: Commit to ephemeral state

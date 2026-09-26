@@ -394,13 +394,13 @@ describe("Milestone 1F-D — Contextual Micro-Responses", () => {
       expect(decision1.shouldIntervene).toBe(true);
       expect(getAmbientBloomCopy(decision1, event1)).not.toBeNull();
 
-      // Second event 5 seconds later is blocked by global cooldown
+      // Second event 5 seconds later is blocked by explicit global cooldown
       const event2: BloomEvent = {
         type: "mood_logged",
         timestamp: now + 5_000,
         mood: "low",
       };
-      const decision2 = processBloomEvent(event2, { now: now + 5_000 });
+      const decision2 = processBloomEvent(event2, { now: now + 5_000, globalCooldownMs: 30_000 });
       expect(decision2.shouldIntervene).toBe(false);
       expect(getAmbientBloomCopy(decision2, event2)).toBeNull();
     });
@@ -416,9 +416,9 @@ describe("Milestone 1F-D — Contextual Micro-Responses", () => {
       expect(decision1.shouldIntervene).toBe(true);
 
       const event2: BloomEvent = {
-        type: "mood_logged",
+        type: "symptom_logged",
         timestamp: now + 2_000,
-        mood: "heavy",
+        symptoms: ["headache"],
       };
       const decision2 = processBloomEvent(event2, { now: now + 2_000 });
       expect(decision2.shouldIntervene).toBe(false);

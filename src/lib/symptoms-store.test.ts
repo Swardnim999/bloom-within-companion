@@ -161,13 +161,13 @@ describe("Milestone 1F Regression — Symptom and Self-Care Add vs Remove", () =
     const firstDecision = processBloomEvent(firstEvent!, { now: 1000 });
     expect(firstDecision.shouldIntervene).toBe(true);
 
-    // Adding cramps triggers category cooldown suppression in 1F-B engine (after global cooldown, within category cooldown)
+    // Adding cramps triggers category cooldown suppression in 1F-B engine (within 30s category cooldown)
     capturedEvents = [];
     setSymptomsFor("2026-9-17", ["headache", "cramps"], false);
     const secondEvent = capturedEvents.find((e) => e.type === "symptom_logged");
     expect(secondEvent).toBeDefined();
     const secondDecision = processBloomEvent(secondEvent!, {
-      now: 35_000,
+      now: 20_000,
       burstWindowMs: 0,
     });
     expect(secondDecision.shouldIntervene).toBe(false);

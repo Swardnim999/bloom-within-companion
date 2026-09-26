@@ -23,6 +23,7 @@ import { getAmbientBloomCopy } from "@/lib/companion/ambient-messages";
 import { createAmbientHandoff, setAmbientHandoff } from "@/lib/companion/ambient-handoff";
 import {
   processBloomEventWithAggregation,
+  DEFAULT_CHECKIN_SESSION_MS,
   type AmbientAggregation,
 } from "@/lib/companion/aggregation";
 
@@ -263,6 +264,9 @@ export function AmbientBloomContainer() {
   const activeRef = React.useRef<ActiveAmbientState | null>(null);
   activeRef.current = active;
 
+  // Ephemeral in-memory check-in session state that survives visual card dismissal
+  const sessionRef = React.useRef<AmbientAggregation | null>(null);
+
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -271,11 +275,17 @@ export function AmbientBloomContainer() {
 
   useEffect(() => {
     const unsubscribe = subscribeAllBloomEvents((event: BloomEvent) => {
-      const currentAgg = activeRef.current ? activeRef.current.aggregation : null;
-      const result = processBloomEventWithAggregation(event, currentAgg);
+      const now = Date.now();
+      // Reset session if the 12-second check-in session duration has elapsed
+      if (sessionRef.current && now - sessionRef.current.createdAt >= DEFAULT_CHECKIN_SESSION_MS) {
+        sessionRef.current = null;
+      }
+
+      const result = processBloomEventWithAggregation(event, sessionRef.current, { now });
 
       if (result.action === "created" || result.action === "evolved") {
         if (result.aggregation && result.copy && result.aggregatedDecision) {
+          sessionRef.current = result.aggregation;
           const nextState: ActiveAmbientState = {
             aggregation: result.aggregation,
             decision: result.aggregatedDecision,
@@ -297,6 +307,8 @@ export function AmbientBloomContainer() {
   const handleDismiss = useCallback(() => {
     activeRef.current = null;
     setActive(null);
+    // Note: sessionRef.current intentionally preserved across visual dismissal
+    // to maintain the 12-second check-in session lifecycle
   }, []);
 
   const handleAction = useCallback(() => {
@@ -320,6 +332,7 @@ export function AmbientBloomContainer() {
     if (handoff) {
       setAmbientHandoff(handoff);
     }
+    sessionRef.current = null;
     activeRef.current = null;
     setActive(null);
     void navigate({ to: "/companion" });

@@ -13,7 +13,15 @@
  */
 
 import type { BloomEvent } from "./events";
-import type { BloomInterventionDecision } from "./intervention";
+import {
+  ACTIVE_PHYSICAL_SYMPTOMS,
+  ACTIVE_EMOTIONAL_SYMPTOMS,
+  POSITIVE_EMOTIONAL_SYMPTOMS,
+  POSITIVE_MOODS,
+  SILENT_MOODS,
+  VULNERABLE_MOODS,
+  type BloomInterventionDecision,
+} from "./intervention";
 import type { AmbientAggregation } from "./aggregation";
 
 export type ContextualBloomActionId =
@@ -114,13 +122,38 @@ export function getContextualActionForEvent(
 export function getContextualActionForAggregation(
   aggregation: AmbientAggregation,
 ): ContextualBloomAction | null {
-  // 1. Any symptoms logged in the aggregation take priority for symptom support
-  if (aggregation.symptoms.length > 0 || aggregation.category === "symptom_support") {
+  // 1. Check for active physical or vulnerable emotional symptoms -> talk_it_through
+  const hasVulnerableSymptom =
+    aggregation.symptoms.some((s) => {
+      const norm = s.toLowerCase().trim();
+      return ACTIVE_PHYSICAL_SYMPTOMS.has(norm) || ACTIVE_EMOTIONAL_SYMPTOMS.has(norm);
+    }) || aggregation.decisions.some((d) => d.action === "talk_it_through");
+
+  const isPurelyPositiveSymptoms =
+    aggregation.symptoms.length > 0 &&
+    aggregation.symptoms.every((s) => POSITIVE_EMOTIONAL_SYMPTOMS.has(s.toLowerCase().trim()));
+
+  if (
+    (hasVulnerableSymptom || aggregation.category === "symptom_support") &&
+    !isPurelyPositiveSymptoms
+  ) {
     return CONTEXTUAL_ACTION_MAP.talk_it_through;
   }
 
-  // 2. Vulnerable mood presence
-  if (aggregation.mood || aggregation.category === "mood_presence") {
+  // 2. Vulnerable mood presence -> stay_with_it
+  const isPositiveMood = Boolean(
+    aggregation.mood && POSITIVE_MOODS.has(aggregation.mood.toLowerCase().trim()),
+  );
+  const isSilentMood = Boolean(
+    aggregation.mood && SILENT_MOODS.has(aggregation.mood.toLowerCase().trim()),
+  );
+
+  const isVulnerableMood =
+    Boolean(aggregation.mood && !isPositiveMood && !isSilentMood) ||
+    aggregation.decisions.some((d) => d.action === "stay_with_it") ||
+    aggregation.category === "mood_presence";
+
+  if (isVulnerableMood) {
     return CONTEXTUAL_ACTION_MAP.stay_with_it;
   }
 
@@ -140,6 +173,6 @@ export function getContextualActionForAggregation(
     return CONTEXTUAL_ACTION_MAP.reflect_with_bloom;
   }
 
-  // 5. Hydration alone or other non-conversational milestones
+  // 5. Positive states (joyful, grateful, radiant, blooming), hydration alone, or non-conversational milestones -> NO CTA
   return null;
 }

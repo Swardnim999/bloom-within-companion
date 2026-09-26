@@ -22,6 +22,8 @@ import {
   isMeaningfulBloomEvent,
   evaluateEventRule,
   processBloomEvent,
+  POSITIVE_EMOTIONAL_SYMPTOMS,
+  POSITIVE_MOODS,
   type BloomInterventionDecision,
   type BloomInterventionCategory,
   type BloomInterventionLevel,
@@ -71,10 +73,13 @@ export interface AggregationResult {
 export interface AggregationOptions extends InterventionEngineOptions {
   /** Time window in ms during which an active moment accepts merges (default: 15,000ms) */
   aggregationWindowMs?: number;
+  /** Active check-in session duration in ms from session start (default: 12,000ms) */
+  checkinSessionMs?: number;
 }
 
 /* ─── Constants ─────────────────────────────────────────────────────────── */
 
+export const DEFAULT_CHECKIN_SESSION_MS = 12_000;
 export const DEFAULT_AGGREGATION_WINDOW_MS = 15_000;
 
 /* ─── Pure Helper Functions ─────────────────────────────────────────────── */
@@ -159,6 +164,7 @@ export function canMergeIntoAggregation(
   decision: BloomInterventionDecision,
   now?: number,
   windowMs?: number,
+  sessionMs?: number,
 ): boolean {
   // 1. Must have an active aggregation to merge into
   if (!aggregation) {
@@ -175,8 +181,15 @@ export function canMergeIntoAggregation(
     return false;
   }
 
-  // 4. Aggregation window must not be expired
   const currentTime = now ?? Date.now();
+
+  // 4. Active check-in session must not be expired (12s from session start)
+  const allowedSession = sessionMs ?? DEFAULT_CHECKIN_SESSION_MS;
+  if (currentTime - aggregation.createdAt >= allowedSession) {
+    return false;
+  }
+
+  // 5. Aggregation window between updates must not be expired (15s from last update)
   const allowedWindow = windowMs ?? DEFAULT_AGGREGATION_WINDOW_MS;
   if (currentTime - aggregation.updatedAt > allowedWindow) {
     return false;
@@ -275,38 +288,82 @@ export function mergeIntoAggregation(
 export function getAggregatedBloomCopy(aggregation: AmbientAggregation): AmbientBloomCopy {
   const action = getContextualActionForAggregation(aggregation);
 
-  // Case A: Multiple symptoms logged
-  if (aggregation.symptoms.length >= 2) {
-    const formatted = formatSymptomList(aggregation.symptoms);
+  const isPositiveSymptoms =
+    aggregation.symptoms.length > 0 &&
+    aggregation.symptoms.every((s) => POSITIVE_EMOTIONAL_SYMPTOMS.has(s.toLowerCase().trim()));
+
+  const isPositiveMood = Boolean(
+    aggregation.mood && POSITIVE_MOODS.has(aggregation.mood.toLowerCase().trim()),
+  );
+
+  // Case 1: Three Domains — Mood + Symptom + Hydration
+  if (aggregation.glasses && aggregation.mood && aggregation.symptoms.length > 0) {
+    const symptomStr =
+      aggregation.symptoms.length === 1
+        ? aggregation.symptoms[0].toLowerCase()
+        : formatSymptomList(aggregation.symptoms).toLowerCase();
+
     return {
-      message: `I'm noticing a few things today. 🌸\n${formatted} are on your check-in. I'm here if you want to talk.`,
+      message: `Hydration logged, a ${aggregation.mood} mood, and ${symptomStr} on your check-in today. Holding space for you. 🌸`,
       actionLabel: action?.label,
       actionId: action?.id,
     };
   }
 
-  // Case B: Mixed category — Mood + Symptom
-  if (aggregation.mood && aggregation.symptoms.length === 1) {
-    const symptom = aggregation.symptoms[0].toLowerCase();
+  // Case 2: Mixed category — Mood + Symptom
+  if (aggregation.mood && aggregation.symptoms.length > 0) {
+    const symptomStr =
+      aggregation.symptoms.length === 1
+        ? aggregation.symptoms[0].toLowerCase()
+        : formatSymptomList(aggregation.symptoms).toLowerCase();
+
+    if (isPositiveMood && isPositiveSymptoms) {
+      return {
+        message: `Noticing a ${aggregation.mood} mood and ${symptomStr} on your check-in today. Glad there's some lightness with you. 🌸`,
+        actionLabel: undefined,
+        actionId: undefined,
+      };
+    }
+
     return {
-      message: `Noticing a ${aggregation.mood} mood and ${symptom} on your check-in today. Holding space for you. 🌸`,
+      message: `Noticing a ${aggregation.mood} mood and ${symptomStr} on your check-in today. Holding space for you. 🌸`,
       actionLabel: action?.label,
       actionId: action?.id,
     };
   }
 
-  // Case C: Mixed category — Hydration + Symptom
-  if (aggregation.glasses && aggregation.symptoms.length === 1) {
-    const symptom = aggregation.symptoms[0].toLowerCase();
+  // Case 3: Mixed category — Hydration + Symptom
+  if (aggregation.glasses && aggregation.symptoms.length > 0) {
+    const symptomStr =
+      aggregation.symptoms.length === 1
+        ? aggregation.symptoms[0].toLowerCase()
+        : formatSymptomList(aggregation.symptoms).toLowerCase();
+
+    if (isPositiveSymptoms) {
+      return {
+        message: `Hydration logged and ${symptomStr} noted. Glad there's some lightness with you today. 🌸`,
+        actionLabel: undefined,
+        actionId: undefined,
+      };
+    }
+
     return {
-      message: `Hydration logged and ${symptom} noted. Take gentle care today. 🌸`,
+      message: `Hydration logged and ${symptomStr} noted. Take gentle care today. 🌸`,
       actionLabel: action?.label,
       actionId: action?.id,
     };
   }
 
-  // Case D: Mixed category — Hydration + Mood
+  // Case 4: Mixed category — Hydration + Mood
   if (aggregation.glasses && aggregation.mood) {
+    if (isPositiveMood) {
+      return {
+        message: `Hydration logged alongside a ${aggregation.mood} mood. Glad you're feeling that brightness today. 🌸`,
+        actionLabel: undefined,
+        actionId: undefined,
+      };
+    }
+
     return {
       message: `Hydration logged alongside a ${aggregation.mood} mood. Be gentle with yourself today. 🌸`,
       actionLabel: action?.label,
@@ -314,11 +371,33 @@ export function getAggregatedBloomCopy(aggregation: AmbientAggregation): Ambient
     };
   }
 
-  // Case E: Single event / single symptom — delegate directly to 1F-D copy
+  // Case 5: Multiple symptoms logged
+  if (aggregation.symptoms.length >= 2) {
+    const formatted = formatSymptomList(aggregation.symptoms);
+    if (isPositiveSymptoms) {
+      return {
+        message: `${formatted} noted on your check-in. Glad there's some lightness with you today. 🌸`,
+        actionLabel: undefined,
+        actionId: undefined,
+      };
+    }
+
+    return {
+      message: `I'm noticing a few things today. 🌸\n${formatted} are on your check-in. I'm here if you want to talk.`,
+      actionLabel: action?.label,
+      actionId: action?.id,
+    };
+  }
+
+  // Case 6: Single event / single symptom — delegate directly to 1F-D copy
   if (aggregation.decisions.length > 0 && aggregation.events.length > 0) {
     const fallbackCopy = getAmbientBloomCopy(aggregation.decisions[0], aggregation.events[0]);
     if (fallbackCopy) {
-      return fallbackCopy;
+      return {
+        ...fallbackCopy,
+        actionLabel: action?.label,
+        actionId: action?.id,
+      };
     }
   }
 
@@ -388,12 +467,18 @@ export function processBloomEventWithAggregation(
 ): AggregationResult {
   const now = options?.now ?? Date.now();
   const windowMs = options?.aggregationWindowMs ?? DEFAULT_AGGREGATION_WINDOW_MS;
+  const sessionMs = options?.checkinSessionMs ?? DEFAULT_CHECKIN_SESSION_MS;
+
+  // Active check-in session boundary: if existing aggregation's session expired, it cannot accept new merges
+  const isSessionExpired =
+    currentAggregation !== null && now - currentAggregation.createdAt >= sessionMs;
+  const activeAggregation = isSessionExpired ? null : currentAggregation;
 
   // Step 1: Is the event intrinsically meaningful?
   if (!isMeaningfulBloomEvent(event)) {
     return {
       action: "ignored",
-      aggregation: currentAggregation,
+      aggregation: activeAggregation,
       decision: {
         shouldIntervene: false,
         level: "none",
@@ -402,9 +487,7 @@ export function processBloomEventWithAggregation(
         reason: "intrinsically_silent",
         timestamp: now,
       },
-      aggregatedDecision: currentAggregation
-        ? getAggregatedBloomDecision(currentAggregation)
-        : null,
+      aggregatedDecision: activeAggregation ? getAggregatedBloomDecision(activeAggregation) : null,
       copy: null,
     };
   }
@@ -414,8 +497,8 @@ export function processBloomEventWithAggregation(
 
   // Case A: 1F-B approves the intervention
   if (decision.shouldIntervene && decision.level !== "none") {
-    if (canMergeIntoAggregation(currentAggregation, event, decision, now, windowMs)) {
-      const evolved = mergeIntoAggregation(currentAggregation!, event, decision, now);
+    if (canMergeIntoAggregation(activeAggregation, event, decision, now, windowMs, sessionMs)) {
+      const evolved = mergeIntoAggregation(activeAggregation!, event, decision, now);
       return {
         action: "evolved",
         aggregation: evolved,
@@ -438,8 +521,8 @@ export function processBloomEventWithAggregation(
   // Case B: 1F-B cooldown / burst suppressed
   // "ONLY eligible to merge into an EXISTING active aggregation"
   // "NEVER create a new aggregation"
-  if (canMergeIntoAggregation(currentAggregation, event, decision, now, windowMs)) {
-    const evolved = mergeIntoAggregation(currentAggregation!, event, decision, now);
+  if (canMergeIntoAggregation(activeAggregation, event, decision, now, windowMs, sessionMs)) {
+    const evolved = mergeIntoAggregation(activeAggregation!, event, decision, now);
     return {
       action: "evolved",
       aggregation: evolved,
@@ -452,9 +535,9 @@ export function processBloomEventWithAggregation(
   // Not eligible to merge and not allowed to create a new aggregation
   return {
     action: "ignored",
-    aggregation: currentAggregation,
+    aggregation: activeAggregation,
     decision,
-    aggregatedDecision: currentAggregation ? getAggregatedBloomDecision(currentAggregation) : null,
+    aggregatedDecision: activeAggregation ? getAggregatedBloomDecision(activeAggregation) : null,
     copy: null,
   };
 }

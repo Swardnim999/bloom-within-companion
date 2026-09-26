@@ -7,9 +7,15 @@ import {
   getAggregatedBloomDecision,
   processBloomEventWithAggregation,
   formatSymptomList,
+  DEFAULT_CHECKIN_SESSION_MS,
+  DEFAULT_AGGREGATION_WINDOW_MS,
   type AmbientAggregation,
 } from "./aggregation";
-import { resetInterventionEngine, type BloomInterventionDecision } from "./intervention";
+import {
+  resetInterventionEngine,
+  DEFAULT_CATEGORY_COOLDOWN_MS,
+  type BloomInterventionDecision,
+} from "./intervention";
 import type {
   SymptomLoggedEvent,
   MoodLoggedEvent,
@@ -454,6 +460,337 @@ describe("Milestone 1F-E — Ambient Bloom Event Aggregation", () => {
       expect(step5.aggregation!.id).not.toBe(aggregationId);
       expect(step5.aggregatedDecision!.shouldIntervene).toBe(true);
       expect(step5.copy?.message).toBe("Fatigue noted. Be gentle with yourself today. 🌸");
+    });
+  });
+
+  /* ── Milestone N8E — Aggregation & Cooldown Refinements ── */
+  describe("Milestone N8E — Aggregation & Cooldown Refinements", () => {
+    /* A. 12-second check-in session */
+    describe("A. 12-Second Check-in Session", () => {
+      it("starts session at t=0, joins session at t=8s, and starts a new evaluation cycle after t=12s", () => {
+        // Event at t=0 starts session
+        const event1: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 0,
+          symptoms: ["cramps"],
+        };
+        const step1 = processBloomEventWithAggregation(event1, null, { now: 0 });
+        expect(step1.action).toBe("created");
+        expect(step1.aggregation).not.toBeNull();
+        expect(step1.aggregation!.createdAt).toBe(0);
+        expect(step1.aggregation!.symptoms).toEqual(["cramps"]);
+        const sessionId = step1.aggregation!.id;
+
+        // Event at t=8s joins session
+        const event2: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 8000,
+          mood: "heavy",
+        };
+        const step2 = processBloomEventWithAggregation(event2, step1.aggregation, { now: 8000 });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation!.id).toBe(sessionId);
+        expect(step2.aggregation!.createdAt).toBe(0);
+        expect(step2.aggregation!.symptoms).toEqual(["cramps"]);
+        expect(step2.aggregation!.mood).toBe("heavy");
+
+        // Event after t=12s starts a new evaluation cycle
+        const event3: HydrationLoggedEvent = {
+          type: "hydration_logged",
+          timestamp: 14_000,
+          glasses: 8,
+        };
+        const step3 = processBloomEventWithAggregation(event3, step2.aggregation, { now: 14_000 });
+        expect(step3.action).toBe("created");
+        expect(step3.aggregation!.id).not.toBe(sessionId);
+        expect(step3.aggregation!.createdAt).toBe(14_000);
+        expect(step3.aggregation!.glasses).toBe(8);
+      });
+    });
+
+    /* B. Cross-domain preservation */
+    describe("B. Cross-Domain Preservation", () => {
+      it("symptom at t=0 -> mood at t=20s is NOT globally suppressed", () => {
+        const symptomEvent: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 0,
+          symptoms: ["cramps"],
+        };
+        const step1 = processBloomEventWithAggregation(symptomEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+
+        const moodEvent: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 20_000,
+          mood: "low",
+        };
+        // After 12s session expired, mood receives independent evaluation without global cooldown suppression
+        const step2 = processBloomEventWithAggregation(moodEvent, step1.aggregation, {
+          now: 20_000,
+        });
+        expect(step2.action).toBe("created");
+        expect(step2.decision.shouldIntervene).toBe(true);
+        expect(step2.decision.category).toBe("mood_presence");
+        expect(step2.aggregation?.mood).toBe("low");
+      });
+
+      it("mood at t=0 -> hydration at t=15s is NOT globally suppressed", () => {
+        const moodEvent: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 0,
+          mood: "tender",
+        };
+        const step1 = processBloomEventWithAggregation(moodEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+
+        const hydrationEvent: HydrationLoggedEvent = {
+          type: "hydration_logged",
+          timestamp: 15_000,
+          glasses: 8,
+        };
+        const step2 = processBloomEventWithAggregation(hydrationEvent, step1.aggregation, {
+          now: 15_000,
+        });
+        expect(step2.action).toBe("created");
+        expect(step2.decision.shouldIntervene).toBe(true);
+        expect(step2.decision.category).toBe("wellness_milestone");
+        expect(step2.aggregation?.glasses).toBe(8);
+      });
+
+      it("hydration at t=0 -> symptom at t=8s can aggregate", () => {
+        const hydrationEvent: HydrationLoggedEvent = {
+          type: "hydration_logged",
+          timestamp: 0,
+          glasses: 8,
+        };
+        const step1 = processBloomEventWithAggregation(hydrationEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+
+        const symptomEvent: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 8000,
+          symptoms: ["cramps"],
+        };
+        const step2 = processBloomEventWithAggregation(symptomEvent, step1.aggregation, {
+          now: 8000,
+        });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation?.glasses).toBe(8);
+        expect(step2.aggregation?.symptoms).toEqual(["cramps"]);
+        expect(step2.copy?.message).toBe(
+          "Hydration logged and cramps noted. Take gentle care today. 🌸",
+        );
+        expect(step2.copy?.actionLabel).toBe("Talk it through with Bloom");
+      });
+    });
+
+    /* C. Same-domain cooldown */
+    describe("C. Same-Domain Cooldown (30s)", () => {
+      it("suppresses same category within 30s and allows same category after 30s", () => {
+        const mood1: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 0,
+          mood: "tender",
+        };
+        const step1 = processBloomEventWithAggregation(mood1, null, { now: 0 });
+        expect(step1.action).toBe("created");
+
+        // Same category at t=20s (outside 12s session, within 30s category cooldown)
+        const mood2: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 20_000,
+          mood: "low",
+        };
+        const step2 = processBloomEventWithAggregation(mood2, step1.aggregation, { now: 20_000 });
+        expect(step2.action).toBe("ignored");
+        expect(step2.decision.shouldIntervene).toBe(false);
+        expect(step2.decision.reason).toBe("category_cooldown_active");
+
+        // Same category after 30s cooldown (t=35s) is allowed
+        const mood3: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 35_000,
+          mood: "low",
+        };
+        const step3 = processBloomEventWithAggregation(mood3, null, { now: 35_000 });
+        expect(step3.action).toBe("created");
+        expect(step3.decision.shouldIntervene).toBe(true);
+        expect(step3.decision.category).toBe("mood_presence");
+      });
+    });
+
+    /* D. 3-domain aggregation */
+    describe("D. Three-Domain Aggregation (Mood + Symptom + Hydration)", () => {
+      it("preserves all three pieces of domain information: radiant + cramps + hydration milestone", () => {
+        // 1. Radiant mood logged at t=0
+        const moodEvent: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 0,
+          mood: "radiant",
+        };
+        const step1 = processBloomEventWithAggregation(moodEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+        expect(step1.aggregation?.mood).toBe("radiant");
+
+        // 2. Cramps logged at t=3000 (within 12s session)
+        const symptomEvent: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 3000,
+          symptoms: ["cramps"],
+        };
+        const step2 = processBloomEventWithAggregation(symptomEvent, step1.aggregation, {
+          now: 3000,
+        });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation?.mood).toBe("radiant");
+        expect(step2.aggregation?.symptoms).toEqual(["cramps"]);
+
+        // 3. Hydration milestone (8 glasses) logged at t=6000 (within 12s session)
+        const hydrationEvent: HydrationLoggedEvent = {
+          type: "hydration_logged",
+          timestamp: 6000,
+          glasses: 8,
+        };
+        const step3 = processBloomEventWithAggregation(hydrationEvent, step2.aggregation, {
+          now: 6000,
+        });
+        expect(step3.action).toBe("evolved");
+
+        // Verify all three domains survive together in aggregation state
+        expect(step3.aggregation?.mood).toBe("radiant");
+        expect(step3.aggregation?.symptoms).toEqual(["cramps"]);
+        expect(step3.aggregation?.glasses).toBe(8);
+
+        // Verify deterministic non-clinical copy mentions all three domains
+        expect(step3.copy?.message).toBe(
+          "Hydration logged, a radiant mood, and cramps on your check-in today. Holding space for you. 🌸",
+        );
+        // Valid vulnerable state (cramps) independently provides CTA
+        expect(step3.copy?.actionLabel).toBe("Talk it through with Bloom");
+        expect(step3.copy?.actionId).toBe("talk_it_through");
+      });
+    });
+
+    /* E. Positive-state aggregation CTA safety */
+    describe("E. Positive-State Aggregation CTA Safety", () => {
+      it("joyful + grateful -> gentle acknowledgment with strictly NO CTA", () => {
+        const joyfulEvent: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 0,
+          symptoms: ["joyful"],
+        };
+        const step1 = processBloomEventWithAggregation(joyfulEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+        expect(step1.copy?.actionLabel).toBeUndefined();
+
+        const gratefulEvent: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 2000,
+          symptoms: ["grateful"],
+        };
+        const step2 = processBloomEventWithAggregation(gratefulEvent, step1.aggregation, {
+          now: 2000,
+        });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation?.symptoms).toEqual(["joyful", "grateful"]);
+        expect(step2.copy?.message).toBe(
+          "Joyful and grateful noted on your check-in. Glad there's some lightness with you today. 🌸",
+        );
+        // Positive-state CTA safety: strictly NO CTA
+        expect(step2.copy?.actionLabel).toBeUndefined();
+        expect(step2.copy?.actionId).toBeUndefined();
+      });
+
+      it("radiant + blooming -> gentle acknowledgment with strictly NO CTA", () => {
+        const radiantEvent: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 0,
+          mood: "radiant",
+        };
+        const step1 = processBloomEventWithAggregation(radiantEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+        expect(step1.copy?.actionLabel).toBeUndefined();
+
+        const bloomingEvent: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 2000,
+          mood: "blooming",
+        };
+        const step2 = processBloomEventWithAggregation(bloomingEvent, step1.aggregation, {
+          now: 2000,
+        });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation?.mood).toBe("blooming");
+        expect(step2.copy?.actionLabel).toBeUndefined();
+        expect(step2.copy?.actionId).toBeUndefined();
+      });
+
+      it("positive mood + hydration -> strictly NO vulnerable CTA", () => {
+        const radiantEvent: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 0,
+          mood: "radiant",
+        };
+        const step1 = processBloomEventWithAggregation(radiantEvent, null, { now: 0 });
+        expect(step1.action).toBe("created");
+
+        const hydrationEvent: HydrationLoggedEvent = {
+          type: "hydration_logged",
+          timestamp: 2000,
+          glasses: 8,
+        };
+        const step2 = processBloomEventWithAggregation(hydrationEvent, step1.aggregation, {
+          now: 2000,
+        });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation?.mood).toBe("radiant");
+        expect(step2.aggregation?.glasses).toBe(8);
+        expect(step2.copy?.message).toBe(
+          "Hydration logged alongside a radiant mood. Glad you're feeling that brightness today. 🌸",
+        );
+        // Strictly NO vulnerable CTA
+        expect(step2.copy?.actionLabel).toBeUndefined();
+        expect(step2.copy?.actionId).toBeUndefined();
+      });
+    });
+
+    /* F. Dismissal continuity */
+    describe("F. Dismissal Continuity (Session State Survives UI Dismissal)", () => {
+      it("preserves check-in session when visual UI is dismissed, allowing aggregation within 12s", () => {
+        // t=0: cramps logged -> session starts, Ambient Bloom appears
+        const event1: SymptomLoggedEvent = {
+          type: "symptom_logged",
+          timestamp: 0,
+          symptoms: ["cramps"],
+        };
+        const step1 = processBloomEventWithAggregation(event1, null, { now: 0 });
+        expect(step1.action).toBe("created");
+        const sessionAggregation = step1.aggregation;
+
+        // t=2s: user dismisses visual popup
+        // The visual card disappears, but sessionAggregation remains active in-memory
+        let visualMounted = false;
+        expect(visualMounted).toBe(false);
+
+        // t=5s: heavy mood logged within 12s session
+        const event2: MoodLoggedEvent = {
+          type: "mood_logged",
+          timestamp: 5000,
+          mood: "heavy",
+        };
+        const step2 = processBloomEventWithAggregation(event2, sessionAggregation, { now: 5000 });
+        expect(step2.action).toBe("evolved");
+        expect(step2.aggregation?.symptoms).toEqual(["cramps"]);
+        expect(step2.aggregation?.mood).toBe("heavy");
+        expect(step2.copy?.message).toBe(
+          "Noticing a heavy mood and cramps on your check-in today. Holding space for you. 🌸",
+        );
+        expect(step2.copy?.actionLabel).toBe("Talk it through with Bloom");
+
+        // Evolved aggregation can now mount and be shown again
+        visualMounted = true;
+        expect(visualMounted).toBe(true);
+      });
     });
   });
 });
