@@ -652,4 +652,117 @@ describe("Milestone N1 — Foundational Local-First Nourish Store", () => {
       fiberGrams: 6,
     });
   });
+
+  describe("18. User-Scoped Logout Cleanup & Isolation", () => {
+    it("clears user A Nourish state on logout while leaving user B state untouched", () => {
+      const userA = "user-alice-123";
+      const userB = "user-bob-456";
+
+      // Configure distinct preferences for User A and User B
+      setPreferences(
+        { ...DEFAULT_NOURISH_PREFERENCES, dietaryPreference: "vegan", cuisines: ["asian"] },
+        userA,
+      );
+      setPreferences(
+        {
+          ...DEFAULT_NOURISH_PREFERENCES,
+          dietaryPreference: "non_vegetarian",
+          cuisines: ["continental"],
+        },
+        userB,
+      );
+
+      expect(getPreferences(userA).dietaryPreference).toBe("vegan");
+      expect(getPreferences(userB).dietaryPreference).toBe("non_vegetarian");
+
+      // Set distinct plans for User A and User B
+      const date = "2026-09-27";
+      setTodayPlan(
+        {
+          date,
+          breakfast: {
+            id: "a-b",
+            mealType: "breakfast",
+            name: "Alice Smoothie",
+            description: "Refreshing morning smoothie.",
+            ingredients: ["berries", "oat milk"],
+            createdAt: new Date().toISOString(),
+          },
+          lunch: null,
+          snack: null,
+          dinner: null,
+        },
+        userA,
+      );
+      setTodayPlan(
+        {
+          date,
+          breakfast: {
+            id: "b-b",
+            mealType: "breakfast",
+            name: "Bob Omelette",
+            description: "Warm protein omelette.",
+            ingredients: ["eggs", "spinach"],
+            createdAt: new Date().toISOString(),
+          },
+          lunch: null,
+          snack: null,
+          dinner: null,
+        },
+        userB,
+      );
+
+      // Verify both exist
+      expect(getTodayPlan(date, userA)?.breakfast?.name).toBe("Alice Smoothie");
+      expect(getTodayPlan(date, userB)?.breakfast?.name).toBe("Bob Omelette");
+
+      // User A logs out
+      clearLocalNourish(userA);
+
+      // Verify User A state was wiped clean
+      expect(getPreferences(userA).dietaryPreference).toBeNull();
+      expect(getTodayPlan(date, userA)).toBeNull();
+
+      // Verify User B state remains completely intact and isolated
+      expect(getPreferences(userB).dietaryPreference).toBe("non_vegetarian");
+      expect(getPreferences(userB).cuisines).toEqual(["continental"]);
+      expect(getTodayPlan(date, userB)?.breakfast?.name).toBe("Bob Omelette");
+    });
+
+    it("cleans up user state on SIGNED_OUT simulation and starts clean for next login", () => {
+      const user = "user-current-session";
+      const date = "2026-09-27";
+
+      setPreferences({ ...DEFAULT_NOURISH_PREFERENCES, dietaryPreference: "vegetarian" }, user);
+      setTodayPlan(
+        {
+          date,
+          breakfast: {
+            id: "veg-1",
+            mealType: "breakfast",
+            name: "Warm Oats",
+            description: "Comforting warm oats.",
+            ingredients: ["oats", "almonds"],
+            createdAt: new Date().toISOString(),
+          },
+          lunch: null,
+          snack: null,
+          dinner: null,
+        },
+        user,
+      );
+
+      // Simulate SIGNED_OUT cleanup
+      clearLocalNourish(user);
+
+      // Verify wiped
+      expect(getPreferences(user).dietaryPreference).toBeNull();
+      expect(getTodayPlan(date, user)).toBeNull();
+
+      // Simulate new login with User C: starts clean
+      const userC = "user-new-session";
+      expect(getPreferences(userC).dietaryPreference).toBeNull();
+      expect(getTodayPlan(date, userC)).toBeNull();
+    });
+  });
 });

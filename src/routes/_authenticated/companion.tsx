@@ -43,7 +43,11 @@ import { matchReadActionIntent } from "@/lib/companion/read-actions";
 import { matchWriteActionIntent, getWriteConfirmationPrompt } from "@/lib/companion/write-actions";
 import { executeCompanionWriteAction } from "@/lib/companion/write-action-executor";
 import type { CompanionNavScreen, CompanionActionProposal } from "@/lib/companion/actions";
-import { useCompanionConversation, type ChatMessage } from "@/lib/companion/conversation-store";
+import {
+  useCompanionConversation,
+  getConversationGeneration,
+  type ChatMessage,
+} from "@/lib/companion/conversation-store";
 import { CompanionMarkdown } from "@/components/companion-markdown";
 
 export const Route = createFileRoute("/_authenticated/companion")({
@@ -85,6 +89,7 @@ function CompanionScreen() {
     null,
   );
   const isExecutingWriteRef = useRef(false);
+  const isSendingRef = useRef(false);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -208,139 +213,156 @@ function CompanionScreen() {
 
   const handleSend = async (userText: string) => {
     const trimmed = userText.trim();
-    if (!trimmed || isTyping) return;
+    if (!trimmed || isSendingRef.current || isTyping) return;
+    isSendingRef.current = true;
+    const requestGen = getConversationGeneration();
 
-    const userMessage: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: "user",
-      text: trimmed,
-      timestamp: formatTime(),
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
-    setInput("");
-
-    // Invariant 8: Do NOT treat conversational text as confirmation of a pending write proposal
-    if (pendingWriteProposal) {
-      const reminderMessage: ChatMessage = {
-        id: `bloom-reminder-${Date.now()}`,
-        sender: "companion",
-        text: "Please use the confirmation button above if you'd like me to save that to today's check-in. 🌸",
+    try {
+      const userMessage: ChatMessage = {
+        id: `user-${Date.now()}`,
+        sender: "user",
+        text: trimmed,
         timestamp: formatTime(),
       };
-      setMessages((prev) => [...prev, reminderMessage]);
-      return;
-    }
 
-    // Milestone 1J-B: Safe Deterministic Navigation Matcher (ZERO Gemini calls)
-    const navProposal = matchNavigationIntent(trimmed);
-    if (navProposal && navProposal.action === "navigate_to_screen") {
-      const targetScreen = navProposal.payload.screen;
-      const targetRoute = SCREEN_TO_ROUTE[targetScreen];
-      const targetLabel = getNavigationLabel(targetScreen);
+      setMessages((prev) => [...prev, userMessage]);
+      setInput("");
 
-      const companionMessage: ChatMessage = {
-        id: `bloom-${Date.now()}`,
-        sender: "companion",
-        text: `Taking you to your ${targetLabel.toLowerCase()} now. 🌸`,
-        timestamp: formatTime(),
-        navAction: {
-          screen: targetScreen,
-          label: `Open ${targetLabel}`,
-          route: targetRoute,
-        },
-      };
+      // Invariant 8: Do NOT treat conversational text as confirmation of a pending write proposal
+      if (pendingWriteProposal) {
+        const reminderMessage: ChatMessage = {
+          id: `bloom-reminder-${Date.now()}`,
+          sender: "companion",
+          text: "Please use the confirmation button above if you'd like me to save that to today's check-in. 🌸",
+          timestamp: formatTime(),
+        };
+        setMessages((prev) => [...prev, reminderMessage]);
+        return;
+      }
 
-      setMessages((prev) => [...prev, companionMessage]);
-
-      // Controlled client navigation via TanStack Router
-      setTimeout(() => {
-        navigate({ to: targetRoute });
-      }, 400);
-      return;
-    }
-
-    // Milestone 1J-C: Safe Deterministic Read Action Matcher (ZERO Gemini calls to classify)
-    const readProposal = matchReadActionIntent(trimmed);
-
-    // Milestone 1J-D: Safe Deterministic Write Action Matcher (ZERO Gemini calls to classify)
-    // Evaluated only if message is NOT a navigation or read action (strict precedence)
-    if (!readProposal) {
-      const writeProposal = matchWriteActionIntent(trimmed);
-      if (writeProposal) {
-        const ui = getWriteConfirmationPrompt(writeProposal);
-        setPendingWriteProposal(writeProposal);
+      // Milestone 1J-B: Safe Deterministic Navigation Matcher (ZERO Gemini calls)
+      const navProposal = matchNavigationIntent(trimmed);
+      if (navProposal && navProposal.action === "navigate_to_screen") {
+        const targetScreen = navProposal.payload.screen;
+        const targetRoute = SCREEN_TO_ROUTE[targetScreen];
+        const targetLabel = getNavigationLabel(targetScreen);
 
         const companionMessage: ChatMessage = {
-          id: `bloom-proposal-${Date.now()}`,
+          id: `bloom-${Date.now()}`,
           sender: "companion",
-          text: ui.question,
+          text: `Taking you to your ${targetLabel.toLowerCase()} now. 🌸`,
           timestamp: formatTime(),
-          writeProposal: {
-            proposal: writeProposal,
-            question: ui.question,
-            confirmLabel: ui.confirmLabel,
-            declineLabel: ui.declineLabel,
-            status: "pending",
+          navAction: {
+            screen: targetScreen,
+            label: `Open ${targetLabel}`,
+            route: targetRoute,
           },
         };
 
         setMessages((prev) => [...prev, companionMessage]);
+
+        // Controlled client navigation via TanStack Router
+        setTimeout(() => {
+          navigate({ to: targetRoute });
+        }, 400);
         return;
       }
-    }
 
-    setIsTyping(true);
+      // Milestone 1J-C: Safe Deterministic Read Action Matcher (ZERO Gemini calls to classify)
+      const readProposal = matchReadActionIntent(trimmed);
 
-    try {
-      const currentCtx = readCurrentCompanionContext({ userId });
-      const recentHistory: CompanionHistoryMessage[] = messages.slice(-10).map((m) => ({
-        role: m.sender === "companion" ? "companion" : "user",
-        content: m.text,
-      }));
+      // Milestone 1J-D: Safe Deterministic Write Action Matcher (ZERO Gemini calls to classify)
+      // Evaluated only if message is NOT a navigation or read action (strict precedence)
+      if (!readProposal) {
+        const writeProposal = matchWriteActionIntent(trimmed);
+        if (writeProposal) {
+          const ui = getWriteConfirmationPrompt(writeProposal);
+          setPendingWriteProposal(writeProposal);
 
-      const response = await sendCompanionMessage({
-        data: {
-          message: trimmed,
-          history: recentHistory,
-          activeContext,
-          actionProposal: readProposal,
-          clientCheckIn: {
-            todayMood: currentCtx.today.mood?.key ?? null,
-            todaySymptoms: currentCtx.today.symptoms.all,
-            todayWaterGlasses: currentCtx.today.hydration.glasses,
-            hydrationStreak: currentCtx.today.hydration.streak,
-            hydrationWeeklyAverage: currentCtx.today.hydration.weeklyAverage,
-            isRestfulDay: currentCtx.today.selfCare.isRestfulDay,
-            restfulDaysCountPastMonth: currentCtx.patterns.restfulDaysCountPastMonth,
-            onPeriod: currentCtx.cycle.phase === "period" || currentCtx.cycle.phase === "predicted",
-          },
-          clientNourish: currentCtx.nourish ?? null,
-        },
-      });
+          const companionMessage: ChatMessage = {
+            id: `bloom-proposal-${Date.now()}`,
+            sender: "companion",
+            text: ui.question,
+            timestamp: formatTime(),
+            writeProposal: {
+              proposal: writeProposal,
+              question: ui.question,
+              confirmLabel: ui.confirmLabel,
+              declineLabel: ui.declineLabel,
+              status: "pending",
+            },
+          };
 
-      if (response.activeContext !== undefined) {
-        setActiveContext(response.activeContext);
+          setMessages((prev) => [...prev, companionMessage]);
+          return;
+        }
       }
 
-      const companionMessage: ChatMessage = {
-        id: `bloom-${Date.now()}`,
-        sender: "companion",
-        text: response.reply,
-        timestamp: formatTime(),
-        nourishHandoff: response.nourishHandoff ?? undefined,
-      };
-      setMessages((prev) => [...prev, companionMessage]);
-    } catch {
-      const fallbackMessage: ChatMessage = {
-        id: `bloom-${Date.now()}`,
-        sender: "companion",
-        text: "I'm having a quiet moment and couldn't respond just now. Please try again. 🌸",
-        timestamp: formatTime(),
-      };
-      setMessages((prev) => [...prev, fallbackMessage]);
+      setIsTyping(true);
+
+      try {
+        const currentCtx = readCurrentCompanionContext({ userId });
+        const recentHistory: CompanionHistoryMessage[] = messages.slice(-10).map((m) => ({
+          role: m.sender === "companion" ? "companion" : "user",
+          content: m.text,
+        }));
+
+        const response = await sendCompanionMessage({
+          data: {
+            message: trimmed,
+            history: recentHistory,
+            activeContext,
+            actionProposal: readProposal,
+            clientCheckIn: {
+              todayMood: currentCtx.today.mood?.key ?? null,
+              todaySymptoms: currentCtx.today.symptoms.all,
+              todayWaterGlasses: currentCtx.today.hydration.glasses,
+              hydrationStreak: currentCtx.today.hydration.streak,
+              hydrationWeeklyAverage: currentCtx.today.hydration.weeklyAverage,
+              isRestfulDay: currentCtx.today.selfCare.isRestfulDay,
+              restfulDaysCountPastMonth: currentCtx.patterns.restfulDaysCountPastMonth,
+              onPeriod:
+                currentCtx.cycle.phase === "period" || currentCtx.cycle.phase === "predicted",
+            },
+            clientNourish: currentCtx.nourish ?? null,
+          },
+        });
+
+        // Discard result if session/conversation was cleared/invalidated during flight
+        if (requestGen !== getConversationGeneration()) {
+          return;
+        }
+
+        if (response.activeContext !== undefined) {
+          setActiveContext(response.activeContext);
+        }
+
+        const companionMessage: ChatMessage = {
+          id: `bloom-${Date.now()}`,
+          sender: "companion",
+          text: response.reply,
+          timestamp: formatTime(),
+          nourishHandoff: response.nourishHandoff ?? undefined,
+        };
+        setMessages((prev) => [...prev, companionMessage]);
+      } catch {
+        // Discard error fallback if session was cleared/invalidated during flight
+        if (requestGen !== getConversationGeneration()) {
+          return;
+        }
+
+        const fallbackMessage: ChatMessage = {
+          id: `bloom-${Date.now()}`,
+          sender: "companion",
+          text: "I'm having a quiet moment and couldn't respond just now. Please try again. 🌸",
+          timestamp: formatTime(),
+        };
+        setMessages((prev) => [...prev, fallbackMessage]);
+      } finally {
+        setIsTyping(false);
+      }
     } finally {
-      setIsTyping(false);
+      isSendingRef.current = false;
     }
   };
 
@@ -348,6 +370,7 @@ function CompanionScreen() {
     // Single-flight guard: prevent double-clicks
     if (isExecutingWriteRef.current) return;
     isExecutingWriteRef.current = true;
+    const requestGen = getConversationGeneration();
 
     setPendingWriteProposal(null);
     setIsTyping(true);
@@ -358,12 +381,16 @@ function CompanionScreen() {
         data: { proposal },
       });
 
+      if (requestGen !== getConversationGeneration()) return;
+
       if (!auth.authorized) {
         throw new Error(auth.error || "Write action not authorized.");
       }
 
       // 2. Canonical store mutation (single authoritative local-first write-through)
       const executionResult = await executeCompanionWriteAction(proposal);
+
+      if (requestGen !== getConversationGeneration()) return;
 
       if (executionResult.status === "success") {
         // Milestone 1J-E: Seed active conversation context from confirmed write action
@@ -410,6 +437,7 @@ function CompanionScreen() {
         setMessages((prev) => [...prev, errorMessage]);
       }
     } catch {
+      if (requestGen !== getConversationGeneration()) return;
       setMessages((prev) =>
         prev.map((m) =>
           m.id === messageId && m.writeProposal

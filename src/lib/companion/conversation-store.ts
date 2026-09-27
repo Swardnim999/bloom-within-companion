@@ -52,6 +52,17 @@ const INITIAL_STATE: CompanionConversationState = Object.freeze({
   activeContext: null,
 });
 
+let conversationGeneration = 0;
+
+/**
+ * Returns the current conversation generation counter.
+ * Increments each time the conversation store is cleared or reset on logout.
+ * Used to discard in-flight responses that resolve after session termination.
+ */
+export function getConversationGeneration(): number {
+  return conversationGeneration;
+}
+
 let state: CompanionConversationState = INITIAL_STATE;
 const listeners = new Set<() => void>();
 
@@ -144,6 +155,7 @@ export function updateConversationMessage(
  * Called on explicit "Clear conversation", logout, or session termination.
  */
 export function clearConversationStore(): void {
+  conversationGeneration++;
   state = INITIAL_STATE;
   notify();
 }

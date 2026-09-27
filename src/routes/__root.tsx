@@ -18,6 +18,8 @@ import { hydrateJournalFromCloud } from "@/lib/journal-store";
 import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
 import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
 import { clearConversationStore } from "@/lib/companion/conversation-store";
+import { clearLocalNourish } from "@/lib/nourish/nourish-store";
+import { getLastKnownUserId, clearLastKnownUserId } from "@/lib/session";
 
 function NotFoundComponent() {
   return (
@@ -160,7 +162,10 @@ function RootComponent() {
         void hydrateDailyLogsFromCloud();
         void hydrateSettingsFromCloud();
       } else if (event === "SIGNED_OUT") {
+        const userId = getLastKnownUserId();
         clearConversationStore();
+        clearLocalNourish(userId);
+        clearLastKnownUserId();
       }
     });
     return () => {

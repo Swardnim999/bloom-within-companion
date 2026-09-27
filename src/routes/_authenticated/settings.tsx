@@ -29,6 +29,8 @@ import { useSettings, type AffirmationFrequency, type ReminderTime } from "@/lib
 import { downloadBloomArchive } from "@/lib/data-export";
 import { clearLocalSettings } from "@/lib/settings-store";
 import { clearConversationStore } from "@/lib/companion/conversation-store";
+import { clearLocalNourish } from "@/lib/nourish/nourish-store";
+import { getLastKnownUserId, clearLastKnownUserId } from "@/lib/session";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -434,6 +436,8 @@ function LogOutBlock() {
     // Stop in-flight queries, then drop every cached authenticated payload.
     await queryClient.cancelQueries();
     queryClient.clear();
+    // Capture user id before ending session to clear user-scoped local caches
+    const userId = getLastKnownUserId();
     // End the session, then wipe local copies of private per-user data.
     await supabase.auth.signOut();
     clearProfile();
@@ -443,6 +447,8 @@ function LogOutBlock() {
     clearLocalMoods();
     clearLocalSymptoms();
     clearConversationStore();
+    clearLocalNourish(userId);
+    clearLastKnownUserId();
     // Replace history so Back cannot restore a usable protected screen.
     navigate({ to: "/sign-in", search: { redirect: undefined }, replace: true });
   };

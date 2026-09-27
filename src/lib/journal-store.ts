@@ -100,7 +100,12 @@ export async function hydrateJournalFromCloud(): Promise<void> {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error || !data) return;
-  writeLocal(data.map(fromRow));
+  const cloudEntries = data.map(fromRow);
+  const cloudIds = new Set(cloudEntries.map((e) => e.id));
+  // Preserve any local entries that have not been reconciled/synced to cloud yet
+  const localOnly = readLocal().filter((e) => !cloudIds.has(e.id));
+  const merged = [...localOnly, ...cloudEntries].sort((a, b) => b.createdAt - a.createdAt);
+  writeLocal(merged);
 }
 
 export async function addJournalEntry(input: {
@@ -109,17 +114,40 @@ export async function addJournalEntry(input: {
 }): Promise<JournalEntry | null> {
   const text = input.text.trim();
   if (!text) return null;
+
+  // 1. Construct client-side entry with immediate local ID
+  const now = Date.now();
+  const localId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `journal-${now}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const localEntry: JournalEntry = {
+    id: localId,
+    createdAt: now,
+    dateLabel: formatShortDate(now),
+    mood: input.mood,
+    text,
+  };
+
+  // 2. Write to localStorage and notify UI immediately (local-first)
+  writeLocal([localEntry, ...readLocal()]);
+  emitJournalSaved(input.mood);
+
+  // 3. Attempt cloud persistence asynchronously
   const userId = await getUserId();
   if (!userId) {
     reportSaveFailure("entry", await noUserFailure());
-    return null;
+    return localEntry;
   }
+
   try {
     const { data, error } = await supabase
       .from("journal_entries")
       .insert({ user_id: userId, mood: input.mood, text })
       .select("id, mood, text, created_at")
       .single();
+
     if (error || !data) {
       reportSaveFailure(
         "entry",
@@ -127,12 +155,16 @@ export async function addJournalEntry(input: {
           ? saveFailed("offline", "You're offline")
           : saveFailed("error", error?.message ?? "No row returned"),
       );
-      return null;
+      // Retain the local entry — do NOT delete it, do NOT falsely report cloud success
+      return localEntry;
     }
-    const entry = fromRow(data);
-    writeLocal([entry, ...readLocal()]);
-    emitJournalSaved(input.mood);
-    return entry;
+
+    // 4. Reconcile local entry with authoritative server record
+    const serverEntry = fromRow(data);
+    const current = readLocal();
+    const reconciled = current.map((e) => (e.id === localEntry.id ? serverEntry : e));
+    writeLocal(reconciled);
+    return serverEntry;
   } catch (e) {
     reportSaveFailure(
       "entry",
@@ -140,7 +172,8 @@ export async function addJournalEntry(input: {
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", e instanceof Error ? e.message : "Unknown error"),
     );
-    return null;
+    // Retain the local entry on error
+    return localEntry;
   }
 }
 

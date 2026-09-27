@@ -24,6 +24,7 @@ import {
   updateConversationMessage,
   clearConversationStore,
   subscribeConversationStore,
+  getConversationGeneration,
   type ChatMessage,
 } from "./conversation-store";
 import {
@@ -616,6 +617,88 @@ describe("Companion Conversation Store & Continuity", () => {
 
       // Validating through conversation-context boundary rejects forbidden keys
       expect(validateActiveConversationContext(dirtyContext)).toBeNull();
+    });
+  });
+
+  /* ── 9. In-Flight Request Generation & Logout Invalidation ── */
+  describe("9. In-Flight Request Generation & Logout Invalidation", () => {
+    it("increments conversationGeneration on clearConversationStore", () => {
+      const gen1 = getConversationGeneration();
+      clearConversationStore();
+      const gen2 = getConversationGeneration();
+      expect(gen2).toBe(gen1 + 1);
+      clearConversationStore();
+      const gen3 = getConversationGeneration();
+      expect(gen3).toBe(gen2 + 1);
+    });
+
+    it("discards late in-flight response when logout occurred before response resolved", () => {
+      // 1. User starts with initial message
+      addConversationMessage({
+        id: "msg-1",
+        sender: "user",
+        text: "Tell me about my day",
+        timestamp: "12:00 PM",
+      });
+
+      // 2. Request captures generation at flight start
+      const requestGen = getConversationGeneration();
+
+      // 3. User logs out / conversation is cleared while request is still pending
+      clearConversationStore();
+      expect(getConversationMessages()).toEqual([]);
+
+      // 4. Request finishes asynchronously and attempts to append assistant response
+      const simulateLateResponse = (gen: number, reply: string) => {
+        if (gen !== getConversationGeneration()) {
+          // Discard!
+          return false;
+        }
+        addConversationMessage({
+          id: "msg-2",
+          sender: "companion",
+          text: reply,
+          timestamp: "12:00 PM",
+        });
+        return true;
+      };
+
+      const applied = simulateLateResponse(requestGen, "Here is your reflection...");
+      expect(applied).toBe(false);
+
+      // Verify no assistant response was inserted into conversation state
+      expect(getConversationMessages()).toEqual([]);
+
+      // 5. Subsequent user/login session starts completely clean
+      expect(getConversationState().messages.length).toBe(0);
+      expect(getActiveConversationContext()).toBeNull();
+    });
+
+    it("applies assistant response normally when no logout occurred during flight", () => {
+      const requestGen = getConversationGeneration();
+
+      addConversationMessage({
+        id: "msg-1",
+        sender: "user",
+        text: "Holding space",
+        timestamp: "12:01 PM",
+      });
+
+      const simulateOnTimeResponse = (gen: number, reply: string) => {
+        if (gen !== getConversationGeneration()) return false;
+        addConversationMessage({
+          id: "msg-2",
+          sender: "companion",
+          text: reply,
+          timestamp: "12:01 PM",
+        });
+        return true;
+      };
+
+      const applied = simulateOnTimeResponse(requestGen, "I am here with you. 🌸");
+      expect(applied).toBe(true);
+      expect(getConversationMessages().length).toBe(2);
+      expect(getConversationMessages()[1].text).toBe("I am here with you. 🌸");
     });
   });
 });

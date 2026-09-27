@@ -40,8 +40,10 @@ export function isNetworkError(e: unknown): boolean {
 }
 
 let _cachedUserId: string | null = null;
+let _lastKnownUserId: string | null = null;
 
 export function setCachedUserId(id: string | null): void {
+  if (id) _lastKnownUserId = id;
   _cachedUserId = id;
 }
 
@@ -63,6 +65,7 @@ export function getCachedUserId(): string | null {
           const uid = parsed?.user?.id;
           if (typeof uid === "string" && uid.trim()) {
             _cachedUserId = uid.trim();
+            _lastKnownUserId = _cachedUserId;
             return _cachedUserId;
           }
         }
@@ -74,9 +77,21 @@ export function getCachedUserId(): string | null {
   return null;
 }
 
+/** Returns the last known user ID prior to session termination, if available. */
+export function getLastKnownUserId(): string | null {
+  return _cachedUserId || _lastKnownUserId || getCachedUserId();
+}
+
+export function clearLastKnownUserId(): void {
+  _lastKnownUserId = null;
+}
+
 if (typeof window !== "undefined") {
   try {
     supabase.auth.onAuthStateChange?.((_event, session) => {
+      if (session?.user?.id) {
+        _lastKnownUserId = session.user.id;
+      }
       _cachedUserId = session?.user?.id ?? null;
     });
   } catch {
