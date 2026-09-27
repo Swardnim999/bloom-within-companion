@@ -26,6 +26,7 @@ import {
   DEFAULT_CHECKIN_SESSION_MS,
   type AmbientAggregation,
 } from "@/lib/companion/aggregation";
+import { emitTelemetry } from "@/lib/telemetry";
 
 /* ─── Props & Types ─────────────────────────────────────────────────────── */
 
@@ -275,6 +276,12 @@ export function AmbientBloomContainer() {
 
   useEffect(() => {
     const unsubscribe = subscribeAllBloomEvents((event: BloomEvent) => {
+      emitTelemetry({
+        event: "ambient_bloom",
+        eventType: event.type,
+        action: "evaluated",
+      });
+
       const now = Date.now();
       // Reset session if the 12-second check-in session duration has elapsed
       if (sessionRef.current && now - sessionRef.current.createdAt >= DEFAULT_CHECKIN_SESSION_MS) {
@@ -284,6 +291,12 @@ export function AmbientBloomContainer() {
       const result = processBloomEventWithAggregation(event, sessionRef.current, { now });
 
       if (result.action === "created" || result.action === "evolved") {
+        emitTelemetry({
+          event: "ambient_bloom",
+          eventType: event.type,
+          action: "triggered",
+        });
+
         if (result.aggregation && result.copy && result.aggregatedDecision) {
           sessionRef.current = result.aggregation;
           const nextState: ActiveAmbientState = {
@@ -298,6 +311,15 @@ export function AmbientBloomContainer() {
           activeRef.current = nextState;
           setActive(nextState);
         }
+      } else if (
+        result.decision.reason.includes("cooldown") ||
+        result.decision.reason.includes("burst")
+      ) {
+        emitTelemetry({
+          event: "ambient_bloom",
+          eventType: event.type,
+          action: "cooldown_suppressed",
+        });
       }
     });
 
@@ -332,6 +354,11 @@ export function AmbientBloomContainer() {
     if (handoff) {
       setAmbientHandoff(handoff);
     }
+    emitTelemetry({
+      event: "ambient_bloom",
+      eventType: active.event.type,
+      action: "handoff_clicked",
+    });
     sessionRef.current = null;
     activeRef.current = null;
     setActive(null);

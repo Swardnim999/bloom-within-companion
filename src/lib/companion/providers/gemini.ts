@@ -72,17 +72,10 @@ export class GeminiProvider implements CompanionProvider {
 
       const text = response.text?.trim();
       if (!text) {
-        return "I'm here with you, holding a quiet space for your thoughts. 🌸";
+        throw new Error("empty_response from model");
       }
 
       return sanitizeWriteSuccessClaims(text, input.message);
-    } catch (error) {
-      // Server-only logging without exposing secrets or user tokens
-      console.error(
-        "[GeminiProvider] Error communicating with Gemini API:",
-        error instanceof Error ? error.message : "Unknown error",
-      );
-      throw error;
     } finally {
       clearTimeout(timeoutId);
     }

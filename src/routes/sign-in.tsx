@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { toast } from "sonner";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
+import { emitTelemetry } from "@/lib/telemetry";
 
 export const Route = createFileRoute("/sign-in")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -40,6 +41,10 @@ function SignInScreen() {
     });
     setLoading(false);
     if (error) {
+      emitTelemetry({
+        event: "auth_lifecycle",
+        action: "sign_in_failure",
+      });
       toast.error(error.message);
       return;
     }

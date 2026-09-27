@@ -40,6 +40,12 @@ import {
   extractMealType,
 } from "@/lib/companion/nourish-handoff";
 import type { Profile } from "@/lib/profile-store";
+import {
+  emitTelemetry,
+  bucketCompanionLatency,
+  classifyGeminiFailure,
+  generateRequestId,
+} from "@/lib/telemetry";
 
 /* ─── Validation Schemas ──────────────────────────────────────────────── */
 
@@ -51,6 +57,7 @@ export const companionHistoryItemSchema = z.object({
 });
 
 export const companionInputSchema = z.object({
+  requestId: z.string().optional(),
   message: z
     .string()
     .trim()
@@ -146,6 +153,7 @@ export type CompanionResponse = {
   ok: boolean;
   activeContext?: ActiveConversationContext | null;
   nourishHandoff?: NourishHandoff | null;
+  requestId?: string;
 };
 
 export const SAFE_FALLBACK_REPLY =
@@ -158,6 +166,8 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
   .inputValidator(companionInputSchema)
   .handler(async ({ data, context }): Promise<CompanionResponse> => {
     const { userId, supabase } = context;
+    const requestId = data.requestId?.trim() || generateRequestId();
+    let telemetryEmitted = false;
 
     try {
       /* 1. Authoritative Identity Resolution from Supabase */
@@ -294,6 +304,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           ok: true,
           activeContext: nextActiveContext,
           nourishHandoff: swapEval.handoff,
+          requestId,
         };
       }
 
@@ -310,6 +321,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           ok: true,
           activeContext: nextActiveContext,
           nourishHandoff: null,
+          requestId,
         };
       }
 
@@ -326,6 +338,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           ok: true,
           activeContext: nextActiveContext,
           nourishHandoff: null,
+          requestId,
         };
       }
 
@@ -352,6 +365,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
 
       /* 8. Provider Execution (with sanitized read action grounding or fallback) */
       let reply: string;
+      const startTime = Date.now();
       try {
         const provider = await getCompanionProvider();
         reply = await provider.generateReply({
@@ -362,11 +376,40 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           activeContext: effectiveActiveContext,
           readActionResult: executedActionResult,
         });
+
+        const durationMs = Date.now() - startTime;
+        emitTelemetry({
+          event: "companion_turn",
+          status: "success",
+          requestId,
+          latencyBucket: bucketCompanionLatency(durationMs),
+        });
+        telemetryEmitted = true;
       } catch (providerError) {
+        const durationMs = Date.now() - startTime;
+        const isTimeout =
+          durationMs >= 15_000 ||
+          (providerError instanceof Error &&
+            providerError.message.toLowerCase().includes("timed out"));
+
+        emitTelemetry({
+          event: "companion_turn",
+          status: "fallback",
+          requestId,
+          latencyBucket: bucketCompanionLatency(durationMs, isTimeout),
+          failureCategory: classifyGeminiFailure(providerError),
+        });
+        telemetryEmitted = true;
+
         if (canonicalReadReply) {
           reply = canonicalReadReply;
         } else {
-          throw providerError;
+          return {
+            reply: SAFE_FALLBACK_REPLY,
+            ok: false,
+            activeContext: null,
+            requestId,
+          };
         }
       }
 
@@ -437,18 +480,25 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         ok: true,
         activeContext: nextActiveContext,
         nourishHandoff: null,
+        requestId,
       };
     } catch (error) {
-      // Server-only logging without exposing sensitive data
-      console.error(
-        "[sendCompanionMessage] Error processing companion request:",
-        error instanceof Error ? error.message : "Unknown error",
-      );
+      if (!telemetryEmitted) {
+        emitTelemetry({
+          event: "companion_turn",
+          status: "fallback",
+          requestId,
+          latencyBucket: "<250ms",
+          failureCategory: classifyGeminiFailure(error),
+        });
+        telemetryEmitted = true;
+      }
 
       return {
         reply: SAFE_FALLBACK_REPLY,
         ok: false,
         activeContext: null,
+        requestId,
       };
     }
   });

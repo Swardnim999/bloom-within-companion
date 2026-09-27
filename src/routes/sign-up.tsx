@@ -3,6 +3,7 @@ import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
+import { emitTelemetry } from "@/lib/telemetry";
 
 export const Route = createFileRoute("/sign-up")({
   component: SignUpScreen,
@@ -52,6 +53,10 @@ function SignUpScreen() {
     });
     setLoading(false);
     if (error) {
+      emitTelemetry({
+        event: "auth_lifecycle",
+        action: "sign_up_failure",
+      });
       toast.error(error.message);
       return;
     }
@@ -62,6 +67,10 @@ function SignUpScreen() {
         password: form.password,
       });
       if (signInError) {
+        emitTelemetry({
+          event: "auth_lifecycle",
+          action: "sign_in_failure",
+        });
         toast.error(signInError.message);
         return;
       }

@@ -9,6 +9,7 @@ import {
 } from "@/lib/save-feedback";
 import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
 import { emitJournalSaved } from "@/lib/companion/events";
+import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 export type JournalEntry = {
   id: string;
@@ -93,19 +94,56 @@ function fromRow(row: {
 export async function hydrateJournalFromCloud(): Promise<void> {
   const userId = await getUserId();
   if (!userId) return;
-  const { data, error } = await supabase
-    .from("journal_entries")
-    .select("id, mood, text, created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (error || !data) return;
-  const cloudEntries = data.map(fromRow);
-  const cloudIds = new Set(cloudEntries.map((e) => e.id));
-  // Preserve any local entries that have not been reconciled/synced to cloud yet
-  const localOnly = readLocal().filter((e) => !cloudIds.has(e.id));
-  const merged = [...localOnly, ...cloudEntries].sort((a, b) => b.createdAt - a.createdAt);
-  writeLocal(merged);
+  const startTime = Date.now();
+  try {
+    const { data, error } = await supabase
+      .from("journal_entries")
+      .select("id, mood, text, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "journal",
+        action: "read",
+        status: isNetworkError(error) ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return;
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "read",
+      status: "success",
+      latencyBucket,
+    });
+
+    if (!data) return;
+    const cloudEntries = data.map(fromRow);
+    const cloudIds = new Set(cloudEntries.map((e) => e.id));
+    // Preserve any local entries that have not been reconciled/synced to cloud yet
+    const localOnly = readLocal().filter((e) => !cloudIds.has(e.id));
+    const merged = [...localOnly, ...cloudEntries].sort((a, b) => b.createdAt - a.createdAt);
+    writeLocal(merged);
+  } catch (e) {
+    const durationMs = Date.now() - startTime;
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "read",
+      status: isNetworkError(e) ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+  }
 }
 
 export async function addJournalEntry(input: {
@@ -141,6 +179,7 @@ export async function addJournalEntry(input: {
     return localEntry;
   }
 
+  const startTime = Date.now();
   try {
     const { data, error } = await supabase
       .from("journal_entries")
@@ -148,16 +187,36 @@ export async function addJournalEntry(input: {
       .select("id, mood, text, created_at")
       .single();
 
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
     if (error || !data) {
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "journal",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
       reportSaveFailure(
         "entry",
-        isNetworkError(error)
+        isOfflineStatus
           ? saveFailed("offline", "You're offline")
           : saveFailed("error", error?.message ?? "No row returned"),
       );
       // Retain the local entry — do NOT delete it, do NOT falsely report cloud success
       return localEntry;
     }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
 
     // 4. Reconcile local entry with authoritative server record
     const serverEntry = fromRow(data);
@@ -166,9 +225,19 @@ export async function addJournalEntry(input: {
     writeLocal(reconciled);
     return serverEntry;
   } catch (e) {
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
     reportSaveFailure(
       "entry",
-      isNetworkError(e)
+      isOfflineStatus
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", e instanceof Error ? e.message : "Unknown error"),
     );
@@ -185,28 +254,67 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
   const userId = await getUserId();
   if (!userId) {
     restore();
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "write",
+      status: "offline",
+      latencyBucket: "<100ms",
+      failureCategory: "auth_error",
+    });
     const result = await noUserFailure();
     reportSaveFailure("entry", result);
     return result;
   }
+  const startTime = Date.now();
   try {
     const { error } = await supabase
       .from("journal_entries")
       .delete()
       .eq("id", id)
       .eq("user_id", userId);
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
     if (error) {
       restore();
-      const result = isNetworkError(error)
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "journal",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      const result = isOfflineStatus
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", error.message);
       reportSaveFailure("entry", result);
       return result;
     }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
     return saveOk;
   } catch (e) {
     restore();
-    const result = isNetworkError(e)
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "journal",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+    const result = isOfflineStatus
       ? saveFailed("offline", "You're offline")
       : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
     reportSaveFailure("entry", result);

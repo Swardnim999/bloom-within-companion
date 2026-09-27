@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
 import { getSessionState, isNetworkError } from "@/lib/session";
+import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 async function noUserFailure() {
   const state = await getSessionState();
@@ -198,9 +199,20 @@ function fromDateOnly(s: string | null): Date | undefined {
 }
 
 export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
+  const startTime = Date.now();
   try {
     const userId = await currentUserId();
-    if (!userId) return noUserFailure();
+    if (!userId) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "profile",
+        action: "write",
+        status: "offline",
+        latencyBucket: "<100ms",
+        failureCategory: "auth_error",
+      });
+      return noUserFailure();
+    }
     const { error } = await supabase.from("profiles").upsert(
       {
         user_id: userId,
@@ -214,36 +226,105 @@ export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
       },
       { onConflict: "user_id" },
     );
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
     if (error) {
-      return isNetworkError(error)
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "profile",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOfflineStatus
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", error.message);
     }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "profile",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
     return saveOk;
   } catch (e) {
-    console.error("pushProfileToCloud failed", e);
-    return isNetworkError(e)
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "profile",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+    return isOfflineStatus
       ? saveFailed("offline", "You're offline")
       : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
 }
 
 export async function pushOnboardingCompleteToCloud(value: boolean): Promise<SaveResult> {
+  const startTime = Date.now();
   try {
     const userId = await currentUserId();
-    if (!userId) return noUserFailure();
+    if (!userId) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "profile",
+        action: "write",
+        status: "offline",
+        latencyBucket: "<100ms",
+        failureCategory: "auth_error",
+      });
+      return noUserFailure();
+    }
     const { error } = await supabase
       .from("profiles")
       .upsert({ user_id: userId, onboarding_complete: value }, { onConflict: "user_id" });
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
     if (error) {
-      return isNetworkError(error)
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "profile",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOfflineStatus
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", error.message);
     }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "profile",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
     return saveOk;
   } catch (e) {
-    console.error("pushOnboardingCompleteToCloud failed", e);
-    return isNetworkError(e)
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "profile",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+    return isOfflineStatus
       ? saveFailed("offline", "You're offline")
       : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
@@ -258,6 +339,7 @@ export async function hydrateProfileFromCloud(): Promise<{
   onboardingComplete: boolean;
 }> {
   if (typeof window === "undefined") return { found: false, onboardingComplete: false };
+  const startTime = Date.now();
   try {
     const userId = await currentUserId();
     if (!userId) return { found: false, onboardingComplete: false };
@@ -268,7 +350,32 @@ export async function hydrateProfileFromCloud(): Promise<{
       )
       .eq("user_id", userId)
       .maybeSingle();
-    if (error || !data) return { found: false, onboardingComplete: false };
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "profile",
+        action: "read",
+        status: isNetworkError(error) ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return { found: false, onboardingComplete: false };
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "profile",
+      action: "read",
+      status: "success",
+      latencyBucket,
+    });
+
+    if (!data) return { found: false, onboardingComplete: false };
+
     const profile: Profile = {
       name: data.name ?? "",
       dob: fromDateOnly(data.dob),
@@ -287,7 +394,15 @@ export async function hydrateProfileFromCloud(): Promise<{
     window.dispatchEvent(new Event(EVENT));
     return { found: true, onboardingComplete: !!data.onboarding_complete };
   } catch (e) {
-    console.error("hydrateProfileFromCloud failed", e);
+    const durationMs = Date.now() - startTime;
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "profile",
+      action: "read",
+      status: isNetworkError(e) ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
     return { found: false, onboardingComplete: false };
   }
 }

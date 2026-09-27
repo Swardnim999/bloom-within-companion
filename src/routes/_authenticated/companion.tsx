@@ -20,6 +20,7 @@ import { heroFor } from "@/lib/cycle";
 import { useTodayMood } from "@/lib/mood-store";
 import { sendCompanionMessage, authorizeCompanionWriteAction } from "@/lib/api/companion.functions";
 import { readCurrentCompanionContext } from "@/lib/companion/client-context";
+import { emitTelemetry, generateRequestId } from "@/lib/telemetry";
 import { getCachedUserId } from "@/lib/session";
 import type { CompanionHistoryMessage } from "@/lib/companion/provider";
 import {
@@ -298,6 +299,13 @@ function CompanionScreen() {
         }
       }
 
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "started",
+        requestId,
+      });
+
       setIsTyping(true);
 
       try {
@@ -309,6 +317,7 @@ function CompanionScreen() {
 
         const response = await sendCompanionMessage({
           data: {
+            requestId,
             message: trimmed,
             history: recentHistory,
             activeContext,
@@ -346,6 +355,14 @@ function CompanionScreen() {
         };
         setMessages((prev) => [...prev, companionMessage]);
       } catch {
+        emitTelemetry({
+          event: "companion_turn",
+          status: "fallback",
+          requestId,
+          latencyBucket: "<250ms",
+          failureCategory: "network_error",
+        });
+
         // Discard error fallback if session was cleared/invalidated during flight
         if (requestGen !== getConversationGeneration()) {
           return;

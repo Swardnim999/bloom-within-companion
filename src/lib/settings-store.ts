@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionState, isNetworkError } from "@/lib/session";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 const STORAGE_KEY = "bloom.settings.v1";
 const EVENT = "bloom-settings-change";
@@ -105,25 +106,64 @@ export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
   writeLocal(normalized);
   const userId = await currentUserId();
   if (!userId) {
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "settings",
+      action: "write",
+      status: "offline",
+      latencyBucket: "<100ms",
+      failureCategory: "auth_error",
+    });
     const result = await noUserFailure();
     if (!result.ok) reportSaveFailure("settings", result);
     return result;
   }
+  const startTime = Date.now();
   try {
     const { error } = await supabase
       .from("profiles")
       .update({ settings: normalized })
       .eq("user_id", userId);
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
     if (error) {
-      const result = isNetworkError(error)
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "settings",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      const result = isOfflineStatus
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", error.message);
       reportSaveFailure("settings", result);
       return result;
     }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "settings",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
     return saveOk;
   } catch (error) {
-    const result = isNetworkError(error)
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(error);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "settings",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(error),
+    });
+    const result = isOfflineStatus
       ? saveFailed("offline", "You're offline")
       : saveFailed("error", error instanceof Error ? error.message : "Unknown error");
     reportSaveFailure("settings", result);
@@ -134,13 +174,50 @@ export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
 export async function hydrateSettingsFromCloud(): Promise<void> {
   const userId = await currentUserId();
   if (!userId) return;
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("settings")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error || !data) return;
-  writeLocal(normalizeSettings(data.settings));
+  const startTime = Date.now();
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("settings")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "settings",
+        action: "read",
+        status: isNetworkError(error) ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return;
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "settings",
+      action: "read",
+      status: "success",
+      latencyBucket,
+    });
+
+    if (!data) return;
+    writeLocal(normalizeSettings(data.settings));
+  } catch (error) {
+    const durationMs = Date.now() - startTime;
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "settings",
+      action: "read",
+      status: isNetworkError(error) ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(error),
+    });
+  }
 }
 
 export function clearLocalSettings() {

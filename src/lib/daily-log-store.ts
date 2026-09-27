@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
 import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
 import { emitHydrationLogged, emitPeriodStarted, emitPeriodEnded } from "@/lib/companion/events";
+import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 /**
  * Daily log persistence.
@@ -150,6 +151,14 @@ type LogPartial = {
 export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<SaveResult> {
   const userId = await getUserId();
   if (!userId) {
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "write",
+      status: "offline",
+      latencyBucket: "<100ms",
+      failureCategory: "auth_error",
+    });
     return noUserFailure();
   }
   const log_date = dateKeyToISO(dateKey);
@@ -162,18 +171,49 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
     ...(partial.on_period !== undefined ? { on_period: partial.on_period } : {}),
     ...(partial.water_glasses !== undefined ? { water_glasses: partial.water_glasses } : {}),
   };
+  const startTime = Date.now();
   try {
     const { error } = await supabase
       .from("daily_logs")
       .upsert(row, { onConflict: "user_id,log_date" });
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
     if (error) {
-      return isNetworkError(error)
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "daily_log",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOfflineStatus
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", error.message);
     }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
     return saveOk;
   } catch (e) {
-    return isNetworkError(e)
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+    return isOfflineStatus
       ? saveFailed("offline", "You're offline")
       : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
   }
@@ -238,51 +278,90 @@ type DailyLogRow = {
 export async function hydrateDailyLogsFromCloud(): Promise<void> {
   const userId = await getUserId();
   if (!userId) return;
-  const { data, error } = await supabase
-    .from("daily_logs")
-    .select("log_date, mood, symptoms, notes, on_period, water_glasses")
-    .eq("user_id", userId);
-  if (error || !data) return;
-  if (typeof window === "undefined") return;
-
-  // Start from the current local state and add cloud-only dates.
-  const moods = readJsonRecord<string>(MOOD_KEY);
-  const symptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);
-  const notes = readJsonRecord<string>(NOTES_KEY);
-  const periods = readJsonRecord<boolean>(PERIOD_KEY);
-  const waters = readJsonRecord<number>(WATER_KEY);
-
-  for (const row of data as DailyLogRow[]) {
-    const key = isoToDateKey(row.log_date);
-    if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
-    if (moods[key] === undefined && row.mood) moods[key] = row.mood;
-    if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
-      symptoms[key] = row.symptoms;
-    if (notes[key] === undefined && row.notes) notes[key] = row.notes;
-    if (periods[key] === undefined && row.on_period) periods[key] = true;
-    if (waters[key] === undefined && row.water_glasses && row.water_glasses > 0)
-      waters[key] = row.water_glasses;
-  }
-  window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
-  window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
-  window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
-  window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
-  window.localStorage.setItem(WATER_KEY, JSON.stringify(waters));
-  // Nudge listeners in the existing hooks.
-  window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
-  window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
-  window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
-  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
-  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
-  // Storage events so per-key listeners refresh from cache.
+  const startTime = Date.now();
   try {
-    window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
-    window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
-    window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
-    window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
-    window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
-  } catch {
-    /* ignore */
+    const { data, error } = await supabase
+      .from("daily_logs")
+      .select("log_date, mood, symptoms, notes, on_period, water_glasses")
+      .eq("user_id", userId);
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "daily_log",
+        action: "read",
+        status: isNetworkError(error) ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return;
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "read",
+      status: "success",
+      latencyBucket,
+    });
+
+    if (!data) return;
+    if (typeof window === "undefined") return;
+
+    // Start from the current local state and add cloud-only dates.
+    const moods = readJsonRecord<string>(MOOD_KEY);
+    const symptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);
+    const notes = readJsonRecord<string>(NOTES_KEY);
+    const periods = readJsonRecord<boolean>(PERIOD_KEY);
+    const waters = readJsonRecord<number>(WATER_KEY);
+
+    for (const row of data as DailyLogRow[]) {
+      const key = isoToDateKey(row.log_date);
+      if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
+      if (moods[key] === undefined && row.mood) moods[key] = row.mood;
+      if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
+        symptoms[key] = row.symptoms;
+      if (notes[key] === undefined && row.notes) notes[key] = row.notes;
+      if (periods[key] === undefined && row.on_period) periods[key] = true;
+      if (waters[key] === undefined && row.water_glasses && row.water_glasses > 0)
+        waters[key] = row.water_glasses;
+    }
+    window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
+    window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
+    window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
+    window.localStorage.setItem(WATER_KEY, JSON.stringify(waters));
+    // Nudge listeners in the existing hooks.
+    window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
+    window.dispatchEvent(
+      new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }),
+    );
+    window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
+    window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+    window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
+    // Storage events so per-key listeners refresh from cache.
+    try {
+      window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
+      window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
+      window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
+      window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
+      window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
+    } catch {
+      /* ignore */
+    }
+  } catch (e) {
+    const durationMs = Date.now() - startTime;
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "read",
+      status: isNetworkError(e) ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
   }
 }
 
