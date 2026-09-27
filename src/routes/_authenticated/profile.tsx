@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ChevronLeft, Check, CalendarHeart, Flower2, Heart, Sparkles } from "lucide-react";
@@ -21,6 +22,9 @@ import { Minus, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/profile")({
   component: ProfileScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="profile" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — your profile" },

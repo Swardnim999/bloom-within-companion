@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -35,6 +36,9 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="settings" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — gentle settings" },

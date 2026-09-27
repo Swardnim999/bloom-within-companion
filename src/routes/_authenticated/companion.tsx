@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Sparkles,
@@ -53,6 +54,9 @@ import { CompanionMarkdown } from "@/components/companion-markdown";
 
 export const Route = createFileRoute("/_authenticated/companion")({
   component: CompanionScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="companion" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — your gentle companion" },

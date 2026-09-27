@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion } from "motion/react";
 import {
   Sparkles,
@@ -35,6 +36,9 @@ const fadeUp = {
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: HomeDashboard,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="dashboard" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — your gentle cycle companion" },

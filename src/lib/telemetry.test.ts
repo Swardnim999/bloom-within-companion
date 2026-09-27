@@ -13,6 +13,7 @@ import {
   bucketSupabaseLatency,
   classifyGeminiFailure,
   classifySupabaseFailure,
+  classifyUiError,
   sanitizeTelemetryEvent,
   emitTelemetry,
   subscribeTelemetry,
@@ -22,11 +23,16 @@ import {
   SUPABASE_LATENCY_BUCKETS,
   COMPANION_FAILURE_CATEGORIES,
   SUPABASE_FAILURE_CATEGORIES,
+  UI_ERROR_FEATURES,
+  UI_ERROR_KINDS,
   type TelemetryEvent,
   type CompanionTelemetryEvent,
   type SupabaseTelemetryEvent,
   type AmbientTelemetryEvent,
   type AuthTelemetryEvent,
+  type UiErrorTelemetryEvent,
+  type UiErrorFeature,
+  type UiErrorKind,
 } from "./telemetry";
 
 describe("Milestone N9 — Privacy-Safe Telemetry", () => {
@@ -794,6 +800,217 @@ describe("Milestone N9 — Privacy-Safe Telemetry", () => {
       // Exactly ONE fallback event is recorded
       expect(fallbackEvents.length).toBe(1);
       expect(fallbackEvents[0].failureCategory).toBe("provider_error");
+    });
+  });
+
+  /* ─── 11-T. Milestone N9 Step 4 — UI Error Telemetry ───────────────────── */
+  describe("T. UI Error Telemetry & Error Classification", () => {
+    describe("1. Deterministic Error Classifier (classifyUiError)", () => {
+      it("classifies TypeError as type_error", () => {
+        expect(classifyUiError(new TypeError("Cannot read properties of null"))).toBe("type_error");
+      });
+
+      it("classifies RangeError as range_error", () => {
+        expect(classifyUiError(new RangeError("Maximum call stack size exceeded"))).toBe(
+          "range_error",
+        );
+      });
+
+      it("classifies SyntaxError as syntax_error", () => {
+        expect(classifyUiError(new SyntaxError("Unexpected token in JSON"))).toBe("syntax_error");
+      });
+
+      it("classifies ReferenceError as reference_error", () => {
+        expect(classifyUiError(new ReferenceError("router is not defined"))).toBe(
+          "reference_error",
+        );
+      });
+
+      it("classifies standard Error as render_error", () => {
+        expect(classifyUiError(new Error("Component crashed during render"))).toBe("render_error");
+      });
+
+      it("classifies custom RenderError as render_error", () => {
+        class RenderError extends Error {
+          override name = "RenderError";
+        }
+        expect(classifyUiError(new RenderError("Render failure"))).toBe("render_error");
+      });
+
+      it("classifies unrecognized Error subclasses as unknown", () => {
+        expect(classifyUiError(new URIError("Malformed URI"))).toBe("unknown");
+      });
+
+      it("classifies non-Error thrown values as unknown", () => {
+        expect(classifyUiError("Plain string error")).toBe("unknown");
+        expect(classifyUiError(12345)).toBe("unknown");
+        expect(classifyUiError(null)).toBe("unknown");
+        expect(classifyUiError(undefined)).toBe("unknown");
+        expect(classifyUiError({ message: "fake error object" })).toBe("unknown");
+      });
+
+      it("never inspects or depends on error.message or error.stack", () => {
+        // Even if the message contains words like 'syntax' or 'timeout',
+        // classification relies strictly on the error class
+        const typeErrWithMisleadingMessage = new TypeError("syntax error: timed out 429");
+        expect(classifyUiError(typeErrWithMisleadingMessage)).toBe("type_error");
+
+        const rangeErrWithMisleadingMessage = new RangeError("network failed 500 auth");
+        expect(classifyUiError(rangeErrWithMisleadingMessage)).toBe("range_error");
+      });
+    });
+
+    describe("2. UI Error Event Sanitization", () => {
+      it("sanitizes a valid ui_error event cleanly", () => {
+        const event: UiErrorTelemetryEvent = {
+          event: "ui_error",
+          feature: "dashboard",
+          action: "caught",
+          errorKind: "render_error",
+        };
+        const sanitized = sanitizeTelemetryEvent(event);
+        expect(sanitized).toEqual({
+          event: "ui_error",
+          feature: "dashboard",
+          action: "caught",
+          errorKind: "render_error",
+        });
+      });
+
+      it("allows all valid UI error feature values", () => {
+        for (const feature of UI_ERROR_FEATURES) {
+          const event: UiErrorTelemetryEvent = {
+            event: "ui_error",
+            feature,
+            action: "caught",
+            errorKind: "render_error",
+          };
+          const sanitized = sanitizeTelemetryEvent(event);
+          expect(sanitized).not.toBeNull();
+          expect((sanitized as UiErrorTelemetryEvent)?.feature).toBe(feature);
+        }
+      });
+
+      it("allows all valid UI error kind values", () => {
+        for (const errorKind of UI_ERROR_KINDS) {
+          const event: UiErrorTelemetryEvent = {
+            event: "ui_error",
+            feature: "companion",
+            action: "caught",
+            errorKind,
+          };
+          const sanitized = sanitizeTelemetryEvent(event);
+          expect(sanitized).not.toBeNull();
+          expect((sanitized as UiErrorTelemetryEvent)?.errorKind).toBe(errorKind);
+        }
+      });
+
+      it("rejects invalid feature values", () => {
+        const invalid = {
+          event: "ui_error",
+          feature: "unauthorized_feature_name",
+          action: "caught",
+          errorKind: "render_error",
+        } as unknown as UiErrorTelemetryEvent;
+        expect(sanitizeTelemetryEvent(invalid)).toBeNull();
+      });
+
+      it("rejects invalid action values", () => {
+        const invalid = {
+          event: "ui_error",
+          feature: "dashboard",
+          action: "clicked",
+          errorKind: "render_error",
+        } as unknown as UiErrorTelemetryEvent;
+        expect(sanitizeTelemetryEvent(invalid)).toBeNull();
+      });
+
+      it("rejects invalid errorKind values", () => {
+        const invalid = {
+          event: "ui_error",
+          feature: "dashboard",
+          action: "caught",
+          errorKind: "fatal_crash",
+        } as unknown as UiErrorTelemetryEvent;
+        expect(sanitizeTelemetryEvent(invalid)).toBeNull();
+      });
+
+      it("strips raw error messages, stack traces, and arbitrary metadata", () => {
+        const polluted = {
+          event: "ui_error",
+          feature: "journal",
+          action: "caught",
+          errorKind: "render_error",
+          message: "User journal text failed to save",
+          stack: "Error: at Component.render (bundle.js:1234:56)",
+          journalText: "My confidential reflections",
+          symptoms: ["cramps", "fatigue"],
+          mood: "anxious",
+          userId: "user-uuid-9876",
+          token: "bearer-token-1234",
+        } as unknown as UiErrorTelemetryEvent;
+
+        const sanitized = sanitizeTelemetryEvent(polluted);
+        expect(sanitized).toEqual({
+          event: "ui_error",
+          feature: "journal",
+          action: "caught",
+          errorKind: "render_error",
+        });
+
+        const json = JSON.stringify(sanitized);
+        expect(json).not.toContain("User journal text failed to save");
+        expect(json).not.toContain("bundle.js");
+        expect(json).not.toContain("confidential");
+        expect(json).not.toContain("cramps");
+        expect(json).not.toContain("anxious");
+        expect(json).not.toContain("user-uuid-9876");
+        expect(json).not.toContain("bearer-token-1234");
+      });
+    });
+
+    describe("3. Emission & Logging", () => {
+      it("emits ui_error event and stores in recent telemetry history", () => {
+        emitTelemetry({
+          event: "ui_error",
+          feature: "cycle",
+          action: "caught",
+          errorKind: "type_error",
+        });
+
+        const events = getRecentTelemetryEvents() as UiErrorTelemetryEvent[];
+        expect(events.length).toBe(1);
+        expect(events[0]).toEqual({
+          event: "ui_error",
+          feature: "cycle",
+          action: "caught",
+          errorKind: "type_error",
+        });
+      });
+
+      it("logs ui_error caught failures via console.error", () => {
+        const originalConsoleError = console.error;
+        let loggedJson = "";
+        console.error = (msg: unknown) => {
+          loggedJson = String(msg);
+        };
+
+        try {
+          emitTelemetry({
+            event: "ui_error",
+            feature: "ambient_bloom",
+            action: "caught",
+            errorKind: "render_error",
+          });
+
+          expect(loggedJson).toContain('"event":"ui_error"');
+          expect(loggedJson).toContain('"feature":"ambient_bloom"');
+          expect(loggedJson).toContain('"action":"caught"');
+          expect(loggedJson).toContain('"errorKind":"render_error"');
+        } finally {
+          console.error = originalConsoleError;
+        }
+      });
     });
   });
 });

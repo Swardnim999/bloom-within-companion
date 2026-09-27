@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate, Outlet, useChildMatches } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
 import React, { useState } from "react";
 import {
@@ -39,6 +40,9 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/nourish")({
   component: NourishScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="nourish" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — Today's Nourish Plan" },

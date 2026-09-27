@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Sun,
@@ -51,6 +52,9 @@ import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
 
 export const Route = createFileRoute("/_authenticated/cycle")({
   component: CycleScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="cycle" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — your cycle" },

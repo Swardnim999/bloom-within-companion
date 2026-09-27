@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Sparkles,
@@ -26,6 +27,9 @@ import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 
 export const Route = createFileRoute("/_authenticated/journal")({
   component: JournalScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="journal" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — your journal" },

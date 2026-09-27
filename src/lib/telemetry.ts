@@ -87,11 +87,51 @@ export type AuthTelemetryEvent = {
   action: "sign_in_failure" | "sign_up_failure";
 };
 
+/* ─── UI Error Telemetry ─────────────────────────────────────────────────── */
+
+export const UI_ERROR_FEATURES = [
+  "dashboard",
+  "cycle",
+  "journal",
+  "nourish",
+  "companion",
+  "me",
+  "profile",
+  "settings",
+  "onboarding",
+  "ambient_bloom",
+  "root",
+] as const;
+
+export type UiErrorFeature = (typeof UI_ERROR_FEATURES)[number];
+
+export const UI_ERROR_ACTIONS = ["caught", "recovered"] as const;
+export type UiErrorAction = (typeof UI_ERROR_ACTIONS)[number];
+
+export const UI_ERROR_KINDS = [
+  "type_error",
+  "range_error",
+  "syntax_error",
+  "reference_error",
+  "render_error",
+  "unknown",
+] as const;
+
+export type UiErrorKind = (typeof UI_ERROR_KINDS)[number];
+
+export type UiErrorTelemetryEvent = {
+  event: "ui_error";
+  feature: UiErrorFeature;
+  action: UiErrorAction;
+  errorKind: UiErrorKind;
+};
+
 export type TelemetryEvent =
   | CompanionTelemetryEvent
   | SupabaseTelemetryEvent
   | AmbientTelemetryEvent
-  | AuthTelemetryEvent;
+  | AuthTelemetryEvent
+  | UiErrorTelemetryEvent;
 
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
 
@@ -248,6 +288,33 @@ export function classifySupabaseFailure(error: unknown): SupabaseFailureCategory
   return "unknown";
 }
 
+/**
+ * Pure deterministic classifier for UI errors.
+ * Relies strictly on the JavaScript error class.
+ * Never inspects or serializes error.message or error.stack.
+ */
+export function classifyUiError(error: unknown): UiErrorKind {
+  if (error instanceof TypeError) {
+    return "type_error";
+  }
+  if (error instanceof RangeError) {
+    return "range_error";
+  }
+  if (error instanceof SyntaxError) {
+    return "syntax_error";
+  }
+  if (error instanceof ReferenceError) {
+    return "reference_error";
+  }
+  if (error instanceof Error) {
+    const className = error.constructor?.name || error.name;
+    if (className === "RenderError" || className === "Error") {
+      return "render_error";
+    }
+  }
+  return "unknown";
+}
+
 /* ─── Privacy Sanitizer ──────────────────────────────────────────────────── */
 
 /**
@@ -349,6 +416,21 @@ export function sanitizeTelemetryEvent(event: TelemetryEvent): TelemetryEvent | 
       };
     }
 
+    case "ui_error": {
+      if (!UI_ERROR_FEATURES.includes(event.feature)) return null;
+      if (!UI_ERROR_ACTIONS.includes(event.action)) return null;
+      if (!UI_ERROR_KINDS.includes(event.errorKind)) return null;
+
+      const clean: UiErrorTelemetryEvent = {
+        event: "ui_error",
+        feature: event.feature,
+        action: event.action,
+        errorKind: event.errorKind,
+      };
+
+      return clean;
+    }
+
     default:
       return null;
   }
@@ -386,7 +468,8 @@ export function emitTelemetry(event: TelemetryEvent): void {
   const isFailure =
     ("status" in sanitized &&
       (sanitized.status === "fallback" || sanitized.status === "failure")) ||
-    sanitized.event === "auth_lifecycle";
+    sanitized.event === "auth_lifecycle" ||
+    (sanitized.event === "ui_error" && sanitized.action === "caught");
 
   if (isFailure) {
     console.error(json);

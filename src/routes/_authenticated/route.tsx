@@ -1,6 +1,7 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, CatchBoundary } from "@tanstack/react-router";
 import { getSessionState } from "@/lib/session";
 import { AmbientBloomContainer } from "@/components/ambient-bloom";
+import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -15,7 +16,20 @@ export const Route = createFileRoute("/_authenticated")({
   component: () => (
     <>
       <Outlet />
-      <AmbientBloomContainer />
+      <CatchBoundary
+        getResetKey={() => "ambient-bloom"}
+        onCatch={(error) => {
+          emitTelemetry({
+            event: "ui_error",
+            feature: "ambient_bloom",
+            action: "caught",
+            errorKind: classifyUiError(error),
+          });
+        }}
+        errorComponent={() => null}
+      >
+        <AmbientBloomContainer />
+      </CatchBoundary>
     </>
   ),
 });

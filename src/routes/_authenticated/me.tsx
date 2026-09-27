@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -45,6 +46,9 @@ import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
 
 export const Route = createFileRoute("/_authenticated/me")({
   component: MeScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="me" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — your sanctuary" },

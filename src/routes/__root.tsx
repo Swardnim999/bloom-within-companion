@@ -20,6 +20,7 @@ import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
 import { clearConversationStore } from "@/lib/companion/conversation-store";
 import { clearLocalNourish } from "@/lib/nourish/nourish-store";
 import { getLastKnownUserId, clearLastKnownUserId } from "@/lib/session";
+import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
 
 function NotFoundComponent() {
   return (
@@ -46,6 +47,15 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error(error);
   const router = useRouter();
+
+  useEffect(() => {
+    emitTelemetry({
+      event: "ui_error",
+      feature: "root",
+      action: "caught",
+      errorKind: classifyUiError(error),
+    });
+  }, [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
