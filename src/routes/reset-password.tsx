@@ -3,8 +3,10 @@ import { useEffect, useState } from "react";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { extractAuthErrorFromUrl } from "@/lib/auth-recovery";
+import { InlineAlert } from "@/components/ui/inline-alert";
+import { normalizeError } from "@/lib/errors";
 
 export const Route = createFileRoute("/reset-password")({
   ssr: false,
@@ -117,9 +119,11 @@ function ResetPasswordScreen() {
       } catch (err: unknown) {
         if (!mounted) return;
         setIsVerifying(false);
-        setErrorMessage(
-          err instanceof Error ? err.message : "Unable to verify password reset link.",
-        );
+        const normalized = normalizeError(err, {
+          category: "auth",
+          customMessage: "Unable to verify password reset link.",
+        });
+        setErrorMessage(normalized.userMessage);
       }
     };
 
@@ -145,7 +149,8 @@ function ResetPasswordScreen() {
     const { error } = await supabase.auth.updateUser({ password });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      const normalized = normalizeError(error, { category: "auth" });
+      toast.error(normalized.userMessage);
       return;
     }
     toast.success("Password gently updated.");
@@ -175,22 +180,16 @@ function ResetPasswordScreen() {
           </p>
         </div>
       ) : errorMessage ? (
-        <div className="flex flex-col items-center gap-3 py-4 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-            <AlertCircle className="h-6 w-6" />
-          </div>
-          <div className="space-y-1">
-            <p className="font-display text-base font-medium text-foreground">
-              Reset link unavailable
-            </p>
-            <p className="text-[13px] leading-relaxed text-muted-foreground">{errorMessage}</p>
-          </div>
-          <Link
-            to="/forgot-password"
-            className="bg-gradient-hero shadow-float relative mt-3 flex w-full items-center justify-center overflow-hidden rounded-full py-3.5 text-[14px] font-medium text-primary-foreground"
-          >
-            Request a new link
-          </Link>
+        <div className="py-2">
+          <InlineAlert
+            variant="error"
+            title="Reset link unavailable"
+            description={errorMessage}
+            action={{
+              label: "Request a new link",
+              onClick: () => navigate({ to: "/forgot-password" }),
+            }}
+          />
         </div>
       ) : (
         <form onSubmit={onSubmit} className="flex flex-col gap-4">

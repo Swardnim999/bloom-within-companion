@@ -5,6 +5,7 @@ import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { toast } from "sonner";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 import { emitTelemetry } from "@/lib/telemetry";
+import { normalizeError } from "@/lib/errors";
 
 export const Route = createFileRoute("/sign-in")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -45,7 +46,8 @@ function SignInScreen() {
         event: "auth_lifecycle",
         action: "sign_in_failure",
       });
-      toast.error(error.message);
+      const normalized = normalizeError(error, { category: "auth" });
+      toast.error(normalized.userMessage);
       return;
     }
     const { onboardingComplete } = await hydrateProfileFromCloud();

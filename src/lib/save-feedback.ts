@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { normalizeError } from "@/lib/errors";
 
 /**
  * Shared save-failure reporting.
@@ -21,6 +22,8 @@ export function saveFailed(reason: SaveFailureReason, message: string): SaveFail
 
 /** Show a gentle, human toast for a failed save. */
 export function reportSaveFailure(what: string, result: Extract<SaveResult, { ok: false }>) {
+  const normalized = normalizeError({ reason: result.reason }, { preservesLocalData: true });
+
   if (result.reason === "auth") {
     toast.error("Please sign in to save", {
       id: "save-auth",
@@ -29,13 +32,13 @@ export function reportSaveFailure(what: string, result: Extract<SaveResult, { ok
     return;
   }
   if (result.reason === "offline") {
-    toast.error("You're offline", {
+    toast.error(normalized.userMessage, {
       id: "save-offline",
       description: `Your ${what} is still here. Reconnect and try again.`,
     });
     return;
   }
-  toast.error("We couldn't save that just yet", {
+  toast.error(normalized.userMessage, {
     id: "save-error",
     description: `Your ${what} is safe on this device. Please check your connection and try again.`,
   });

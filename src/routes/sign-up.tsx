@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { AuthShell, SoftField, PrimaryButton } from "@/components/auth-shell";
 import { emitTelemetry } from "@/lib/telemetry";
+import { normalizeError } from "@/lib/errors";
 
 export const Route = createFileRoute("/sign-up")({
   component: SignUpScreen,
@@ -57,7 +58,8 @@ function SignUpScreen() {
         event: "auth_lifecycle",
         action: "sign_up_failure",
       });
-      toast.error(error.message);
+      const normalized = normalizeError(error, { category: "auth" });
+      toast.error(normalized.userMessage);
       return;
     }
     if (!data.session) {
@@ -71,7 +73,8 @@ function SignUpScreen() {
           event: "auth_lifecycle",
           action: "sign_in_failure",
         });
-        toast.error(signInError.message);
+        const normalizedSignIn = normalizeError(signInError, { category: "auth" });
+        toast.error(normalizedSignIn.userMessage);
         return;
       }
     }

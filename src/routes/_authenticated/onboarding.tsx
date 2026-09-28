@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Flower2, CalendarHeart, Minus, Plus } from "lucide-react";
@@ -18,6 +19,9 @@ import {
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   component: OnboardingFlow,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="onboarding" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Welcome in — Bloom Within" },

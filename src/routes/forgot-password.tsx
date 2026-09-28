@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { getResetPasswordRedirectUrl } from "@/lib/auth-recovery";
+import { normalizeError } from "@/lib/errors";
 
 export const Route = createFileRoute("/forgot-password")({
   component: ForgotPasswordScreen,
@@ -35,7 +36,8 @@ function ForgotPasswordScreen() {
     });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      const normalized = normalizeError(error, { category: "auth" });
+      toast.error(normalized.userMessage);
       return;
     }
     setSent(true);
