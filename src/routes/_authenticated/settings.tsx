@@ -20,18 +20,11 @@ import {
   LogOut,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { clearProfile } from "@/lib/profile-store";
-import { clearLocalJournal } from "@/lib/journal-store";
-import { clearLocalDailyLogs } from "@/lib/daily-log-store";
-import { clearLocalMoods } from "@/lib/mood-store";
-import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { supabase } from "@/integrations/supabase/client";
 import { useSettings, type AffirmationFrequency, type ReminderTime } from "@/lib/settings-store";
 import { downloadBloomArchive } from "@/lib/data-export";
-import { clearLocalSettings } from "@/lib/settings-store";
-import { clearConversationStore } from "@/lib/companion/conversation-store";
-import { clearLocalNourish } from "@/lib/nourish/nourish-store";
-import { getLastKnownUserId, clearLastKnownUserId } from "@/lib/session";
+import { getLastKnownUserId } from "@/lib/session";
+import { clearAllLocalUserData } from "@/lib/auth-session-cleanup";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -444,15 +437,7 @@ function LogOutBlock() {
     const userId = getLastKnownUserId();
     // End the session, then wipe local copies of private per-user data.
     await supabase.auth.signOut();
-    clearProfile();
-    clearLocalSettings();
-    clearLocalJournal();
-    clearLocalDailyLogs();
-    clearLocalMoods();
-    clearLocalSymptoms();
-    clearConversationStore();
-    clearLocalNourish(userId);
-    clearLastKnownUserId();
+    clearAllLocalUserData(userId);
     // Replace history so Back cannot restore a usable protected screen.
     navigate({ to: "/sign-in", search: { redirect: undefined }, replace: true });
   };

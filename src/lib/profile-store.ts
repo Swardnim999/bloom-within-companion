@@ -376,6 +376,10 @@ export async function hydrateProfileFromCloud(): Promise<{
 
     if (!data) return { found: false, onboardingComplete: false };
 
+    // In-flight race guard: ensure current user still matches the fetched user
+    const currentId = await currentUserId();
+    if (currentId !== userId) return { found: false, onboardingComplete: false };
+
     const profile: Profile = {
       name: data.name ?? "",
       dob: fromDateOnly(data.dob),

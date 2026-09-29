@@ -42,7 +42,12 @@ function ResetPasswordScreen() {
     // 1. Check URL parameters for errors (e.g. expired or invalid OTP)
     const urlError = extractAuthErrorFromUrl(search);
     if (urlError) {
-      setErrorMessage(urlError);
+      const normalized = normalizeError(urlError, {
+        category: "auth",
+        customMessage:
+          "This password reset link is invalid or has expired. Please request a new one.",
+      });
+      setErrorMessage(normalized.userMessage);
       setIsVerifying(false);
       return;
     }
@@ -79,7 +84,11 @@ function ResetPasswordScreen() {
         if (!mounted) return;
 
         if (sessionError) {
-          setErrorMessage(sessionError.message);
+          const normalized = normalizeError(sessionError, {
+            category: "auth",
+            customMessage: "Unable to verify password reset link. Please request a new one.",
+          });
+          setErrorMessage(normalized.userMessage);
           setIsVerifying(false);
           return;
         }

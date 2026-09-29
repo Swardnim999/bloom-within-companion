@@ -17,9 +17,8 @@ import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { hydrateJournalFromCloud } from "@/lib/journal-store";
 import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
 import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
-import { clearConversationStore } from "@/lib/companion/conversation-store";
-import { clearLocalNourish } from "@/lib/nourish/nourish-store";
-import { getLastKnownUserId, clearLastKnownUserId } from "@/lib/session";
+import { handleAuthUserTransition } from "@/lib/auth-session-cleanup";
+import { getCachedUserId } from "@/lib/session";
 import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
 
 function NotFoundComponent() {
@@ -155,27 +154,36 @@ function RootComponent() {
   const { settings } = useSettings();
 
   useEffect(() => {
+    // 1. Establish initial identity / handle any pending user switch before initial cloud sync
+    const initialUserId = getCachedUserId();
+    if (initialUserId) {
+      handleAuthUserTransition(initialUserId);
+    }
+
     // Keep the local profile cache in sync with Supabase across sessions.
     void hydrateProfileFromCloud();
     void hydrateJournalFromCloud();
     void hydrateDailyLogsFromCloud();
     void hydrateSettingsFromCloud();
+
     const onVisibilityChange = () => {
       document.documentElement.classList.toggle("bloom-hidden", document.hidden);
     };
     onVisibilityChange();
     document.addEventListener("visibilitychange", onVisibilityChange);
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const currentSessionUserId = session?.user?.id ?? null;
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
-        void hydrateProfileFromCloud();
-        void hydrateJournalFromCloud();
-        void hydrateDailyLogsFromCloud();
-        void hydrateSettingsFromCloud();
+        if (currentSessionUserId) {
+          handleAuthUserTransition(currentSessionUserId);
+          void hydrateProfileFromCloud();
+          void hydrateJournalFromCloud();
+          void hydrateDailyLogsFromCloud();
+          void hydrateSettingsFromCloud();
+        }
       } else if (event === "SIGNED_OUT") {
-        const userId = getLastKnownUserId();
-        clearConversationStore();
-        clearLocalNourish(userId);
-        clearLastKnownUserId();
+        handleAuthUserTransition(null);
       }
     });
     return () => {

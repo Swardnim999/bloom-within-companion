@@ -311,6 +311,10 @@ export async function hydrateDailyLogsFromCloud(): Promise<void> {
     if (!data) return;
     if (typeof window === "undefined") return;
 
+    // In-flight race guard: ensure current user still matches the fetched user
+    const currentId = await getUserId();
+    if (currentId !== userId) return;
+
     // Start from the current local state and add cloud-only dates.
     const moods = readJsonRecord<string>(MOOD_KEY);
     const symptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);

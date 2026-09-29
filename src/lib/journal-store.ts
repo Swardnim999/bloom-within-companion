@@ -127,6 +127,11 @@ export async function hydrateJournalFromCloud(): Promise<void> {
     });
 
     if (!data) return;
+
+    // In-flight race guard: ensure current user still matches the fetched user
+    const currentId = await getUserId();
+    if (currentId !== userId) return;
+
     const cloudEntries = data.map(fromRow);
     const cloudIds = new Set(cloudEntries.map((e) => e.id));
     // Preserve any local entries that have not been reconciled/synced to cloud yet
@@ -220,6 +225,8 @@ export async function addJournalEntry(input: {
 
     // 4. Reconcile local entry with authoritative server record
     const serverEntry = fromRow(data);
+    const currentId = await getUserId();
+    if (currentId !== userId) return serverEntry;
     const current = readLocal();
     const reconciled = current.map((e) => (e.id === localEntry.id ? serverEntry : e));
     writeLocal(reconciled);

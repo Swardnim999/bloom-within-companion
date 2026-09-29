@@ -206,6 +206,11 @@ export async function hydrateSettingsFromCloud(): Promise<void> {
     });
 
     if (!data) return;
+
+    // In-flight race guard: ensure current user still matches the fetched user
+    const currentId = await currentUserId();
+    if (currentId !== userId) return;
+
     writeLocal(normalizeSettings(data.settings));
   } catch (error) {
     const durationMs = Date.now() - startTime;

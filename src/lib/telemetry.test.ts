@@ -1013,4 +1013,170 @@ describe("Milestone N9 — Privacy-Safe Telemetry", () => {
       });
     });
   });
+
+  /* ─── 14. Milestone N9 Step 6 — Companion Client Catch Telemetry Classification ─── */
+  describe("14. Milestone N9 Step 6 — Companion Client Catch Telemetry Classification", () => {
+    it("classifies client-side network failure as network_error", () => {
+      const error = new Error("Failed to fetch");
+      const category = classifyGeminiFailure(error);
+      const latency = bucketCompanionLatency(120, category === "timeout");
+
+      expect(category).toBe("network_error");
+      expect(latency).toBe("<250ms");
+
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: latency,
+        failureCategory: category,
+      });
+
+      const recent = getRecentTelemetryEvents();
+      const last = recent[recent.length - 1] as CompanionTelemetryEvent;
+      expect(last).toEqual({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: "<250ms",
+        failureCategory: "network_error",
+      });
+    });
+
+    it("classifies client-side auth failure as auth_error", () => {
+      const error = new Error("401 Unauthorized: Invalid API key or token expired");
+      const category = classifyGeminiFailure(error);
+      const latency = bucketCompanionLatency(350, category === "timeout");
+
+      expect(category).toBe("auth_error");
+      expect(latency).toBe("250ms-1s");
+
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: latency,
+        failureCategory: category,
+      });
+
+      const recent = getRecentTelemetryEvents();
+      const last = recent[recent.length - 1] as CompanionTelemetryEvent;
+      expect(last).toEqual({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: "250ms-1s",
+        failureCategory: "auth_error",
+      });
+    });
+
+    it("classifies client-side timeout/abort as timeout", () => {
+      const abortError = new Error("The operation was aborted due to timeout");
+      abortError.name = "AbortError";
+      const category = classifyGeminiFailure(abortError);
+      const latency = bucketCompanionLatency(15_050, category === "timeout");
+
+      expect(category).toBe("timeout");
+      expect(latency).toBe("timeout");
+
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: latency,
+        failureCategory: category,
+      });
+
+      const recent = getRecentTelemetryEvents();
+      const last = recent[recent.length - 1] as CompanionTelemetryEvent;
+      expect(last).toEqual({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: "timeout",
+        failureCategory: "timeout",
+      });
+    });
+
+    it("classifies client-side provider failure (500/503) as provider_error", () => {
+      const error = new Error("503 Service Unavailable: Model overloaded");
+      const category = classifyGeminiFailure(error);
+      const latency = bucketCompanionLatency(2_200, category === "timeout");
+
+      expect(category).toBe("provider_error");
+      expect(latency).toBe("1s-3s");
+
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: latency,
+        failureCategory: category,
+      });
+
+      const recent = getRecentTelemetryEvents();
+      const last = recent[recent.length - 1] as CompanionTelemetryEvent;
+      expect(last).toEqual({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: "1s-3s",
+        failureCategory: "provider_error",
+      });
+    });
+
+    it("falls back safely to unknown when error cannot be classified", () => {
+      const error = new Error("Some obscure client-side DOM or state exception");
+      const category = classifyGeminiFailure(error);
+      const latency = bucketCompanionLatency(50, category === "timeout");
+
+      expect(category).toBe("unknown");
+      expect(latency).toBe("<250ms");
+
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: latency,
+        failureCategory: category,
+      });
+
+      const recent = getRecentTelemetryEvents();
+      const last = recent[recent.length - 1] as CompanionTelemetryEvent;
+      expect(last).toEqual({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: "<250ms",
+        failureCategory: "unknown",
+      });
+    });
+
+    it("never leaks raw error messages, stack traces, or sensitive text into emitted telemetry", () => {
+      const error = new Error("Secret user prompt: feeling very stressed and anxious today");
+      const category = classifyGeminiFailure(error);
+
+      const requestId = generateRequestId();
+      emitTelemetry({
+        event: "companion_turn",
+        status: "fallback",
+        requestId,
+        latencyBucket: "<250ms",
+        failureCategory: category,
+      });
+
+      const recent = getRecentTelemetryEvents();
+      const last = recent[recent.length - 1];
+      const serialized = JSON.stringify(last);
+
+      expect(serialized).not.toContain("Secret user prompt");
+      expect(serialized).not.toContain("stressed");
+      expect(serialized).not.toContain("anxious");
+    });
+  });
 });

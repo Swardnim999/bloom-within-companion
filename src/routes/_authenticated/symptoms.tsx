@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft, Check, Sparkles, Heart, Flower2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/symptoms")({
   component: SymptomsScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="cycle" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — log your symptoms" },

@@ -4,8 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { normalizeError } from "@/lib/errors";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { Route as OnboardingRoute } from "./_authenticated/onboarding";
+import { Route as SymptomsRoute } from "./_authenticated/symptoms";
+import { Route as NourishPreferencesRoute } from "./_authenticated/nourish.preferences";
+import { Route as MomentsKeptRoute } from "./_authenticated/moments-kept";
 
-describe("Milestone N9 Step 5 — Auth Error Sanitization & Onboarding Boundary", () => {
+describe("Milestone N9 Step 5/6 — Auth Error Sanitization & Route Boundaries", () => {
   /* ─── 1. Auth Sanitization: Raw Errors Never Reach User ─────────────────── */
 
   describe("Auth Error Sanitization", () => {
@@ -63,6 +66,43 @@ describe("Milestone N9 Step 5 — Auth Error Sanitization & Onboarding Boundary"
       expect(normalized.userMessage).toBe("Unable to verify password reset link.");
       expect(normalized.userMessage).not.toContain("eyJhbGciOi");
     });
+
+    it("N9 Step 6: sanitizes expired or invalid reset URL error parameters without leaking backend strings", () => {
+      const rawUrlError = "Email link is invalid or has expired (code=otp_expired, token=sec_999)";
+
+      const normalized = normalizeError(rawUrlError, {
+        category: "auth",
+        customMessage:
+          "This password reset link is invalid or has expired. Please request a new one.",
+      });
+
+      expect(normalized.category).toBe("auth");
+      expect(normalized.userMessage).toBe(
+        "This password reset link is invalid or has expired. Please request a new one.",
+      );
+      expect(normalized.userMessage).not.toContain("otp_expired");
+      expect(normalized.userMessage).not.toContain("sec_999");
+    });
+
+    it("N9 Step 6: sanitizes session retrieval failure without leaking internal Supabase session details", () => {
+      const rawSessionError = {
+        name: "AuthSessionMissingError",
+        message: "Auth session missing or invalid token for internal user ref: 9a7b-secret",
+        status: 401,
+      };
+
+      const normalized = normalizeError(rawSessionError, {
+        category: "auth",
+        customMessage: "Unable to verify password reset link. Please request a new one.",
+      });
+
+      expect(normalized.category).toBe("auth");
+      expect(normalized.userMessage).toBe(
+        "Unable to verify password reset link. Please request a new one.",
+      );
+      expect(normalized.userMessage).not.toContain("9a7b-secret");
+      expect(normalized.userMessage).not.toContain("AuthSessionMissingError");
+    });
   });
 
   /* ─── 2. Reset Password InlineAlert Rendering ────────────────────────────── */
@@ -96,11 +136,39 @@ describe("Milestone N9 Step 5 — Auth Error Sanitization & Onboarding Boundary"
       element.props.action.onClick();
       expect(requestedNewLink).toBe(true);
     });
+
+    it("renders InlineAlert with normalized URL error copy without backend leaks", () => {
+      const rawUrlError = "error=access_denied&error_description=User+token+expired";
+      const normalized = normalizeError(rawUrlError, {
+        category: "auth",
+        customMessage:
+          "This password reset link is invalid or has expired. Please request a new one.",
+      });
+
+      const element = (
+        <InlineAlert
+          variant="error"
+          title="Reset link unavailable"
+          description={normalized.userMessage}
+          action={{
+            label: "Request a new link",
+            onClick: () => {},
+          }}
+        />
+      );
+
+      const html = renderToStaticMarkup(element);
+      expect(html).toContain(
+        "This password reset link is invalid or has expired. Please request a new one.",
+      );
+      expect(html).not.toContain("access_denied");
+      expect(html).not.toContain("User+token+expired");
+    });
   });
 
-  /* ─── 3. Onboarding Route Error Boundary Completeness ──────────────────── */
+  /* ─── 3. Authenticated Route Error Boundary Completeness ─────────────────── */
 
-  describe("Onboarding Route Boundary", () => {
+  describe("Authenticated Route Boundaries", () => {
     it("has errorComponent registered on OnboardingRoute", () => {
       expect(OnboardingRoute.options.errorComponent).toBeDefined();
     });
@@ -124,6 +192,45 @@ describe("Milestone N9 Step 5 — Auth Error Sanitization & Onboarding Boundary"
       );
       expect(html).toContain("Try again");
       expect(html).toContain("Return to Home");
+    });
+
+    it("N9 Step 6: has errorComponent registered on SymptomsRoute", () => {
+      expect(SymptomsRoute.options.errorComponent).toBeDefined();
+      const ErrorComp = SymptomsRoute.options.errorComponent as React.ComponentType<{
+        error: Error;
+        reset: () => void;
+      }>;
+      const html = renderToStaticMarkup(
+        <ErrorComp error={new Error("Simulated symptoms crash")} reset={() => {}} />,
+      );
+      expect(html).toContain('role="alert"');
+      expect(html).toContain("Taking a quiet moment");
+    });
+
+    it("N9 Step 6: has errorComponent registered on NourishPreferencesRoute", () => {
+      expect(NourishPreferencesRoute.options.errorComponent).toBeDefined();
+      const ErrorComp = NourishPreferencesRoute.options.errorComponent as React.ComponentType<{
+        error: Error;
+        reset: () => void;
+      }>;
+      const html = renderToStaticMarkup(
+        <ErrorComp error={new Error("Simulated nourish preferences crash")} reset={() => {}} />,
+      );
+      expect(html).toContain('role="alert"');
+      expect(html).toContain("Taking a quiet moment");
+    });
+
+    it("N9 Step 6: has errorComponent registered on MomentsKeptRoute", () => {
+      expect(MomentsKeptRoute.options.errorComponent).toBeDefined();
+      const ErrorComp = MomentsKeptRoute.options.errorComponent as React.ComponentType<{
+        error: Error;
+        reset: () => void;
+      }>;
+      const html = renderToStaticMarkup(
+        <ErrorComp error={new Error("Simulated moments kept crash")} reset={() => {}} />,
+      );
+      expect(html).toContain('role="alert"');
+      expect(html).toContain("Taking a quiet moment");
     });
   });
 });

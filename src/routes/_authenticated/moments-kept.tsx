@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft, BookHeart, ChevronDown, Flower2, X, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -8,6 +9,9 @@ import { cycleInfoAt } from "@/lib/cycle";
 
 export const Route = createFileRoute("/_authenticated/moments-kept")({
   component: MomentsKeptScreen,
+  errorComponent: ({ error, reset }) => (
+    <FeatureErrorFallback feature="journal" error={error} reset={reset} />
+  ),
   head: () => ({
     meta: [
       { title: "Bloom — Moments Kept" },

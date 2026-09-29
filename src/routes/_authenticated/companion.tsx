@@ -21,7 +21,12 @@ import { heroFor } from "@/lib/cycle";
 import { useTodayMood } from "@/lib/mood-store";
 import { sendCompanionMessage, authorizeCompanionWriteAction } from "@/lib/api/companion.functions";
 import { readCurrentCompanionContext } from "@/lib/companion/client-context";
-import { emitTelemetry, generateRequestId } from "@/lib/telemetry";
+import {
+  emitTelemetry,
+  generateRequestId,
+  classifyGeminiFailure,
+  bucketCompanionLatency,
+} from "@/lib/telemetry";
 import { getCachedUserId } from "@/lib/session";
 import type { CompanionHistoryMessage } from "@/lib/companion/provider";
 import {
@@ -311,6 +316,7 @@ function CompanionScreen() {
       });
 
       setIsTyping(true);
+      const turnStartTime = Date.now();
 
       try {
         const currentCtx = readCurrentCompanionContext({ userId });
@@ -358,13 +364,17 @@ function CompanionScreen() {
           nourishHandoff: response.nourishHandoff ?? undefined,
         };
         setMessages((prev) => [...prev, companionMessage]);
-      } catch {
+      } catch (err: unknown) {
+        const durationMs = Date.now() - turnStartTime;
+        const failureCategory = classifyGeminiFailure(err);
+        const latencyBucket = bucketCompanionLatency(durationMs, failureCategory === "timeout");
+
         emitTelemetry({
           event: "companion_turn",
           status: "fallback",
           requestId,
-          latencyBucket: "<250ms",
-          failureCategory: "network_error",
+          latencyBucket,
+          failureCategory,
         });
 
         // Discard error fallback if session was cleared/invalidated during flight
