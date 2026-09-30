@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
+import { BottomNav } from "@/components/bottom-nav";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Sun,
@@ -1041,41 +1042,7 @@ function CycleScreen() {
       </AnimatePresence>
 
       {/* Bottom nav */}
-      <motion.nav
-        initial={{ y: 60, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.4, duration: 0.6, ease: "easeOut" }}
-        className="fixed inset-x-0 bottom-0 z-20 pb-6"
-      >
-        <div className="mx-auto flex max-w-md items-center justify-around px-5">
-          <div className="glass relative flex w-full items-center justify-around rounded-full px-3 py-3 shadow-float">
-            {[
-              { icon: Home, label: "Home", to: "/dashboard" as const },
-              { icon: CalendarDays, label: "Cycle", to: "/cycle" as const, active: true },
-              { icon: BookHeart, label: "Journal", to: "/journal" as const },
-              { icon: Sparkles, label: "Companion", to: "/companion" as const },
-              { icon: User, label: "Me", to: "/me" as const },
-            ].map(({ icon: Icon, label, to, active }) => (
-              <Link
-                key={label}
-                to={to}
-                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
-                  active ? "text-primary-foreground" : "text-muted-foreground"
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="nav-pill"
-                    className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
-                  />
-                )}
-                <Icon className="relative z-10 h-4 w-4" strokeWidth={1.7} />
-                <span className="relative z-10 text-[10px]">{label}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </motion.nav>
+      <BottomNav currentTab="cycle" />
     </div>
   );
 }

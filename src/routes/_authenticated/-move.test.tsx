@@ -1,0 +1,499 @@
+import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// Mock @tanstack/react-router
+mock.module("@tanstack/react-router", () => ({
+  createFileRoute: () => () => ({ component: () => null }),
+  Link: ({
+    to,
+    children,
+    ...props
+  }: {
+    to: string;
+    children?: React.ReactNode;
+    [key: string]: unknown;
+  }) => React.createElement("a", { href: to, ...props }, children),
+  useNavigate: () => () => {},
+}));
+
+import { BottomNav, MAIN_NAV_ITEMS } from "@/components/bottom-nav";
+import {
+  MoveHome,
+  MoveCategory,
+  MoveActivityDetail,
+  MoveActivityCard,
+  MoveMedia,
+  MoveFlowPlayer,
+  MoveCompletion,
+  MoveScreen,
+} from "@/components/move";
+import {
+  MOVE_ACTIVITY_CATALOG,
+  recommendActivities,
+  buildMoveContext,
+  evaluateActivitySafety,
+  type Activity,
+  type MoveRecommendationContext,
+} from "@/lib/move";
+
+describe("Move & Flow — UI and Interaction Architecture", () => {
+  let origWindow: typeof globalThis.window;
+
+  beforeEach(() => {
+    origWindow = globalThis.window;
+    globalThis.window = {
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {},
+        clear: () => {},
+      },
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as typeof window;
+  });
+
+  afterEach(() => {
+    globalThis.window = origWindow;
+  });
+
+  /* ─── 1. Main Navigation ─────────────────────────────────────────────────── */
+  describe("1. Main Navigation", () => {
+    it("renders exactly 5 primary navigation items: Home, Cycle, Move, Journal, Me", () => {
+      const html = renderToStaticMarkup(React.createElement(BottomNav, { currentTab: "move" }));
+
+      expect(html).toContain('href="/dashboard"');
+      expect(html).toContain('href="/cycle"');
+      expect(html).toContain('href="/move"');
+      expect(html).toContain('href="/journal"');
+      expect(html).toContain('href="/me"');
+
+      // Verify labels
+      expect(html).toContain("Home");
+      expect(html).toContain("Cycle");
+      expect(html).toContain("Move");
+      expect(html).toContain("Journal");
+      expect(html).toContain("Me");
+    });
+
+    it("marks the Move tab as active with aria-current='page' when currentTab is 'move'", () => {
+      const html = renderToStaticMarkup(React.createElement(BottomNav, { currentTab: "move" }));
+      expect(html).toContain('href="/move" aria-current="page"');
+    });
+
+    it("verifies MAIN_NAV_ITEMS definition order and configuration", () => {
+      expect(MAIN_NAV_ITEMS.map((item) => item.id)).toEqual([
+        "home",
+        "cycle",
+        "move",
+        "journal",
+        "me",
+      ]);
+      expect(MAIN_NAV_ITEMS[2].label).toBe("Move");
+      expect(MAIN_NAV_ITEMS[2].to).toBe("/move");
+    });
+  });
+
+  /* ─── 2. Move & Flow Home ────────────────────────────────────────────────── */
+  describe("2. Move & Flow Home", () => {
+    const dummyContext: MoveRecommendationContext = {
+      cyclePhase: "menstrual",
+      symptoms: ["cramps"],
+      energyLevel: "low",
+    };
+
+    const recommendations = recommendActivities(dummyContext);
+    const topRecommendation = recommendations[0]?.activity || MOVE_ACTIVITY_CATALOG[0];
+
+    it("renders the Move & Flow header and subtitle", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveHome, {
+          context: dummyContext,
+          selectedFeeling: "cramps",
+          onToggleFeeling: () => {},
+          onSelectCategory: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("Move &amp; Flow");
+      expect(html).toContain("Move with your body, not against it.");
+    });
+
+    it("renders the 'How are you feeling today?' check-in with 4 selectable feelings", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveHome, {
+          context: dummyContext,
+          selectedFeeling: "cramps",
+          onToggleFeeling: () => {},
+          onSelectCategory: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("How are you feeling today?");
+      expect(html).toContain("Cramps");
+      expect(html).toContain("Low energy");
+      expect(html).toContain("Bloating");
+      expect(html).toContain("Feeling good");
+
+      // Check aria-pressed for selected feeling
+      expect(html).toContain('aria-pressed="true"');
+    });
+
+    it("renders the 'Recommended for you' section with a deterministic recommendation", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveHome, {
+          context: dummyContext,
+          selectedFeeling: "cramps",
+          onToggleFeeling: () => {},
+          onSelectCategory: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("Recommended for you");
+      expect(html).toContain(topRecommendation.name);
+      expect(html).toContain("Start Flow");
+      expect(html).toContain(`${Math.round(topRecommendation.durationSeconds / 60)} min`);
+    });
+
+    it("renders the 3 required browse category groups and their items", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveHome, {
+          context: dummyContext,
+          selectedFeeling: null,
+          onToggleFeeling: () => {},
+          onSelectCategory: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // Group 1: For Your Cycle
+      expect(html).toContain("For Your Cycle");
+      expect(html).toContain("Period Relief");
+      expect(html).toContain("Cycle Movement");
+      expect(html).toContain("Gentle Yoga");
+      expect(html).toContain("Stretch");
+
+      // Group 2: Explore Workouts
+      expect(html).toContain("Explore Workouts");
+      expect(html).toContain("Full Body");
+      expect(html).toContain("Strength");
+      expect(html).toContain("Core");
+      expect(html).toContain("Arms");
+      expect(html).toContain("Legs");
+
+      // Group 3: Yoga & Mobility
+      expect(html).toContain("Yoga &amp; Mobility");
+      expect(html).toContain("Mobility");
+      expect(html).toContain("Relaxation");
+    });
+  });
+
+  /* ─── 3. Recommender Integration ─────────────────────────────────────────── */
+  describe("3. Recommender Integration", () => {
+    it("calls deterministic recommendActivities and returns valid catalog items", () => {
+      const context: MoveRecommendationContext = {
+        cyclePhase: "menstrual",
+        symptoms: ["cramps"],
+        energyLevel: "low",
+      };
+
+      const results = recommendActivities(context);
+      expect(results.length).toBeGreaterThan(0);
+
+      // Top recommendation should be menstrual / cramp friendly (gentle intensity)
+      const top = results[0].activity;
+      expect(top.intensity).toBe("gentle");
+      expect(["flow", "pose", "stretch", "exercise", "circuit", "walk"]).toContain(top.type);
+    });
+
+    it("adapts context when feeling selection changes", () => {
+      const baseContext = buildMoveContext({
+        symptoms: ["headache"],
+        mood: "peaceful",
+      });
+
+      expect(baseContext.symptoms).toContain("headache");
+      expect(baseContext.energyLevel).toBe("steady");
+
+      // With low energy feeling
+      const lowEnergyContext = {
+        ...baseContext,
+        energyLevel: "low" as const,
+      };
+      const lowEnergyRecs = recommendActivities(lowEnergyContext);
+      expect(lowEnergyRecs.every((r) => r.activity.intensity !== "invigorating")).toBe(true);
+    });
+  });
+
+  /* ─── 4. Category View & Safety Filtering ────────────────────────────────── */
+  describe("4. Category View & Safety Filtering", () => {
+    it("renders safe activities for a selected category", () => {
+      const context: MoveRecommendationContext = {
+        cyclePhase: "follicular",
+        energyLevel: "radiant",
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveCategory, {
+          categoryKey: "period_relief",
+          title: "Period Relief",
+          description: "Calming, low-pressure poses to soothe cramp tension.",
+          filterFn: (a: Activity) => a.symptomContexts.includes("cramps"),
+          context,
+          onBack: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("Period Relief");
+      expect(html).toContain("Calming, low-pressure poses to soothe cramp tension.");
+      expect(html).toContain("activities");
+      expect(html).toContain("Start Flow");
+    });
+
+    it("filters out unsafe activities when user symptoms present contraindications", () => {
+      // legs-up-the-wall has contraindications when dizzy
+      const dizzyContext: MoveRecommendationContext = {
+        cyclePhase: "luteal",
+        symptoms: ["dizziness"],
+      };
+
+      const legsUpActivity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-legs-up-the-wall");
+      expect(legsUpActivity).toBeDefined();
+
+      if (legsUpActivity) {
+        const safetyResult = evaluateActivitySafety(legsUpActivity, dizzyContext);
+        expect(safetyResult.isEligible).toBe(false);
+      }
+
+      // Render category with dizziness in context
+      const html = renderToStaticMarkup(
+        React.createElement(MoveCategory, {
+          categoryKey: "relaxation",
+          title: "Relaxation",
+          description: "Unwind tension.",
+          filterFn: (a: Activity) => a.id === "move-legs-up-the-wall",
+          context: dizzyContext,
+          onBack: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // Should show empty state since the only matching activity was gated by safety
+      expect(html).toContain("No matching activities right now");
+    });
+  });
+
+  /* ─── 5. Activity Detail View ────────────────────────────────────────────── */
+  describe("5. Activity Detail View", () => {
+    const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-gentle-cat-cow")!;
+
+    it("renders activity specifications and details cleanly", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain(activity.name);
+      expect(html).toContain(activity.description);
+      expect(html).toContain(`${Math.round(activity.durationSeconds / 60)} minutes`);
+      expect(html).toContain("beginner");
+      expect(html).toContain("mat");
+      expect(html).toContain("What you&#x27;ll do");
+      expect(html).toContain("Start Flow");
+    });
+
+    it("renders numbered steps from activity.instructions", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      activity.instructions.forEach((instruction, idx) => {
+        expect(html).toContain(instruction);
+        expect(html).toContain(`>${idx + 1}<`);
+      });
+    });
+
+    it("renders safety and comfort notes if present", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("Comfort &amp; Safety Guidance");
+      expect(html).toContain(activity.safetyNotes[0]);
+    });
+
+    it("does NOT contain forbidden medical or weight-loss claims", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      const lower = html.toLowerCase();
+      expect(lower).not.toContain("cures cramps");
+      expect(lower).not.toContain("treats period pain");
+      expect(lower).not.toContain("balances hormones");
+      expect(lower).not.toContain("burns belly fat");
+      expect(lower).not.toContain("guaranteed relief");
+      expect(lower).not.toContain("calories");
+      expect(lower).not.toContain("weight loss");
+    });
+  });
+
+  /* ─── 6. Media Architecture ──────────────────────────────────────────────── */
+  describe("6. Media Architecture", () => {
+    const activity = MOVE_ACTIVITY_CATALOG[0];
+
+    it("uses placeholder media without external URLs", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity,
+          aspectRatio: "video",
+        }),
+      );
+
+      expect(html).toContain('data-media-type="placeholder"');
+      expect(html).not.toContain("https://");
+      expect(html).not.toContain('src="');
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain("<video");
+      expect(html).not.toContain("<audio");
+    });
+
+    it("renders accessible visual illustration area with category badge", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity,
+          aspectRatio: "square",
+        }),
+      );
+
+      expect(html).toContain(activity.category.replace("_", " "));
+      expect(html).toContain(`${Math.round(activity.durationSeconds / 60)} min`);
+    });
+  });
+
+  /* ─── 7. Flow Player & Controls ──────────────────────────────────────────── */
+  describe("7. Flow Player & Controls", () => {
+    const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-gentle-cat-cow")!;
+
+    it("renders the player with current step, timer, and playback controls", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveFlowPlayer, {
+          activity,
+          onExit: () => {},
+          onDone: () => {},
+          onTryAnother: () => {},
+        }),
+      );
+
+      expect(html).toContain(activity.name);
+      expect(html).toContain("Step 1 of");
+      expect(html).toContain(activity.instructions[0]);
+
+      // Control buttons with accessible labels
+      expect(html).toContain('aria-label="Pause flow"');
+      expect(html).toContain('aria-label="Previous step"');
+      expect(html).toContain('aria-label="Next step"');
+      expect(html).toContain('aria-label="Exit flow"');
+    });
+
+    it("has accessible button labels for all interactive elements", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveFlowPlayer, {
+          activity,
+          onExit: () => {},
+          onDone: () => {},
+          onTryAnother: () => {},
+        }),
+      );
+
+      expect(html).toContain('aria-label="Exit flow"');
+      expect(html).toContain('aria-label="Pause flow"');
+      expect(html).toContain('aria-label="Previous step"');
+      expect(html).toContain('aria-label="Next step"');
+    });
+  });
+
+  /* ─── 8. Completion State ────────────────────────────────────────────────── */
+  describe("8. Completion State", () => {
+    const activity = MOVE_ACTIVITY_CATALOG[0];
+
+    it("renders celebratory non-clinical completion screen", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveCompletion, {
+          activity,
+          onDone: () => {},
+          onTryAnother: () => {},
+        }),
+      );
+
+      expect(html).toContain("Flow complete 🌸");
+      expect(html).toContain("Take a moment to notice how your body feels.");
+      expect(html).toContain("Done");
+      expect(html).toContain("Try another flow");
+
+      // Verify no calorie or weight loss claims
+      const lower = html.toLowerCase();
+      expect(lower).not.toContain("calories");
+      expect(lower).not.toContain("burned");
+      expect(lower).not.toContain("weight");
+    });
+  });
+
+  /* ─── 9. MoveScreen Coordinator ─────────────────────────────────────────── */
+  describe("9. MoveScreen Coordinator", () => {
+    it("renders initial MoveHome and bottom navigation", () => {
+      const html = renderToStaticMarkup(React.createElement(MoveScreen));
+
+      expect(html).toContain("Move &amp; Flow");
+      expect(html).toContain("Move with your body, not against it.");
+      expect(html).toContain('href="/move" aria-current="page"');
+    });
+
+    it("does not have horizontal overflow utility classes or unconstrained widths", () => {
+      const html = renderToStaticMarkup(React.createElement(MoveScreen));
+
+      expect(html).toContain("max-w-md");
+      expect(html).toContain("overflow-hidden");
+      expect(html).not.toContain("w-[100vw]");
+      expect(html).not.toContain("overflow-x-scroll");
+    });
+
+    it("respects dark mode through semantic design tokens without pure black or white overrides", () => {
+      const html = renderToStaticMarkup(React.createElement(MoveScreen));
+
+      // Uses existing Bloom Within semantic tokens mapped to CSS variables (.dark support)
+      expect(html).toContain("bg-card");
+      expect(html).toContain("text-foreground");
+      expect(html).toContain("text-muted-foreground");
+      expect(html).not.toContain("bg-[#000000]");
+      expect(html).not.toContain("bg-black");
+    });
+  });
+});

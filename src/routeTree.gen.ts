@@ -21,6 +21,7 @@ import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedNourishRouteImport } from './routes/_authenticated/nourish'
+import { Route as AuthenticatedMoveRouteImport } from './routes/_authenticated/move'
 import { Route as AuthenticatedMomentsKeptRouteImport } from './routes/_authenticated/moments-kept'
 import { Route as AuthenticatedMeRouteImport } from './routes/_authenticated/me'
 import { Route as AuthenticatedJournalRouteImport } from './routes/_authenticated/journal'
@@ -88,6 +89,11 @@ const AuthenticatedNourishRoute = AuthenticatedNourishRouteImport.update({
   path: '/nourish',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMoveRoute = AuthenticatedMoveRouteImport.update({
+  id: '/move',
+  path: '/move',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedMomentsKeptRoute =
   AuthenticatedMomentsKeptRouteImport.update({
     id: '/moments-kept',
@@ -139,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/journal': typeof AuthenticatedJournalRoute
   '/me': typeof AuthenticatedMeRoute
   '/moments-kept': typeof AuthenticatedMomentsKeptRoute
+  '/move': typeof AuthenticatedMoveRoute
   '/nourish': typeof AuthenticatedNourishRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -159,6 +166,7 @@ export interface FileRoutesByTo {
   '/journal': typeof AuthenticatedJournalRoute
   '/me': typeof AuthenticatedMeRoute
   '/moments-kept': typeof AuthenticatedMomentsKeptRoute
+  '/move': typeof AuthenticatedMoveRoute
   '/nourish': typeof AuthenticatedNourishRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -181,6 +189,7 @@ export interface FileRoutesById {
   '/_authenticated/journal': typeof AuthenticatedJournalRoute
   '/_authenticated/me': typeof AuthenticatedMeRoute
   '/_authenticated/moments-kept': typeof AuthenticatedMomentsKeptRoute
+  '/_authenticated/move': typeof AuthenticatedMoveRoute
   '/_authenticated/nourish': typeof AuthenticatedNourishRouteWithChildren
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
@@ -203,6 +212,7 @@ export interface FileRouteTypes {
     | '/journal'
     | '/me'
     | '/moments-kept'
+    | '/move'
     | '/nourish'
     | '/onboarding'
     | '/profile'
@@ -223,6 +233,7 @@ export interface FileRouteTypes {
     | '/journal'
     | '/me'
     | '/moments-kept'
+    | '/move'
     | '/nourish'
     | '/onboarding'
     | '/profile'
@@ -244,6 +255,7 @@ export interface FileRouteTypes {
     | '/_authenticated/journal'
     | '/_authenticated/me'
     | '/_authenticated/moments-kept'
+    | '/_authenticated/move'
     | '/_authenticated/nourish'
     | '/_authenticated/onboarding'
     | '/_authenticated/profile'
@@ -348,6 +360,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNourishRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/move': {
+      id: '/_authenticated/move'
+      path: '/move'
+      fullPath: '/move'
+      preLoaderRoute: typeof AuthenticatedMoveRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/moments-kept': {
       id: '/_authenticated/moments-kept'
       path: '/moments-kept'
@@ -418,6 +437,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedJournalRoute: typeof AuthenticatedJournalRoute
   AuthenticatedMeRoute: typeof AuthenticatedMeRoute
   AuthenticatedMomentsKeptRoute: typeof AuthenticatedMomentsKeptRoute
+  AuthenticatedMoveRoute: typeof AuthenticatedMoveRoute
   AuthenticatedNourishRoute: typeof AuthenticatedNourishRouteWithChildren
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
@@ -432,6 +452,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedJournalRoute: AuthenticatedJournalRoute,
   AuthenticatedMeRoute: AuthenticatedMeRoute,
   AuthenticatedMomentsKeptRoute: AuthenticatedMomentsKeptRoute,
+  AuthenticatedMoveRoute: AuthenticatedMoveRoute,
   AuthenticatedNourishRoute: AuthenticatedNourishRouteWithChildren,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,

@@ -78,8 +78,8 @@ describe("MeScreen — Nourish Navigation & Feature Entry", () => {
       // Standard bottom nav items
       expect(html).toContain('href="/dashboard"');
       expect(html).toContain('href="/cycle"');
+      expect(html).toContain('href="/move"');
       expect(html).toContain('href="/journal"');
-      expect(html).toContain('href="/companion"');
       expect(html).toContain('href="/me"');
 
       // Nourish is not added to bottom nav (it's accessible via the Me screen card)

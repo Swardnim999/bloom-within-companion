@@ -92,6 +92,7 @@ export type AuthTelemetryEvent = {
 export const UI_ERROR_FEATURES = [
   "dashboard",
   "cycle",
+  "move",
   "journal",
   "nourish",
   "companion",
