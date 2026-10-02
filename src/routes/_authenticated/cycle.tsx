@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Sun,
@@ -393,6 +394,7 @@ function CycleScreen() {
               {monthName} {viewYear}
             </h1>
           </div>
+          <CompanionEntryButton />
         </motion.div>
 
         {/* Current cycle day — hero ring */}

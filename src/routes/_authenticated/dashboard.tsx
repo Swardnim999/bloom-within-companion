@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion } from "motion/react";
 import {
   Sparkles,
@@ -104,7 +105,7 @@ function HomeDashboard() {
           initial="hidden"
           animate="show"
           custom={0}
-          className="flex items-start justify-between"
+          className="flex items-start justify-between gap-3"
         >
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{dateLabel}</p>
@@ -119,6 +120,7 @@ function HomeDashboard() {
               A gentle day to listen to your body.
             </p>
           </div>
+          <CompanionEntryButton />
         </motion.section>
 
         {/* Cycle day hero card */}

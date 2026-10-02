@@ -87,7 +87,7 @@ export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveF
   const progressPercent = ((currentStepIndex + 1) / totalSteps) * 100;
 
   return (
-    <div className="relative min-h-screen flex flex-col justify-between px-5 pt-4 pb-10 max-w-md mx-auto select-none animate-in fade-in duration-300">
+    <div className="relative min-h-screen flex flex-col justify-between px-5 pt-4 pb-[max(2.5rem,calc(1.5rem+env(safe-area-inset-bottom,0px)))] max-w-md mx-auto select-none animate-in fade-in duration-300">
       {/* Top Header / Progress */}
       <header className="relative z-10 w-full">
         <div className="flex items-center justify-between pb-3">

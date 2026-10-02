@@ -35,7 +35,7 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
           : activity.equipment.join(", ");
 
   return (
-    <div className="relative min-h-screen pb-32 animate-in fade-in duration-300">
+    <div className="relative min-h-screen pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))] animate-in fade-in duration-300">
       {/* Top navigation bar */}
       <header className="sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-background/80 backdrop-blur-md border-b border-border/40">
         <button
@@ -150,13 +150,13 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
         )}
       </main>
 
-      {/* Floating Bottom Action Bar */}
-      <footer className="fixed inset-x-0 bottom-0 z-30 p-4 bg-gradient-to-t from-background via-background/90 to-transparent">
-        <div className="mx-auto max-w-md">
+      {/* Floating Bottom Action Bar positioned cleanly above BottomNav */}
+      <footer className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-10 px-5 pointer-events-none">
+        <div className="mx-auto max-w-md pointer-events-auto">
           <button
             type="button"
             onClick={() => onStartFlow(activity)}
-            className="w-full flex items-center justify-center gap-2 rounded-full bg-gradient-hero text-primary-foreground py-3.5 px-6 font-medium text-sm shadow-soft hover:shadow-float active:scale-[0.99] transition-all"
+            className="w-full flex items-center justify-center gap-2 rounded-full bg-gradient-hero text-primary-foreground py-3.5 px-6 font-medium text-sm shadow-float hover:shadow-glow active:scale-[0.99] transition-all"
             aria-label={`Start flow: ${activity.name}`}
           >
             <Play className="h-4 w-4 fill-primary-foreground" />

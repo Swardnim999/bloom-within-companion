@@ -23,10 +23,10 @@ export function BottomNav({ currentTab, className = "" }: BottomNavProps) {
       initial={{ y: 60, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.3, duration: 0.5, ease: "easeOut" }}
-      className={`fixed inset-x-0 bottom-0 z-20 pb-6 pointer-events-auto ${className}`}
+      className={`fixed inset-x-0 bottom-0 z-20 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] pointer-events-none ${className}`}
       aria-label="Main Navigation"
     >
-      <div className="mx-auto flex max-w-md items-center justify-around px-5">
+      <div className="mx-auto flex max-w-md items-center justify-around px-5 pointer-events-auto">
         <div className="glass relative flex w-full items-center justify-around rounded-full px-3 py-3 shadow-float">
           {MAIN_NAV_ITEMS.map(({ icon: Icon, label, to, id }) => {
             const active = currentTab === id;

@@ -38,7 +38,7 @@ export function MoveCategory({
   });
 
   return (
-    <div className="relative min-h-screen pb-32 animate-in fade-in duration-300">
+    <div className="relative min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] animate-in fade-in duration-300">
       {/* Top Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-background/80 backdrop-blur-md border-b border-border/40">
         <button

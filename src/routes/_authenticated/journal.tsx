@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Sparkles,
@@ -189,6 +190,7 @@ function JournalScreen() {
               </span>
             </h1>
           </div>
+          <CompanionEntryButton />
         </motion.div>
 
         {/* Emotional check-in hero */}

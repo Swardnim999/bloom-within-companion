@@ -121,6 +121,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
 
       expect(html).toContain("Move &amp; Flow");
       expect(html).toContain("Move with your body, not against it.");
+      expect(html).toContain('href="/companion"');
+      expect(html).toContain('aria-label="Open Bloom Companion"');
+      expect(html).toContain("pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))]");
     });
 
     it("renders the 'How are you feeling today?' check-in with 4 selectable feelings", () => {
@@ -315,6 +318,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain("mat");
       expect(html).toContain("What you&#x27;ll do");
       expect(html).toContain("Start Flow");
+      expect(html).toContain("pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))]");
+      expect(html).toContain("bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))]");
     });
 
     it("renders numbered steps from activity.instructions", () => {
@@ -421,6 +426,7 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain('aria-label="Previous step"');
       expect(html).toContain('aria-label="Next step"');
       expect(html).toContain('aria-label="Exit flow"');
+      expect(html).toContain("pb-[max(2.5rem,calc(1.5rem+env(safe-area-inset-bottom,0px)))]");
     });
 
     it("has accessible button labels for all interactive elements", () => {

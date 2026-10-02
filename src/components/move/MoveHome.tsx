@@ -11,6 +11,7 @@ import {
   Dumbbell,
 } from "lucide-react";
 import { type Activity, type MoveRecommendationContext, recommendActivities } from "@/lib/move";
+import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { MoveMedia } from "./MoveMedia";
 
 export type FeelingOptionKey = "cramps" | "low_energy" | "bloating" | "feeling_good";
@@ -188,7 +189,7 @@ export function MoveHome({
   const topRecommended = recommendations.length > 0 ? recommendations[0] : null;
 
   return (
-    <div className="relative min-h-screen pb-32">
+    <div className="relative min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))]">
       {/* Decorative ambient glows */}
       <div className="pointer-events-none absolute -top-24 -left-20 h-72 w-72 rounded-full bg-blush/40 blur-3xl" />
       <div className="pointer-events-none absolute top-48 -right-20 h-64 w-64 rounded-full bg-lavender/40 blur-3xl" />
@@ -197,13 +198,16 @@ export function MoveHome({
       <main className="relative mx-auto max-w-md px-5 pt-8">
         {/* Header */}
         <header className="mb-7">
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="text-xl" role="img" aria-label="flower">
-              🌸
-            </span>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
-              Move & Flow
-            </h1>
+          <div className="flex items-center justify-between gap-3 mb-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xl" role="img" aria-label="flower">
+                🌸
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+                Move & Flow
+              </h1>
+            </div>
+            <CompanionEntryButton />
           </div>
           <p className="text-sm text-muted-foreground leading-relaxed">
             &ldquo;Move with your body, not against it.&rdquo;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Moon,
@@ -260,13 +261,16 @@ export function MeScreen() {
               </span>
             </h1>
           </div>
-          <Link
-            to="/settings"
-            className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft transition hover:shadow-glow"
-            aria-label="Open settings"
-          >
-            <SettingsIcon className="h-4 w-4 text-petal" strokeWidth={1.6} />
-          </Link>
+          <div className="flex items-center gap-2">
+            <CompanionEntryButton />
+            <Link
+              to="/settings"
+              className="glass flex h-10 w-10 items-center justify-center rounded-full shadow-soft transition hover:shadow-glow"
+              aria-label="Open settings"
+            >
+              <SettingsIcon className="h-4 w-4 text-petal" strokeWidth={1.6} />
+            </Link>
+          </div>
         </motion.div>
 
         {/* Profile / identity card */}
