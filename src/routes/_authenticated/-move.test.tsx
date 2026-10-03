@@ -368,6 +368,19 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(lower).not.toContain("calories");
       expect(lower).not.toContain("weight loss");
     });
+
+    it("aligns the Back button within the shared max-w-md px-5 header container", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("Back to activities");
+      expect(html).toContain("mx-auto max-w-md px-5 py-3 flex items-center justify-between");
+    });
   });
 
   /* ─── 6. Media Architecture ──────────────────────────────────────────────── */
@@ -500,6 +513,15 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain("text-muted-foreground");
       expect(html).not.toContain("bg-[#000000]");
       expect(html).not.toContain("bg-black");
+    });
+
+    it("inherits global Bloom background without hardcoded page background and provides standard ambient glows", () => {
+      const html = renderToStaticMarkup(React.createElement(MoveScreen));
+
+      expect(html).toContain("bg-blush/60 blur-3xl");
+      expect(html).toContain("bg-lavender/60 blur-3xl");
+      expect(html).toContain("bg-peach/50 blur-3xl");
+      expect(/min-h-screen[^"]*bg-background/.test(html)).toBe(false);
     });
   });
 });

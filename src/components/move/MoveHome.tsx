@@ -190,11 +190,6 @@ export function MoveHome({
 
   return (
     <div className="relative min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))]">
-      {/* Decorative ambient glows */}
-      <div className="pointer-events-none absolute -top-24 -left-20 h-72 w-72 rounded-full bg-blush/40 blur-3xl" />
-      <div className="pointer-events-none absolute top-48 -right-20 h-64 w-64 rounded-full bg-lavender/40 blur-3xl" />
-      <div className="pointer-events-none absolute bottom-48 left-1/2 -translate-x-1/2 h-72 w-72 rounded-full bg-peach/30 blur-3xl" />
-
       <main className="relative mx-auto max-w-md px-5 pt-8">
         {/* Header */}
         <header className="mb-7">
