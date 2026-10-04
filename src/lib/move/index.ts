@@ -6,6 +6,8 @@
  */
 
 export * from "./activity-types";
+export * from "./media-types";
+export * from "./media-storage";
 export * from "./activity-catalog";
 export * from "./safety";
 export * from "./recommender";

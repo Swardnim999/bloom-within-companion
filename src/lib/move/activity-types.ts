@@ -47,11 +47,8 @@ export type FitnessLevel = "beginner" | "intermediate" | "advanced";
 
 export type EnergyLevel = "low" | "steady" | "radiant";
 
-export interface ActivityMedia {
-  readonly type: "placeholder";
-  readonly thumbnailUrl?: string;
-  readonly altText?: string;
-}
+export * from "./media-types";
+import type { ActivityMedia, MoveMediaAsset } from "./media-types";
 
 export interface SafetyMetadata {
   readonly contraindications?: readonly string[];
@@ -79,6 +76,7 @@ export interface Activity {
   readonly ageGroups: readonly AgeGroup[];
   readonly fitnessLevels: readonly FitnessLevel[];
   readonly media: ActivityMedia;
+  readonly mediaAssets?: readonly MoveMediaAsset[];
   readonly instructions: readonly string[];
   readonly safetyNotes: readonly string[];
   readonly safetyMetadata?: SafetyMetadata;

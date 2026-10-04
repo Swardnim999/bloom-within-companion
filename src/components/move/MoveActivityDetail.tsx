@@ -58,6 +58,7 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
       <main className="mx-auto max-w-md px-5 pt-4">
         {/* Hero Media */}
         <MoveMedia
+          activity={activity}
           title={activity.name}
           category={activity.category}
           durationMinutes={durationMinutes}

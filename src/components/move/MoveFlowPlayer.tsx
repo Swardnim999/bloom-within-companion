@@ -131,6 +131,7 @@ export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveF
         {/* Visual Media Placeholder */}
         <div className="w-full max-w-sm mb-6">
           <MoveMedia
+            activity={activity}
             title={activity.name}
             category={activity.category}
             aspectRatio="video"

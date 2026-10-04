@@ -51,6 +51,7 @@ export function MoveActivityCard({
         aria-label={`View details for ${activity.name}`}
       >
         <MoveMedia
+          activity={activity}
           title={activity.name}
           category={activity.category}
           durationMinutes={durationMinutes}

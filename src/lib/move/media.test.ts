@@ -1,0 +1,507 @@
+/**
+ * Move & Flow Media Architecture Test Suite
+ *
+ * Validates:
+ * 1. Placeholder media works cleanly with serene visual fallbacks.
+ * 2. Image media renders with meaningful, accessible alt text.
+ * 3. Video media supports poster images.
+ * 4. Video media defaults to silent / muted playback (never autoplays with sound).
+ * 5. Unknown, unapproved, or missing media safely falls back to placeholder.
+ * 6. Media source values remain strictly provider-independent.
+ * 7. Storage path abstraction and URL resolver functions operate deterministically.
+ * 8. Review state gating prevents unapproved media from rendering as active instructional content.
+ * 9. Catalog backward compatibility is preserved.
+ */
+
+import { describe, it, expect } from "bun:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  type MoveMediaAsset,
+  type MoveMediaSource,
+  type MoveMediaType,
+  type MoveMediaStatus,
+  isMoveMediaAsset,
+  isMediaApproved,
+  buildMoveMediaPath,
+  parseMoveMediaPath,
+  buildStandardAssetPaths,
+  createSupabaseStorageUrlResolver,
+  resolveMediaUrl,
+  resolveActivityMedia,
+  MOVE_ACTIVITY_CATALOG,
+} from "./index";
+import { MoveMedia } from "@/components/move/MoveMedia";
+
+describe("Move & Flow — Media Architecture & Contracts", () => {
+  const sampleActivity = MOVE_ACTIVITY_CATALOG[0];
+
+  const sampleApprovedVideoAsset: MoveMediaAsset = {
+    id: "media-cat-cow-vid-1",
+    activityId: "move-gentle-cat-cow",
+    source: "bloom_ai",
+    type: "video",
+    storagePath: "move-media/move-gentle-cat-cow/v1/demo.mp4",
+    posterPath: "move-media/move-gentle-cat-cow/v1/poster.webp",
+    durationSeconds: 12,
+    mimeType: "video/mp4",
+    altText: "Instructor gently moving through spinal extension and flexion on all fours",
+    isPrimary: true,
+    version: 1,
+    status: "approved",
+    createdAt: "2026-03-01T00:00:00Z",
+  };
+
+  const sampleApprovedImageAsset: MoveMediaAsset = {
+    id: "media-childs-pose-img-1",
+    activityId: "move-restorative-childs-pose",
+    source: "bloom_owned",
+    type: "image",
+    storagePath: "move-media/move-restorative-childs-pose/v1/hero.webp",
+    altText: "Restorative child's pose supported with soft cushions and bolster",
+    isPrimary: true,
+    version: 1,
+    status: "approved",
+    createdAt: "2026-03-01T00:00:00Z",
+  };
+
+  /* ─── 1. Placeholder Media ───────────────────────────────────────────────── */
+  describe("1. Placeholder media works", () => {
+    it("renders tranquil placeholder by default without external media URLs or media tags", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity: sampleActivity,
+          aspectRatio: "video",
+        }),
+      );
+
+      expect(html).toContain('data-media-type="placeholder"');
+      expect(html).toContain('role="img"');
+      expect(html).toContain("Restorative Child");
+      expect(html).not.toContain("<video");
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain('src="');
+      expect(html).not.toContain("https://");
+    });
+
+    it("renders decorative calm SVG waves and category badge in placeholder", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          title: "Gentle Flow",
+          category: "yoga",
+          durationMinutes: 5,
+        }),
+      );
+
+      expect(html).toContain("<svg");
+      expect(html).toContain("yoga");
+      expect(html).toContain("5 min");
+    });
+  });
+
+  /* ─── 2. Image Media & Accessibility ─────────────────────────────────────── */
+  describe("2. Image media has alt text", () => {
+    it("renders img tag with descriptive alt text when image URL is resolved", () => {
+      const mockResolver = (path: string) => `https://storage.bloom.internal/${path}`;
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: sampleApprovedImageAsset,
+          urlResolver: mockResolver,
+        }),
+      );
+
+      expect(html).toContain('data-media-type="image"');
+      expect(html).toContain("<img");
+      expect(html).toContain("Restorative child");
+      expect(html).toContain("supported with soft cushions and bolster");
+      expect(html).toContain(
+        'src="https://storage.bloom.internal/move-media/move-restorative-childs-pose/v1/hero.webp"',
+      );
+    });
+
+    it("supports direct mediaUrl and explicit altText for static images", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          mediaType: "image",
+          mediaUrl: "/assets/move/sample-pose.webp",
+          altText: "Supported reclining pose on yoga mat",
+          title: "Reclining Pose",
+        }),
+      );
+
+      expect(html).toContain("<img");
+      expect(html).toContain('src="/assets/move/sample-pose.webp"');
+      expect(html).toContain('alt="Supported reclining pose on yoga mat"');
+    });
+  });
+
+  /* ─── 3. Video Media & Poster ────────────────────────────────────────────── */
+  describe("3. Video media can specify a poster", () => {
+    it("renders video element with poster attribute when poster URL is resolved", () => {
+      const mockResolver = (path: string) => `https://storage.bloom.internal/${path}`;
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: sampleApprovedVideoAsset,
+          urlResolver: mockResolver,
+        }),
+      );
+
+      expect(html).toContain('data-media-type="video"');
+      expect(html).toContain("<video");
+      expect(html).toContain(
+        'src="https://storage.bloom.internal/move-media/move-gentle-cat-cow/v1/demo.mp4"',
+      );
+      expect(html).toContain(
+        'poster="https://storage.bloom.internal/move-media/move-gentle-cat-cow/v1/poster.webp"',
+      );
+    });
+
+    it("supports direct mediaUrl and posterUrl props", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          mediaType: "video",
+          mediaUrl: "/media/demo.mp4",
+          posterUrl: "/media/poster.webp",
+          title: "Cat Cow Demo",
+        }),
+      );
+
+      expect(html).toContain("<video");
+      expect(html).toContain('src="/media/demo.mp4"');
+      expect(html).toContain('poster="/media/poster.webp"');
+    });
+  });
+
+  /* ─── 4. Silent Video Defaults ───────────────────────────────────────────── */
+  describe("4. Video defaults to muted/silent behavior", () => {
+    it("renders video with muted and playsInline attributes by default", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          mediaType: "video",
+          mediaUrl: "/media/demo.mp4",
+        }),
+      );
+
+      expect(html).toContain("<video");
+      expect(html.toLowerCase()).toContain("muted");
+      expect(html.toLowerCase()).toContain("playsinline");
+    });
+
+    it("strictly preserves muted when autoPlay is enabled", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          mediaType: "video",
+          mediaUrl: "/media/demo.mp4",
+          autoPlay: true,
+          muted: false, // Attempt to unmute with autoplay
+        }),
+      );
+
+      // AutoPlay invariant: never autoplay with sound
+      expect(html.toLowerCase()).toContain("muted");
+      expect(html.toLowerCase()).toContain("autoplay");
+    });
+  });
+
+  /* ─── 5. Safe Fallbacks ──────────────────────────────────────────────────── */
+  describe("5. Unknown/missing media falls back safely", () => {
+    it("falls back to placeholder when video has no URL and no resolver", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: sampleApprovedVideoAsset,
+          // No urlResolver provided, storage path unresolved
+        }),
+      );
+
+      expect(html).toContain('data-media-type="placeholder"');
+      expect(html).not.toContain("<video");
+    });
+
+    it("falls back to placeholder when media is unapproved draft", () => {
+      const draftAsset: MoveMediaAsset = {
+        ...sampleApprovedVideoAsset,
+        status: "draft",
+      };
+
+      const mockResolver = (path: string) => `https://storage.bloom.internal/${path}`;
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: draftAsset,
+          urlResolver: mockResolver,
+        }),
+      );
+
+      // Draft must NOT be shown as live video
+      expect(html).toContain('data-media-type="placeholder"');
+      expect(html).not.toContain("<video");
+    });
+
+    it("falls back to placeholder when media is archived", () => {
+      const archivedAsset: MoveMediaAsset = {
+        ...sampleApprovedVideoAsset,
+        status: "archived",
+      };
+
+      const mockResolver = (path: string) => `https://storage.bloom.internal/${path}`;
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: archivedAsset,
+          urlResolver: mockResolver,
+        }),
+      );
+
+      expect(html).toContain('data-media-type="placeholder"');
+      expect(html).not.toContain("<video");
+    });
+  });
+
+  /* ─── 6. Provider-Independent Architecture ───────────────────────────────── */
+  describe("6. Media source values remain provider-independent", () => {
+    it("supports all required domain sources cleanly", () => {
+      const validSources: MoveMediaSource[] = [
+        "placeholder",
+        "bloom_ai",
+        "bloom_owned",
+        "licensed_stock",
+      ];
+
+      for (const source of validSources) {
+        const asset: MoveMediaAsset = {
+          id: `asset-${source}`,
+          activityId: "move-test",
+          source,
+          type: "video",
+          storagePath: `move-media/move-test/v1/demo.mp4`,
+          altText: "Test movement",
+          isPrimary: true,
+          version: 1,
+          status: "approved",
+        };
+
+        expect(isMoveMediaAsset(asset)).toBe(true);
+        expect(asset.source).toBe(source);
+      }
+    });
+
+    it("distinguishes bloom_ai from bloom_owned without vendor coupling", () => {
+      const aiAsset: MoveMediaAsset = {
+        ...sampleApprovedVideoAsset,
+        source: "bloom_ai",
+      };
+      const ownedAsset: MoveMediaAsset = {
+        ...sampleApprovedVideoAsset,
+        source: "bloom_owned",
+      };
+      const stockAsset: MoveMediaAsset = {
+        ...sampleApprovedVideoAsset,
+        source: "licensed_stock",
+      };
+
+      expect(aiAsset.source).toBe("bloom_ai");
+      expect(ownedAsset.source).toBe("bloom_owned");
+      expect(stockAsset.source).toBe("licensed_stock");
+
+      // Verify no provider specific properties exist on MoveMediaAsset
+      const record = aiAsset as unknown as Record<string, unknown>;
+      expect(record.provider).toBeUndefined();
+      expect(record.model).toBeUndefined();
+    });
+
+    it("reflects media source in data attribute on container", () => {
+      const mockResolver = (p: string) => `https://storage.bloom.internal/${p}`;
+
+      const htmlAi = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: sampleApprovedVideoAsset,
+          urlResolver: mockResolver,
+        }),
+      );
+      expect(htmlAi).toContain('data-media-source="bloom_ai"');
+
+      const htmlOwned = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          media: sampleApprovedImageAsset,
+          urlResolver: mockResolver,
+        }),
+      );
+      expect(htmlOwned).toContain('data-media-source="bloom_owned"');
+    });
+  });
+
+  /* ─── 7. Storage Path & URL Resolvers ────────────────────────────────────── */
+  describe("7. Storage Path & URL Resolvers", () => {
+    it("builds canonical storage paths correctly", () => {
+      const path = buildMoveMediaPath({
+        activityId: "move-cat-cow",
+        version: 1,
+        filename: "demo.mp4",
+      });
+      expect(path).toBe("move-media/move-cat-cow/v1/demo.mp4");
+    });
+
+    it("parses canonical storage paths accurately", () => {
+      const parsed = parseMoveMediaPath("move-media/move-cat-cow/v2/poster.webp");
+      expect(parsed).toEqual({
+        bucket: "move-media",
+        activityId: "move-cat-cow",
+        version: 2,
+        filename: "poster.webp",
+      });
+    });
+
+    it("returns null for malformed storage paths", () => {
+      expect(parseMoveMediaPath("")).toBeNull();
+      expect(parseMoveMediaPath("invalid/path")).toBeNull();
+      expect(parseMoveMediaPath("move-media/move-cat-cow/no-version/demo.mp4")).toBeNull();
+    });
+
+    it("provides standard asset paths for an activity version", () => {
+      const paths = buildStandardAssetPaths("move-butterfly", 1);
+      expect(paths.videoPath).toBe("move-media/move-butterfly/v1/demo.mp4");
+      expect(paths.posterPath).toBe("move-media/move-butterfly/v1/poster.webp");
+      expect(paths.thumbnailPath).toBe("move-media/move-butterfly/v1/thumbnail.webp");
+    });
+
+    it("createSupabaseStorageUrlResolver resolves public storage URLs safely", () => {
+      const resolver = createSupabaseStorageUrlResolver({
+        supabaseUrl: "https://project-id.supabase.co",
+      });
+
+      const url = resolver("move-media/move-cat-cow/v1/demo.mp4");
+      expect(url).toBe(
+        "https://project-id.supabase.co/storage/v1/object/public/move-media/move-cat-cow/v1/demo.mp4",
+      );
+    });
+
+    it("createSupabaseStorageUrlResolver safely returns null when supabaseUrl is not configured", () => {
+      const resolver = createSupabaseStorageUrlResolver({});
+      expect(resolver("move-media/move-cat-cow/v1/demo.mp4")).toBeNull();
+    });
+
+    it("resolveMediaUrl safely falls back to null without resolver", () => {
+      expect(resolveMediaUrl("move-media/move-cat-cow/v1/demo.mp4")).toBeNull();
+      expect(resolveMediaUrl(null)).toBeNull();
+    });
+
+    it("sanitizes path traversal sequences in buildMoveMediaPath", () => {
+      const pathWithTraversal = buildMoveMediaPath({
+        activityId: "../../etc/shadow",
+        version: 1,
+        filename: "../../malicious.mp4",
+      });
+      expect(pathWithTraversal).toBe("move-media/etc-shadow/v1/malicious.mp4");
+      expect(pathWithTraversal).not.toContain("..");
+    });
+
+    it("rejects path traversal in parseMoveMediaPath", () => {
+      expect(parseMoveMediaPath("move-media/../v1/demo.mp4")).toBeNull();
+      expect(parseMoveMediaPath("move-media/move-cat-cow/v1/../secret.mp4")).toBeNull();
+      expect(parseMoveMediaPath("move-media/move-cat-cow/v1/demo.mp4/extra")).toBeNull();
+    });
+
+    it("createSupabaseStorageUrlResolver rejects paths containing traversal", () => {
+      const resolver = createSupabaseStorageUrlResolver({
+        supabaseUrl: "https://project-id.supabase.co",
+      });
+      expect(resolver("move-media/../../etc/passwd")).toBeNull();
+    });
+  });
+
+  /* ─── 8. Review State / Approval Contract ────────────────────────────────── */
+  describe("8. Review State / Approval Contract", () => {
+    it("isMediaApproved verifies approved status correctly", () => {
+      expect(isMediaApproved(sampleApprovedVideoAsset)).toBe(true);
+      expect(isMediaApproved({ ...sampleApprovedVideoAsset, status: "draft" })).toBe(false);
+      expect(isMediaApproved({ ...sampleApprovedVideoAsset, status: "archived" })).toBe(false);
+    });
+
+    it("isMediaApproved accepts catalog placeholder by default", () => {
+      expect(isMediaApproved({ type: "placeholder" })).toBe(true);
+    });
+  });
+
+  /* ─── 9. URL Scheme Security & Malformed Metadata ────────────────────────── */
+  describe("9. URL Scheme Security & Validation", () => {
+    it("rejects unsafe javascript: or data: URL schemes and falls back to placeholder", () => {
+      const htmlJs = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          mediaType: "video",
+          mediaUrl: "javascript:alert('xss')",
+          title: "XSS Attempt",
+        }),
+      );
+      expect(htmlJs).toContain('data-media-type="placeholder"');
+      expect(htmlJs).not.toContain("<video");
+      expect(htmlJs).not.toContain("javascript:");
+
+      const htmlImg = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          mediaType: "image",
+          mediaUrl: "data:text/html,<script>alert(1)</script>",
+          title: "Data URL Attempt",
+        }),
+      );
+      expect(htmlImg).toContain('data-media-type="placeholder"');
+      expect(htmlImg).not.toContain("<img");
+    });
+
+    it("rejects empty string metadata in isMoveMediaAsset", () => {
+      expect(isMoveMediaAsset({ ...sampleApprovedVideoAsset, id: "" })).toBe(false);
+      expect(isMoveMediaAsset({ ...sampleApprovedVideoAsset, activityId: "   " })).toBe(false);
+      expect(isMoveMediaAsset({ ...sampleApprovedVideoAsset, storagePath: "" })).toBe(false);
+    });
+  });
+
+  /* ─── 10. Multi-Asset & Consistency Resolution ───────────────────────────── */
+  describe("10. Multi-Asset & Consistency Resolution", () => {
+    it("resolveActivityMedia resolves approved primary asset from mediaAssets when media is placeholder", () => {
+      const activityWithAssets = {
+        ...sampleActivity,
+        media: { type: "placeholder" as const, altText: "Placeholder" },
+        mediaAssets: [sampleApprovedVideoAsset],
+      };
+
+      const resolved = resolveActivityMedia(activityWithAssets);
+      expect(resolved).toBeDefined();
+      expect(resolved?.type).toBe("video");
+      expect((resolved as MoveMediaAsset).id).toBe(sampleApprovedVideoAsset.id);
+    });
+
+    it("resolveActivityMedia handles null or undefined activity safely", () => {
+      expect(resolveActivityMedia(null)).toBeUndefined();
+      expect(resolveActivityMedia(undefined)).toBeUndefined();
+    });
+
+    it("MoveMedia renders approved video from activity.mediaAssets", () => {
+      const mockResolver = (p: string) => `https://storage.bloom.internal/${p}`;
+      const activityWithAssets = {
+        ...sampleActivity,
+        media: { type: "placeholder" as const, altText: "Placeholder" },
+        mediaAssets: [sampleApprovedVideoAsset],
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity: activityWithAssets,
+          urlResolver: mockResolver,
+        }),
+      );
+
+      expect(html).toContain('data-media-type="video"');
+      expect(html).toContain("<video");
+      expect(html).toContain(sampleApprovedVideoAsset.storagePath);
+    });
+  });
+
+  /* ─── 11. Existing Catalog Compatibility ─────────────────────────────────── */
+  describe("11. Catalog compatibility is preserved", () => {
+    it("every catalog item satisfies ActivityMedia contract", () => {
+      for (const activity of MOVE_ACTIVITY_CATALOG) {
+        expect(activity.media.type).toBe("placeholder");
+        expect(typeof activity.media.altText).toBe("string");
+      }
+    });
+  });
+});
