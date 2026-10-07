@@ -119,7 +119,7 @@ export function MoveScreen() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden text-foreground antialiased selection:bg-primary/20">
+    <div className="relative min-h-screen overflow-x-clip text-foreground antialiased selection:bg-primary/20">
       {/* Ambient background glows matching global Bloom pages */}
       <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
       <div className="pointer-events-none absolute top-48 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />

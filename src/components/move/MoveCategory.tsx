@@ -40,12 +40,12 @@ export function MoveCategory({
   return (
     <div className="relative min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] animate-in fade-in duration-300">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-border/40 bg-background/80 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border/50 bg-background/90 backdrop-blur-md shadow-xs">
         <div className="mx-auto max-w-md px-5 py-3 flex items-center justify-between">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors p-1 rounded-full"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors py-1 px-1.5 -ml-1.5 rounded-full cursor-pointer select-none active:scale-95"
             aria-label="Back to Move & Flow home"
           >
             <ChevronLeft className="h-5 w-5" />

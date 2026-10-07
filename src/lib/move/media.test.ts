@@ -27,6 +27,9 @@ import {
   parseMoveMediaPath,
   buildStandardAssetPaths,
   createSupabaseStorageUrlResolver,
+  createPublicMediaUrlResolver,
+  defaultPublicMediaUrlResolver,
+  APPROVED_PUBLIC_MOVE_MEDIA_FILES,
   resolveMediaUrl,
   resolveActivityMedia,
   MOVE_ACTIVITY_CATALOG,
@@ -34,7 +37,10 @@ import {
 import { MoveMedia } from "@/components/move/MoveMedia";
 
 describe("Move & Flow — Media Architecture & Contracts", () => {
-  const sampleActivity = MOVE_ACTIVITY_CATALOG[0];
+  const samplePlaceholderActivity = MOVE_ACTIVITY_CATALOG.find(
+    (a) => !a.mediaAssets || a.mediaAssets.length === 0,
+  )!;
+  const sampleActivity = samplePlaceholderActivity;
 
   const sampleApprovedVideoAsset: MoveMediaAsset = {
     id: "media-cat-cow-vid-1",
@@ -70,14 +76,14 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
     it("renders tranquil placeholder by default without external media URLs or media tags", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveMedia, {
-          activity: sampleActivity,
+          activity: samplePlaceholderActivity,
           aspectRatio: "video",
         }),
       );
 
       expect(html).toContain('data-media-type="placeholder"');
       expect(html).toContain('role="img"');
-      expect(html).toContain("Restorative Child");
+      expect(html).toContain(samplePlaceholderActivity.name);
       expect(html).not.toContain("<video");
       expect(html).not.toContain("<img");
       expect(html).not.toContain('src="');
@@ -502,6 +508,182 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
         expect(activity.media.type).toBe("placeholder");
         expect(typeof activity.media.altText).toBe("string");
       }
+    });
+  });
+
+  /* ─── 12. Five Approved Move & Flow Video Assets ─────────────────────────── */
+  describe("12. Five Approved Move & Flow Video Assets (Final Media Integration)", () => {
+    const approvedMappings = [
+      {
+        activityId: "move-gentle-cat-cow",
+        activityName: "Gentle Cat-Cow Flow",
+        filename: "cat-cow-v3.mp4",
+        expectedStoragePath: "move-media/move-gentle-cat-cow/v1/cat-cow-v3.mp4",
+        expectedUrl: "/move-media/cat-cow-v3.mp4",
+      },
+      {
+        activityId: "move-restorative-childs-pose",
+        activityName: "Restorative Child's Pose with Cushion",
+        filename: "childs-pose.mp4",
+        expectedStoragePath: "move-media/move-restorative-childs-pose/v1/childs-pose.mp4",
+        expectedUrl: "/move-media/childs-pose.mp4",
+      },
+      {
+        activityId: "move-chair-sit-to-stand",
+        activityName: "Chair Sit-to-Stand Squats",
+        filename: "chair-sit-to-stand.mp4",
+        expectedStoragePath: "move-media/move-chair-sit-to-stand/v1/chair-sit-to-stand.mp4",
+        expectedUrl: "/move-media/chair-sit-to-stand.mp4",
+      },
+      {
+        activityId: "move-wall-pushups",
+        activityName: "Wall Push-Ups & Chest Expansion",
+        filename: "wall-push-ups.mp4",
+        expectedStoragePath: "move-media/move-wall-pushups/v1/wall-push-ups.mp4",
+        expectedUrl: "/move-media/wall-push-ups.mp4",
+      },
+      {
+        activityId: "move-supine-glute-bridges",
+        activityName: "Supine Gentle Glute Bridges",
+        filename: "glute-bridges.mp4",
+        expectedStoragePath: "move-media/move-supine-glute-bridges/v1/glute-bridges.mp4",
+        expectedUrl: "/move-media/glute-bridges.mp4",
+      },
+    ] as const;
+
+    it("verifies all 5 approved filenames exist in APPROVED_PUBLIC_MOVE_MEDIA_FILES", () => {
+      expect(APPROVED_PUBLIC_MOVE_MEDIA_FILES).toEqual([
+        "cat-cow-v3.mp4",
+        "childs-pose.mp4",
+        "chair-sit-to-stand.mp4",
+        "wall-push-ups.mp4",
+        "glute-bridges.mp4",
+      ]);
+    });
+
+    it("verifies all five approved activities exist in MOVE_ACTIVITY_CATALOG with exact IDs", () => {
+      for (const mapping of approvedMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId);
+        expect(activity).toBeDefined();
+        expect(activity?.name).toBe(mapping.activityName);
+      }
+    });
+
+    it("verifies each of the five approved activities has valid MoveMediaAsset metadata", () => {
+      for (const mapping of approvedMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
+        expect(activity.mediaAssets).toBeDefined();
+        expect(activity.mediaAssets!.length).toBeGreaterThanOrEqual(1);
+
+        const asset = activity.mediaAssets![0];
+        expect(isMoveMediaAsset(asset)).toBe(true);
+        expect(asset.activityId).toBe(mapping.activityId);
+        expect(asset.source).toBe("bloom_ai");
+        expect(asset.type).toBe("video");
+        expect(asset.status).toBe("approved");
+        expect(asset.mimeType).toBe("video/mp4");
+        expect(asset.version).toBe(1);
+        expect(asset.isPrimary).toBe(true);
+        expect(asset.storagePath).toBe(mapping.expectedStoragePath);
+        expect(typeof asset.altText).toBe("string");
+        expect(asset.altText.length).toBeGreaterThan(0);
+      }
+    });
+
+    it("resolves primary approved media asset via resolveActivityMedia for each of the five", () => {
+      for (const mapping of approvedMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
+        const resolved = resolveActivityMedia(activity);
+
+        expect(resolved).toBeDefined();
+        expect(isMoveMediaAsset(resolved)).toBe(true);
+        if (isMoveMediaAsset(resolved)) {
+          expect(resolved.type).toBe("video");
+          expect(resolved.status).toBe("approved");
+          expect(resolved.source).toBe("bloom_ai");
+          expect(resolved.storagePath).toBe(mapping.expectedStoragePath);
+        }
+      }
+    });
+
+    it("resolves clean public/local URLs via createPublicMediaUrlResolver", () => {
+      const resolver = createPublicMediaUrlResolver();
+
+      for (const mapping of approvedMappings) {
+        const url = resolver(mapping.expectedStoragePath);
+        expect(url).toBe(mapping.expectedUrl);
+      }
+    });
+
+    it("resolves public URLs by default via resolveMediaUrl without custom resolver", () => {
+      for (const mapping of approvedMappings) {
+        const url = resolveMediaUrl(mapping.expectedStoragePath);
+        expect(url).toBe(mapping.expectedUrl);
+      }
+    });
+
+    it("supports flat bucket paths in createPublicMediaUrlResolver", () => {
+      const resolver = createPublicMediaUrlResolver();
+      for (const mapping of approvedMappings) {
+        const flatPath = `move-media/${mapping.filename}`;
+        expect(resolver(flatPath)).toBe(mapping.expectedUrl);
+      }
+    });
+
+    it("supports custom basePath in createPublicMediaUrlResolver", () => {
+      const resolver = createPublicMediaUrlResolver({ basePath: "/custom-media" });
+      const url = resolver("move-media/move-gentle-cat-cow/v1/cat-cow-v3.mp4");
+      expect(url).toBe("/custom-media/cat-cow-v3.mp4");
+    });
+
+    it("safely returns null for unknown files when requireKnownAsset is true", () => {
+      const resolver = createPublicMediaUrlResolver({ requireKnownAsset: true });
+      expect(resolver("move-media/move-unknown/v1/unknown.mp4")).toBeNull();
+      expect(resolver("move-media/unknown.mp4")).toBeNull();
+    });
+
+    it("safely returns null for path traversal attempts in public resolver", () => {
+      const resolver = createPublicMediaUrlResolver();
+      expect(resolver("move-media/../../cat-cow-v3.mp4")).toBeNull();
+      expect(resolver("/move-media/../secret.mp4")).toBeNull();
+    });
+
+    it("renders real video element in MoveMedia for each of the five approved activities", () => {
+      for (const mapping of approvedMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
+        const html = renderToStaticMarkup(
+          React.createElement(MoveMedia, {
+            activity,
+            aspectRatio: "video",
+          }),
+        );
+
+        // Real video loads
+        expect(html).toContain('data-media-type="video"');
+        expect(html).toContain('data-media-source="bloom_ai"');
+        expect(html).toContain("<video");
+        expect(html).toContain(`src="${mapping.expectedUrl}"`);
+        expect(html.toLowerCase()).toContain("muted");
+        expect(html.toLowerCase()).toContain("playsinline");
+
+        // Placeholder is NOT shown when real video exists
+        expect(html).not.toContain('data-media-type="placeholder"');
+      }
+    });
+
+    it("gracefully falls back to placeholder for activities without mediaAssets", () => {
+      const noMediaActivity = MOVE_ACTIVITY_CATALOG.find(
+        (a) => a.id === "move-reclining-butterfly",
+      )!;
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity: noMediaActivity,
+          aspectRatio: "video",
+        }),
+      );
+
+      expect(html).toContain('data-media-type="placeholder"');
+      expect(html).not.toContain("<video");
     });
   });
 });

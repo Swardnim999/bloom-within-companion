@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Sparkles, Play } from "lucide-react";
+import React, { useState, useRef } from "react";
+import { Sparkles, Play, Pause } from "lucide-react";
 import type {
   Activity,
   ActivityMedia,
@@ -74,11 +74,13 @@ export function MoveMedia({
   showPlayIcon = false,
   urlResolver,
   autoPlay = false,
-  loop = true,
+  loop = false,
   muted = true,
   controls = false,
 }: MoveMediaProps) {
   const [loadError, setLoadError] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [isPlaying, setIsPlaying] = useState(Boolean(autoPlay && muted));
 
   const aspectClass =
     aspectRatio === "video"
@@ -138,8 +140,35 @@ export function MoveMedia({
     ? activeMedia.source
     : "placeholder";
 
-  // Silent by default invariant: autoPlay can NEVER play with sound
+  // Silent by default invariant: video playback is always silent
   const isMuted = autoPlay ? true : muted;
+
+  // Interactive video play/pause handler
+  const handleTogglePlay = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    if (vid.paused || vid.ended) {
+      if (vid.ended) {
+        vid.currentTime = 0;
+      }
+      const playPromise = vid.play();
+      if (playPromise !== undefined) {
+        playPromise
+          .then(() => {
+            setIsPlaying(true);
+          })
+          .catch(() => {
+            // Auto-play/play interrupted by browser policy or state change
+          });
+      }
+    } else {
+      vid.pause();
+      setIsPlaying(false);
+    }
+  };
 
   // Shared decorative badges
   const renderBadgesAndWatermark = () => (
@@ -161,24 +190,30 @@ export function MoveMedia({
         )}
       </div>
 
-      {/* Bottom subtle title watermark */}
-      <div className="absolute bottom-2 inset-x-3 pointer-events-none">
-        <p className="truncate text-[11px] font-medium text-foreground/75 drop-shadow-sm">
-          {title}
-        </p>
-      </div>
+      {/* Bottom subtle title watermark - preserved before playback, softly hidden during playback */}
+      {!isPlaying && (
+        <div className="absolute bottom-2 inset-x-3 pointer-events-none">
+          <p className="truncate text-[11px] font-medium text-foreground/75 drop-shadow-sm">
+            {title}
+          </p>
+        </div>
+      )}
     </>
   );
 
   // Video renderer
   if (effectiveType === "video" && resolvedMediaUrl) {
+    const showPlayButton = showPlayIcon || !controls;
+
     return (
       <div
         data-media-type="video"
         data-media-source={mediaSource}
         className={`relative overflow-hidden rounded-2xl bg-black/5 dark:bg-black/20 border border-border/50 shadow-soft select-none ${aspectClass} ${className}`}
+        onClick={isPlaying ? handleTogglePlay : undefined}
       >
         <video
+          ref={videoRef}
           src={resolvedMediaUrl}
           poster={safePosterUrl || undefined}
           muted={isMuted}
@@ -188,14 +223,37 @@ export function MoveMedia({
           controls={controls}
           aria-label={resolvedAlt}
           onError={() => setLoadError(true)}
-          className="h-full w-full object-cover"
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onEnded={() => {
+            setIsPlaying(false);
+            if (!loop && videoRef.current) {
+              videoRef.current.currentTime = 0;
+            }
+          }}
+          className={`h-full w-full object-cover ${isPlaying ? "cursor-pointer" : ""}`}
         />
 
-        {showPlayIcon && (
-          <div className="absolute inset-0 flex items-center justify-center p-4 pointer-events-none">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-background/80 shadow-soft backdrop-blur-md">
-              <Play className="h-5 w-5 fill-primary text-primary ml-0.5" />
-            </div>
+        {showPlayButton && !controls && (
+          <div
+            className={`absolute inset-0 flex items-center justify-center p-4 transition-opacity duration-200 ${
+              isPlaying
+                ? "opacity-0 hover:opacity-100 pointer-events-none hover:pointer-events-auto"
+                : "opacity-100 pointer-events-auto"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              aria-label={isPlaying ? `Pause ${title}` : `Play ${title}`}
+              className="group/play flex h-12 w-12 items-center justify-center rounded-full bg-background/85 text-primary shadow-soft backdrop-blur-md transition-all hover:scale-105 active:scale-95 hover:bg-background cursor-pointer"
+            >
+              {isPlaying ? (
+                <Pause className="h-5 w-5 fill-primary text-primary" />
+              ) : (
+                <Play className="h-5 w-5 fill-primary text-primary ml-0.5" />
+              )}
+            </button>
           </div>
         )}
 

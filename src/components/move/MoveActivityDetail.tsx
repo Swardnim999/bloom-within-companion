@@ -64,6 +64,7 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
           durationMinutes={durationMinutes}
           aspectRatio="video"
           className="shadow-float"
+          showPlayIcon
         />
 
         {/* Title & Metadata */}

@@ -264,6 +264,82 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain("Start Flow");
     });
 
+    it("renders a sticky top header with '← Move & Flow' back navigation", () => {
+      const context: MoveRecommendationContext = {
+        cyclePhase: "follicular",
+        energyLevel: "radiant",
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveCategory, {
+          categoryKey: "period_relief",
+          title: "Period Relief",
+          description: "Calming poses.",
+          filterFn: () => true,
+          context,
+          onBack: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // Verify sticky header classes
+      expect(html).toContain("sticky top-0 z-30");
+      expect(html).toContain("bg-background/90");
+      expect(html).toContain("backdrop-blur-md");
+      expect(html).toContain('aria-label="Back to Move &amp; Flow home"');
+      expect(html).toContain("Move &amp; Flow");
+      expect(html).toContain("pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))]");
+    });
+
+    it("keeps one exercise per row without changing to a 2-column grid", () => {
+      const context: MoveRecommendationContext = {
+        cyclePhase: "follicular",
+        energyLevel: "radiant",
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveCategory, {
+          categoryKey: "all",
+          title: "All Activities",
+          description: "Full list.",
+          filterFn: () => true,
+          context,
+          onBack: () => {},
+          onSelectActivity: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // Must be a vertical list (space-y-4), NOT a 2-column grid
+      expect(html).toContain("space-y-4");
+      expect(html).not.toContain("grid-cols-2");
+    });
+
+    it("renders compact browse cards prioritizing media, name, description, duration, and category", () => {
+      const activity = MOVE_ACTIVITY_CATALOG.find((a) => !a.name.includes("'"))!;
+
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityCard, {
+          activity,
+          onSelect: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // Prioritized elements
+      expect(html).toContain(activity.name);
+      expect(html).toContain(activity.description);
+      expect(html).toContain(activity.difficulty);
+      expect(html).toContain(activity.category.replace("_", " "));
+      expect(html).toContain(`${Math.round(activity.durationSeconds / 60)} min`);
+      expect(html).toContain("Start Flow");
+
+      // Card is compact (p-3) and does not have the redundant Details button
+      expect(html).toContain("p-3");
+      expect(html).not.toContain(">Details<");
+    });
+
     it("filters out unsafe activities when user symptoms present contraindications", () => {
       // legs-up-the-wall has contraindications when dizzy
       const dizzyContext: MoveRecommendationContext = {
@@ -385,12 +461,15 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
 
   /* ─── 6. Media Architecture ──────────────────────────────────────────────── */
   describe("6. Media Architecture", () => {
-    const activity = MOVE_ACTIVITY_CATALOG[0];
+    const placeholderActivity = MOVE_ACTIVITY_CATALOG.find(
+      (a) => !a.mediaAssets || a.mediaAssets.length === 0,
+    )!;
+    const videoActivity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-gentle-cat-cow")!;
 
-    it("uses placeholder media without external URLs", () => {
+    it("uses placeholder media without external URLs for activities without media", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveMedia, {
-          activity,
+          activity: placeholderActivity,
           aspectRatio: "video",
         }),
       );
@@ -403,16 +482,62 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).not.toContain("<audio");
     });
 
+    it("renders approved video for activities with approved media", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity: videoActivity,
+          aspectRatio: "video",
+        }),
+      );
+
+      expect(html).toContain('data-media-type="video"');
+      expect(html).toContain('src="/move-media/cat-cow-v3.mp4"');
+      expect(html).toContain("<video");
+      expect(html.toLowerCase()).toContain("muted");
+      expect(html.toLowerCase()).toContain("playsinline");
+    });
+
+    it("verifies all 5 approved exercise videos render valid MP4 sources and play affordances", () => {
+      const approvedIds = [
+        { id: "move-gentle-cat-cow", path: "/move-media/cat-cow-v3.mp4" },
+        { id: "move-restorative-childs-pose", path: "/move-media/childs-pose.mp4" },
+        { id: "move-chair-sit-to-stand", path: "/move-media/chair-sit-to-stand.mp4" },
+        { id: "move-wall-pushups", path: "/move-media/wall-push-ups.mp4" },
+        { id: "move-supine-glute-bridges", path: "/move-media/glute-bridges.mp4" },
+      ];
+
+      for (const { id, path } of approvedIds) {
+        const act = MOVE_ACTIVITY_CATALOG.find((a) => a.id === id);
+        expect(act).toBeDefined();
+        if (!act) continue;
+
+        const html = renderToStaticMarkup(
+          React.createElement(MoveMedia, {
+            activity: act,
+            aspectRatio: "video",
+            showPlayIcon: true,
+          }),
+        );
+
+        expect(html).toContain('data-media-type="video"');
+        expect(html).toContain(`src="${path}"`);
+        expect(html).toContain("<video");
+        expect(html.toLowerCase()).toContain("muted");
+        expect(html.toLowerCase()).toContain("playsinline");
+        expect(html).toContain('aria-label="Play ');
+      }
+    });
+
     it("renders accessible visual illustration area with category badge", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveMedia, {
-          activity,
+          activity: placeholderActivity,
           aspectRatio: "square",
         }),
       );
 
-      expect(html).toContain(activity.category.replace("_", " "));
-      expect(html).toContain(`${Math.round(activity.durationSeconds / 60)} min`);
+      expect(html).toContain(placeholderActivity.category.replace("_", " "));
+      expect(html).toContain(`${Math.round(placeholderActivity.durationSeconds / 60)} min`);
     });
   });
 
@@ -495,11 +620,11 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain('href="/move" aria-current="page"');
     });
 
-    it("does not have horizontal overflow utility classes or unconstrained widths", () => {
+    it("does not have horizontal overflow utility classes or unconstrained widths and uses overflow-x-clip", () => {
       const html = renderToStaticMarkup(React.createElement(MoveScreen));
 
       expect(html).toContain("max-w-md");
-      expect(html).toContain("overflow-hidden");
+      expect(html).toContain("overflow-x-clip");
       expect(html).not.toContain("w-[100vw]");
       expect(html).not.toContain("overflow-x-scroll");
     });

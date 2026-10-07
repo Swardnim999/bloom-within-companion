@@ -278,6 +278,7 @@ export function MoveHome({
                 aria-label={`View ${topRecommended.activity.name}`}
               >
                 <MoveMedia
+                  activity={topRecommended.activity}
                   title={topRecommended.activity.name}
                   category={topRecommended.activity.category}
                   durationMinutes={Math.round(topRecommended.activity.durationSeconds / 60)}

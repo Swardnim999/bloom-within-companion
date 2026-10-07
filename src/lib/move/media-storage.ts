@@ -105,10 +105,101 @@ export function buildStandardAssetPaths(activityId: string, version = 1) {
 }
 
 /**
+ * Approved local public video files in public/move-media/
+ */
+export const APPROVED_PUBLIC_MOVE_MEDIA_FILES = Object.freeze([
+  "cat-cow-v3.mp4",
+  "childs-pose.mp4",
+  "chair-sit-to-stand.mp4",
+  "wall-push-ups.mp4",
+  "glute-bridges.mp4",
+] as const);
+
+export type ApprovedPublicMoveMediaFile = (typeof APPROVED_PUBLIC_MOVE_MEDIA_FILES)[number];
+
+export interface PublicMediaUrlResolverOptions {
+  /** Base public web path prefix for Move media. Defaults to "/move-media" */
+  readonly basePath?: string;
+  /**
+   * Restrict resolution only to known/approved local media files.
+   * Defaults to true to avoid generating 404 URLs for non-existent assets.
+   */
+  readonly requireKnownAsset?: boolean;
+}
+
+/**
  * Function signature for resolving a storage path to a usable URL.
  * Allows injection of Supabase Storage public URL generators or mock resolvers in tests.
  */
 export type MediaUrlResolver = (storagePath: string) => string | null;
+
+/**
+ * Factory for creating a local/public static media URL resolver.
+ * Maps canonical storage paths (e.g. "move-media/move-gentle-cat-cow/v1/cat-cow-v3.mp4")
+ * or bucket-relative paths to web-accessible public URLs (e.g. "/move-media/cat-cow-v3.mp4").
+ */
+export function createPublicMediaUrlResolver(
+  options?: PublicMediaUrlResolverOptions,
+): MediaUrlResolver {
+  const basePath = (options?.basePath ?? "/move-media").replace(/\/+$/, "");
+  const requireKnownAsset = options?.requireKnownAsset ?? true;
+
+  return (storagePath: string): string | null => {
+    if (!storagePath || typeof storagePath !== "string") return null;
+    if (storagePath.includes("..")) return null;
+
+    const trimmed = storagePath.trim().replace(/\\/g, "/");
+
+    // Check if it is already a direct public relative path starting with basePath
+    if (trimmed.startsWith(`${basePath}/`)) {
+      const filename = trimmed.slice(basePath.length + 1);
+      if (!/^[a-zA-Z0-9_.-]+$/.test(filename)) return null;
+      if (
+        requireKnownAsset &&
+        !APPROVED_PUBLIC_MOVE_MEDIA_FILES.includes(filename as ApprovedPublicMoveMediaFile)
+      ) {
+        return null;
+      }
+      return trimmed;
+    }
+
+    // 1. Try parsing canonical Move storage path:
+    //    move-media/{activityId}/v{version}/{filename}
+    const parsed = parseMoveMediaPath(trimmed);
+    if (parsed) {
+      if (
+        requireKnownAsset &&
+        !APPROVED_PUBLIC_MOVE_MEDIA_FILES.includes(parsed.filename as ApprovedPublicMoveMediaFile)
+      ) {
+        return null;
+      }
+      return `${basePath}/${parsed.filename}`;
+    }
+
+    // 2. Try parsing bucket-prefixed flat path:
+    //    move-media/{filename}
+    const cleanPath = trimmed.replace(/^\/+/, "");
+    if (cleanPath.startsWith(`${MOVE_MEDIA_BUCKET}/`)) {
+      const filename = cleanPath.slice(MOVE_MEDIA_BUCKET.length + 1);
+      if (/^[a-zA-Z0-9_.-]+$/.test(filename)) {
+        if (
+          requireKnownAsset &&
+          !APPROVED_PUBLIC_MOVE_MEDIA_FILES.includes(filename as ApprovedPublicMoveMediaFile)
+        ) {
+          return null;
+        }
+        return `${basePath}/${filename}`;
+      }
+    }
+
+    return null;
+  };
+}
+
+/**
+ * Default resolver instance for local public Move media assets.
+ */
+export const defaultPublicMediaUrlResolver: MediaUrlResolver = createPublicMediaUrlResolver();
 
 /**
  * Factory for creating a Supabase Storage URL resolver.
@@ -138,8 +229,8 @@ export function createSupabaseStorageUrlResolver(options?: {
 }
 
 /**
- * Resolves a storage path using an optional resolver.
- * Falls back safely to null if no resolver is available.
+ * Resolves a storage path using an optional custom resolver or falls back to
+ * the default local/public media resolver.
  */
 export function resolveMediaUrl(
   storagePath?: string | null,
@@ -149,5 +240,5 @@ export function resolveMediaUrl(
   if (customResolver) {
     return customResolver(storagePath);
   }
-  return null;
+  return defaultPublicMediaUrlResolver(storagePath);
 }
