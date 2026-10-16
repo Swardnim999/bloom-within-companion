@@ -21,21 +21,37 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
   const durationMinutes = Math.round(activity.durationSeconds / 60);
 
   // Equipment label formatting
+  const optionalSuffix =
+    activity.optionalEquipment && activity.optionalEquipment.length > 0
+      ? ` (optional ${activity.optionalEquipment.join(", ")} for comfort)`
+      : "";
+
   const equipmentDescription =
     activity.alternativeEquipment && activity.alternativeEquipment.length > 0
       ? activity.alternativeEquipment.includes("none")
         ? "No equipment needed (optional chair can be used for seated variations)"
-        : `Either ${activity.alternativeEquipment.join(" or ")} for support`
+        : `Either ${activity.alternativeEquipment.join(" or ")} for support${optionalSuffix}`
       : activity.requiredEquipment && activity.requiredEquipment.length > 0
         ? activity.requiredEquipment.includes("none")
-          ? "No equipment needed"
-          : activity.requiredEquipment.join(" and ")
+          ? `No equipment needed${optionalSuffix}`
+          : `${activity.requiredEquipment.join(" and ")}${optionalSuffix}`
         : activity.equipment.includes("none")
-          ? "No equipment needed"
-          : activity.equipment.join(", ");
+          ? `No equipment needed${optionalSuffix}`
+          : `${activity.equipment.join(", ")}${optionalSuffix}`;
+
+  const hasChairAndNone =
+    (activity.equipment.includes("chair") && activity.equipment.includes("none")) ||
+    (activity.alternativeEquipment?.includes("chair") &&
+      activity.alternativeEquipment?.includes("none"));
+
+  const quickSpecsEquipment = hasChairAndNone
+    ? "None (optional chair)"
+    : activity.equipment[0] === "none"
+      ? "None"
+      : activity.equipment.join(", ");
 
   return (
-    <div className="relative min-h-screen pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))] animate-in fade-in duration-300">
+    <div className="relative min-h-screen pb-[calc(13.5rem+env(safe-area-inset-bottom,0px))] animate-in fade-in duration-300">
       {/* Top navigation bar */}
       <header className="sticky top-0 z-30 border-b border-border/40 bg-background/80 backdrop-blur-md">
         <div className="mx-auto max-w-md px-5 py-3 flex items-center justify-between">
@@ -101,7 +117,7 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
               <span className="text-xs font-medium">Equipment</span>
             </div>
             <p className="text-sm font-semibold text-foreground capitalize truncate">
-              {activity.equipment[0] === "none" ? "None" : activity.equipment.join(", ")}
+              {quickSpecsEquipment}
             </p>
           </div>
         </div>
@@ -155,8 +171,8 @@ export function MoveActivityDetail({ activity, onBack, onStartFlow }: MoveActivi
       </main>
 
       {/* Floating Bottom Action Bar positioned cleanly above BottomNav */}
-      <footer className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-10 px-5 pointer-events-none">
-        <div className="mx-auto max-w-md pointer-events-auto">
+      <footer className="fixed inset-x-0 bottom-[calc(7.25rem+env(safe-area-inset-bottom,0px))] z-20 pointer-events-none">
+        <div className="mx-auto max-w-md px-5 pointer-events-auto">
           <button
             type="button"
             onClick={() => onStartFlow(activity)}

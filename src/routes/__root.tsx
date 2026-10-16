@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  ScrollRestoration,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { MotionConfig } from "motion/react";
@@ -197,6 +198,7 @@ function RootComponent() {
       <MotionConfig reducedMotion={settings.reducedMotion ? "always" : "never"}>
         <Outlet />
       </MotionConfig>
+      <ScrollRestoration />
       <Toaster />
     </QueryClientProvider>
   );

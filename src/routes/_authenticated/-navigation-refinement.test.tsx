@@ -170,8 +170,8 @@ describe("UX/Navigation Refinement — Bloom Companion & Move Clearance (Phases 
         }),
       );
 
-      // Verify generous bottom clearance for both bottom nav and CTA
-      expect(html).toContain("pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))]");
+      // Verify generous bottom clearance for both bottom nav and CTA (accounting for navigation height & safe-area)
+      expect(html).toContain("pb-[calc(13.5rem+env(safe-area-inset-bottom,0px))]");
       // Safety guidance must be present
       expect(html).toContain("Comfort &amp; Safety Guidance");
     });
@@ -185,8 +185,8 @@ describe("UX/Navigation Refinement — Bloom Companion & Move Clearance (Phases 
         }),
       );
 
-      // Verify the CTA is positioned above BottomNav (not bottom-0)
-      expect(html).toContain("bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))]");
+      // Verify the CTA is positioned above BottomNav (accounting for BottomNav pill height and pb-1.5rem)
+      expect(html).toContain("bottom-[calc(7.25rem+env(safe-area-inset-bottom,0px))]");
       expect(html).not.toContain('footer className="fixed inset-x-0 bottom-0');
       expect(html).toContain("Start Flow");
     });

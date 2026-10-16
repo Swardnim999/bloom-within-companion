@@ -11,6 +11,19 @@ import { MoveFlowPlayer } from "./MoveFlowPlayer";
 
 export type MoveView = "home" | "category" | "detail" | "player";
 
+export function resetScrollToTop() {
+  if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }
+}
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
 export function MoveScreen() {
   const profile = useProfile();
   const [symptoms] = useTodaySymptoms();
@@ -28,6 +41,13 @@ export function MoveScreen() {
     if (mood === "good" || mood === "peaceful" || mood === "radiant") return "feeling_good";
     return null;
   });
+
+  // Scroll management: ensure view changes, opening a category, or selecting an activity
+  // starts at the top of the content, while avoiding unnecessary scroll resets during
+  // ordinary state updates (such as feeling selector toggles, recommendation context recalculations, or rerenders).
+  useIsomorphicLayoutEffect(() => {
+    resetScrollToTop();
+  }, [currentView, selectedCategory?.key, selectedActivity?.id]);
 
   // Build recommendation context combining Bloom state with current feeling selection
   const recommendationContext: MoveRecommendationContext = useMemo(() => {
@@ -78,20 +98,24 @@ export function MoveScreen() {
   const handleSelectCategory = (category: CategoryCardDef) => {
     setSelectedCategory(category);
     setCurrentView("category");
+    resetScrollToTop();
   };
 
   const handleSelectActivity = (activity: Activity) => {
     setSelectedActivity(activity);
     setCurrentView("detail");
+    resetScrollToTop();
   };
 
   const handleStartFlow = (activity: Activity) => {
     setSelectedActivity(activity);
     setCurrentView("player");
+    resetScrollToTop();
   };
 
   const handleBackToHome = () => {
     setCurrentView("home");
+    resetScrollToTop();
   };
 
   const handleBackToCategory = () => {
@@ -100,6 +124,7 @@ export function MoveScreen() {
     } else {
       setCurrentView("home");
     }
+    resetScrollToTop();
   };
 
   const handlePlayerExit = () => {
@@ -108,14 +133,17 @@ export function MoveScreen() {
     } else {
       setCurrentView("home");
     }
+    resetScrollToTop();
   };
 
   const handleDoneFlow = () => {
     setCurrentView("home");
+    resetScrollToTop();
   };
 
   const handleTryAnotherFlow = () => {
     setCurrentView("home");
+    resetScrollToTop();
   };
 
   return (

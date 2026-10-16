@@ -44,6 +44,7 @@ export interface MoveMediaProps {
   loop?: boolean;
   muted?: boolean;
   controls?: boolean;
+  objectFit?: "cover" | "contain";
 }
 
 /**
@@ -77,6 +78,7 @@ export function MoveMedia({
   loop = false,
   muted = true,
   controls = false,
+  objectFit,
 }: MoveMediaProps) {
   const [loadError, setLoadError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -190,8 +192,8 @@ export function MoveMedia({
         )}
       </div>
 
-      {/* Bottom subtle title watermark - preserved before playback, softly hidden during playback */}
-      {!isPlaying && (
+      {/* Bottom subtle title watermark - preserved before playback, softly hidden during playback and on static images */}
+      {!isPlaying && effectiveType !== "image" && (
         <div className="absolute bottom-2 inset-x-3 pointer-events-none">
           <p className="truncate text-[11px] font-medium text-foreground/75 drop-shadow-sm">
             {title}
@@ -264,26 +266,28 @@ export function MoveMedia({
 
   // Image renderer
   if (effectiveType === "image" && resolvedMediaUrl) {
+    const isPelvicTilts =
+      resolvedMediaUrl.includes("supine-pelvic-tilts.png") ||
+      (isMoveMediaAsset(activeMedia) &&
+        activeMedia.storagePath.includes("supine-pelvic-tilts.png")) ||
+      activity?.id === "move-pelvic-clock-tilts";
+
+    const imgFit = objectFit ?? "contain";
+
     return (
       <div
         data-media-type="image"
         data-media-source={mediaSource}
-        className={`relative overflow-hidden rounded-2xl bg-muted/30 border border-border/50 shadow-soft select-none ${aspectClass} ${className}`}
+        className={`relative overflow-hidden rounded-2xl ${
+          isPelvicTilts ? "bg-[#f7efe9] dark:bg-[#252024]" : "bg-muted/20"
+        } border border-border/50 shadow-soft select-none ${aspectClass} ${className}`}
       >
         <img
           src={resolvedMediaUrl}
           alt={resolvedAlt}
           onError={() => setLoadError(true)}
-          className="h-full w-full object-cover"
+          className={`h-full w-full ${imgFit === "cover" ? "object-cover" : "object-contain"}`}
         />
-
-        {showPlayIcon && (
-          <div className="absolute inset-0 flex items-center justify-center p-4 pointer-events-none">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-background/80 shadow-soft backdrop-blur-md">
-              <Play className="h-5 w-5 fill-primary text-primary ml-0.5" />
-            </div>
-          </div>
-        )}
 
         {renderBadgesAndWatermark()}
       </div>

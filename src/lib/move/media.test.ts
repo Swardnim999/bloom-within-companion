@@ -512,8 +512,8 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
   });
 
   /* ─── 12. Five Approved Move & Flow Video Assets ─────────────────────────── */
-  describe("12. Five Approved Move & Flow Video Assets (Final Media Integration)", () => {
-    const approvedMappings = [
+  describe("12. Approved Move & Flow Media Assets (Videos & Infographic Integration)", () => {
+    const approvedVideoMappings = [
       {
         activityId: "move-gentle-cat-cow",
         activityName: "Gentle Cat-Cow Flow",
@@ -549,28 +549,55 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
         expectedStoragePath: "move-media/move-supine-glute-bridges/v1/glute-bridges.mp4",
         expectedUrl: "/move-media/glute-bridges.mp4",
       },
+      {
+        activityId: "move-legs-up-the-wall",
+        activityName: "Legs Up the Wall (Viparita Karani)",
+        filename: "legs-up-the-wall.mp4",
+        expectedStoragePath: "move-media/move-legs-up-the-wall/v1/legs-up-the-wall.mp4",
+        expectedUrl: "/move-media/legs-up-the-wall.mp4",
+      },
+      {
+        activityId: "move-reclining-butterfly",
+        activityName: "Reclining Butterfly with Support",
+        filename: "reclining-butterfly.mp4",
+        expectedStoragePath: "move-media/move-reclining-butterfly/v1/reclining-butterfly.mp4",
+        expectedUrl: "/move-media/reclining-butterfly.mp4",
+      },
     ] as const;
 
-    it("verifies all 5 approved filenames exist in APPROVED_PUBLIC_MOVE_MEDIA_FILES", () => {
+    const approvedImageMappings = [
+      {
+        activityId: "move-pelvic-clock-tilts",
+        activityName: "Supine Pelvic Tilts",
+        filename: "supine-pelvic-tilts.png",
+        expectedStoragePath: "move-media/move-pelvic-clock-tilts/v1/supine-pelvic-tilts.png",
+        expectedUrl: "/move-media/supine-pelvic-tilts.png",
+      },
+    ] as const;
+
+    it("verifies all approved filenames exist in APPROVED_PUBLIC_MOVE_MEDIA_FILES while preserving the initial 5", () => {
       expect(APPROVED_PUBLIC_MOVE_MEDIA_FILES).toEqual([
         "cat-cow-v3.mp4",
         "childs-pose.mp4",
         "chair-sit-to-stand.mp4",
         "wall-push-ups.mp4",
         "glute-bridges.mp4",
+        "legs-up-the-wall.mp4",
+        "reclining-butterfly.mp4",
+        "supine-pelvic-tilts.png",
       ]);
     });
 
-    it("verifies all five approved activities exist in MOVE_ACTIVITY_CATALOG with exact IDs", () => {
-      for (const mapping of approvedMappings) {
+    it("verifies all approved video and image activities exist in MOVE_ACTIVITY_CATALOG with exact IDs", () => {
+      for (const mapping of [...approvedVideoMappings, ...approvedImageMappings]) {
         const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId);
         expect(activity).toBeDefined();
         expect(activity?.name).toBe(mapping.activityName);
       }
     });
 
-    it("verifies each of the five approved activities has valid MoveMediaAsset metadata", () => {
-      for (const mapping of approvedMappings) {
+    it("verifies each of the approved video activities has valid MoveMediaAsset metadata", () => {
+      for (const mapping of approvedVideoMappings) {
         const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
         expect(activity.mediaAssets).toBeDefined();
         expect(activity.mediaAssets!.length).toBeGreaterThanOrEqual(1);
@@ -590,8 +617,29 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
       }
     });
 
-    it("resolves primary approved media asset via resolveActivityMedia for each of the five", () => {
-      for (const mapping of approvedMappings) {
+    it("verifies the Supine Pelvic Tilts infographic has approved image MoveMediaAsset metadata", () => {
+      for (const mapping of approvedImageMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
+        expect(activity.mediaAssets).toBeDefined();
+        expect(activity.mediaAssets!.length).toBeGreaterThanOrEqual(1);
+
+        const asset = activity.mediaAssets![0];
+        expect(isMoveMediaAsset(asset)).toBe(true);
+        expect(asset.activityId).toBe(mapping.activityId);
+        expect(asset.source).toBe("bloom_owned");
+        expect(asset.type).toBe("image");
+        expect(asset.status).toBe("approved");
+        expect(asset.mimeType).toBe("image/png");
+        expect(asset.version).toBe(1);
+        expect(asset.isPrimary).toBe(true);
+        expect(asset.storagePath).toBe(mapping.expectedStoragePath);
+        expect(typeof asset.altText).toBe("string");
+        expect(asset.altText.length).toBeGreaterThan(0);
+      }
+    });
+
+    it("resolves primary approved media asset via resolveActivityMedia for all approved activities", () => {
+      for (const mapping of approvedVideoMappings) {
         const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
         const resolved = resolveActivityMedia(activity);
 
@@ -604,19 +652,33 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
           expect(resolved.storagePath).toBe(mapping.expectedStoragePath);
         }
       }
+
+      for (const mapping of approvedImageMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
+        const resolved = resolveActivityMedia(activity);
+
+        expect(resolved).toBeDefined();
+        expect(isMoveMediaAsset(resolved)).toBe(true);
+        if (isMoveMediaAsset(resolved)) {
+          expect(resolved.type).toBe("image");
+          expect(resolved.status).toBe("approved");
+          expect(resolved.source).toBe("bloom_owned");
+          expect(resolved.storagePath).toBe(mapping.expectedStoragePath);
+        }
+      }
     });
 
     it("resolves clean public/local URLs via createPublicMediaUrlResolver", () => {
       const resolver = createPublicMediaUrlResolver();
 
-      for (const mapping of approvedMappings) {
+      for (const mapping of [...approvedVideoMappings, ...approvedImageMappings]) {
         const url = resolver(mapping.expectedStoragePath);
         expect(url).toBe(mapping.expectedUrl);
       }
     });
 
     it("resolves public URLs by default via resolveMediaUrl without custom resolver", () => {
-      for (const mapping of approvedMappings) {
+      for (const mapping of [...approvedVideoMappings, ...approvedImageMappings]) {
         const url = resolveMediaUrl(mapping.expectedStoragePath);
         expect(url).toBe(mapping.expectedUrl);
       }
@@ -624,7 +686,7 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
 
     it("supports flat bucket paths in createPublicMediaUrlResolver", () => {
       const resolver = createPublicMediaUrlResolver();
-      for (const mapping of approvedMappings) {
+      for (const mapping of [...approvedVideoMappings, ...approvedImageMappings]) {
         const flatPath = `move-media/${mapping.filename}`;
         expect(resolver(flatPath)).toBe(mapping.expectedUrl);
       }
@@ -648,8 +710,8 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
       expect(resolver("/move-media/../secret.mp4")).toBeNull();
     });
 
-    it("renders real video element in MoveMedia for each of the five approved activities", () => {
-      for (const mapping of approvedMappings) {
+    it("renders real video element in MoveMedia for each of the approved video activities", () => {
+      for (const mapping of approvedVideoMappings) {
         const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
         const html = renderToStaticMarkup(
           React.createElement(MoveMedia, {
@@ -671,9 +733,38 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
       }
     });
 
+    it("renders infographic image in MoveMedia with object-contain responsive sizing and accessible alt text", () => {
+      for (const mapping of approvedImageMappings) {
+        const activity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === mapping.activityId)!;
+        const html = renderToStaticMarkup(
+          React.createElement(MoveMedia, {
+            activity,
+            aspectRatio: "video",
+          }),
+        );
+
+        // Real image loads
+        expect(html).toContain('data-media-type="image"');
+        expect(html).toContain('data-media-source="bloom_owned"');
+        expect(html).toContain("<img");
+        expect(html).toContain(`src="${mapping.expectedUrl}"`);
+        expect(html).toContain("object-contain");
+        expect(html).toContain(
+          'alt="Instructional guide for Supine Pelvic Tilts showing starting position, tilting pelvis, holding briefly, and returning to neutral"',
+        );
+
+        // Does not render video tag or play button
+        expect(html).not.toContain("<video");
+        expect(html).not.toContain("lucide-play");
+
+        // Placeholder is NOT shown
+        expect(html).not.toContain('data-media-type="placeholder"');
+      }
+    });
+
     it("gracefully falls back to placeholder for activities without mediaAssets", () => {
       const noMediaActivity = MOVE_ACTIVITY_CATALOG.find(
-        (a) => a.id === "move-reclining-butterfly",
+        (a) => a.id === "move-mindful-breathing-stroll",
       )!;
       const html = renderToStaticMarkup(
         React.createElement(MoveMedia, {
@@ -684,6 +775,7 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
 
       expect(html).toContain('data-media-type="placeholder"');
       expect(html).not.toContain("<video");
+      expect(html).not.toContain("<img");
     });
   });
 });

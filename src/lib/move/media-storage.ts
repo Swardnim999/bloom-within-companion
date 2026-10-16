@@ -113,6 +113,9 @@ export const APPROVED_PUBLIC_MOVE_MEDIA_FILES = Object.freeze([
   "chair-sit-to-stand.mp4",
   "wall-push-ups.mp4",
   "glute-bridges.mp4",
+  "legs-up-the-wall.mp4",
+  "reclining-butterfly.mp4",
+  "supine-pelvic-tilts.png",
 ] as const);
 
 export type ApprovedPublicMoveMediaFile = (typeof APPROVED_PUBLIC_MOVE_MEDIA_FILES)[number];

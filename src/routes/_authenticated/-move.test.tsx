@@ -2,8 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import * as actualRouter from "@tanstack/react-router";
+
 // Mock @tanstack/react-router
 mock.module("@tanstack/react-router", () => ({
+  ...actualRouter,
   createFileRoute: () => () => ({ component: () => null }),
   Link: ({
     to,
@@ -394,8 +397,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain("mat");
       expect(html).toContain("What you&#x27;ll do");
       expect(html).toContain("Start Flow");
-      expect(html).toContain("pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))]");
-      expect(html).toContain("bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))]");
+      expect(html).toContain("pb-[calc(13.5rem+env(safe-area-inset-bottom,0px))]");
+      expect(html).toContain("bottom-[calc(7.25rem+env(safe-area-inset-bottom,0px))]");
     });
 
     it("renders numbered steps from activity.instructions", () => {
@@ -456,6 +459,53 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
 
       expect(html).toContain("Back to activities");
       expect(html).toContain("mx-auto max-w-md px-5 py-3 flex items-center justify-between");
+    });
+
+    it("formats Quick Specs equipment clearly as 'None (optional chair)' for activities with chair and none", () => {
+      const chairNoneActivity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-seated-torso-twists")!;
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity: chairNoneActivity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("None (optional chair)");
+      expect(html).not.toContain("chair, none");
+      expect(html).not.toContain("Chair, none");
+    });
+
+    it("includes optional equipment in Props & Setup for Low Lunge without implying it is required", () => {
+      const lowLunge = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-low-lunge-hip-opener")!;
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity: lowLunge,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      expect(html).toContain("mat (optional cushion for comfort)");
+      expect(html).toContain("optional cushion");
+      expect(html).not.toContain("mat and cushion");
+    });
+
+    it("reflects corrected instruction phrasing in the catalog", () => {
+      const legsUp = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-legs-up-the-wall")!;
+      expect(legsUp.instructions[2]).toBe(
+        "Rest your hips at a comfortable distance from the wall (a few inches away is fine).",
+      );
+
+      const tilts = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-pelvic-clock-tilts")!;
+      expect(tilts.instructions[2]).toBe(
+        "Exhale gently, flattening your lower back toward the floor by drawing the navel inward.",
+      );
+
+      const sideBend = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-crescent-side-stretch")!;
+      expect(sideBend.instructions[0]).toBe(
+        "Stand with feet hip-distance apart, firmly planted.",
+      );
     });
   });
 
@@ -649,4 +699,104 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(/min-h-screen[^"]*bg-background/.test(html)).toBe(false);
     });
   });
+
+  /* ─── 10. Navigation Scroll & Clearance Regressions ─────────────────────── */
+  describe("10. Navigation Scroll & Clearance Regressions", () => {
+    it("resetScrollToTop safely resets scroll to top (0, 0) with instant behavior", () => {
+      let scrollTarget: unknown = null;
+      (globalThis as unknown as { window?: unknown }).window = {
+        scrollTo: (args: unknown) => {
+          scrollTarget = args;
+        },
+      };
+
+      const { resetScrollToTop } = require("@/components/move");
+      resetScrollToTop();
+
+      expect(scrollTarget).toEqual({ top: 0, left: 0, behavior: "instant" });
+
+      // Clean up mock
+      delete (globalThis as unknown as { window?: unknown }).window;
+    });
+
+    it("resetScrollToTop falls back to (0, 0) coordinates if options object throws", () => {
+      let scrollX = -1;
+      let scrollY = -1;
+      (globalThis as unknown as { window?: unknown }).window = {
+        scrollTo: (first: unknown, second?: unknown) => {
+          if (typeof first === "object" && first !== null) {
+            throw new Error("Options not supported");
+          }
+          scrollX = first as number;
+          scrollY = second as number;
+        },
+      };
+
+      const { resetScrollToTop } = require("@/components/move");
+      resetScrollToTop();
+
+      expect(scrollX).toBe(0);
+      expect(scrollY).toBe(0);
+
+      // Clean up mock
+      delete (globalThis as unknown as { window?: unknown }).window;
+    });
+
+    it("resetScrollToTop executes safely without error in SSR environments where window is undefined", () => {
+      const originalWindow = (globalThis as unknown as { window?: unknown }).window;
+      delete (globalThis as unknown as { window?: unknown }).window;
+
+      const { resetScrollToTop } = require("@/components/move");
+      expect(() => resetScrollToTop()).not.toThrow();
+
+      if (originalWindow !== undefined) {
+        (globalThis as unknown as { window?: unknown }).window = originalWindow;
+      }
+    });
+
+    it("MoveActivityDetail provides non-colliding CTA clearance and safe content padding", () => {
+      const sampleActivity = MOVE_ACTIVITY_CATALOG[0];
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity: sampleActivity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // CTA bottom offset is elevated to 7.25rem + safe-area (comfortably above BottomNav's ~6rem top edge)
+      expect(html).toContain("bottom-[calc(7.25rem+env(safe-area-inset-bottom,0px))]");
+      expect(html).toContain("z-20");
+
+      // Content bottom padding is expanded to 13.5rem + safe-area (leaving >3rem whitespace above CTA)
+      expect(html).toContain("pb-[calc(13.5rem+env(safe-area-inset-bottom,0px))]");
+
+      // Final instructions and Comfort & Safety Guidance are present and not obscured
+      expect(html).toContain("Comfort &amp; Safety Guidance");
+      expect(html).toContain("What you&#x27;ll do");
+      expect(html).toContain("Start Flow");
+    });
+
+    it("MoveActivityDetail matches Start Flow button horizontal alignment to the main content container", () => {
+      const sampleActivity = MOVE_ACTIVITY_CATALOG[0];
+      const html = renderToStaticMarkup(
+        React.createElement(MoveActivityDetail, {
+          activity: sampleActivity,
+          onBack: () => {},
+          onStartFlow: () => {},
+        }),
+      );
+
+      // Main content container uses mx-auto max-w-md px-5
+      expect(html).toContain('<main class="mx-auto max-w-md px-5 pt-4">');
+
+      // The Start Flow button wrapper also uses mx-auto max-w-md px-5 pointer-events-auto
+      // ensuring left and right edges match the content cards without overflowing or over-stretching
+      expect(html).toContain('class="mx-auto max-w-md px-5 pointer-events-auto"');
+
+      // The button itself spans 100% of the inner container width
+      expect(html).toContain('class="w-full flex items-center justify-center');
+    });
+  });
 });
+
