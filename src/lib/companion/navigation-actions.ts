@@ -23,7 +23,13 @@ import {
 
 /* ─── 1. Controlled Route Mapping ──────────────────────────────────────── */
 
-export type CompanionAppRoute = "/dashboard" | "/cycle" | "/journal" | "/me" | "/symptoms";
+export type CompanionAppRoute =
+  | "/dashboard"
+  | "/cycle"
+  | "/journal"
+  | "/me"
+  | "/symptoms"
+  | "/move";
 
 export const SCREEN_TO_ROUTE: Readonly<Record<CompanionNavScreen, CompanionAppRoute>> =
   Object.freeze({
@@ -32,6 +38,7 @@ export const SCREEN_TO_ROUTE: Readonly<Record<CompanionNavScreen, CompanionAppRo
     journal: "/journal",
     me: "/me",
     symptoms: "/symptoms",
+    move: "/move",
   });
 
 export const SCREEN_LABELS: Readonly<Record<CompanionNavScreen, string>> = Object.freeze({
@@ -40,6 +47,7 @@ export const SCREEN_LABELS: Readonly<Record<CompanionNavScreen, string>> = Objec
   journal: "Journal",
   me: "Sanctuary",
   symptoms: "Symptoms",
+  move: "Move & Flow",
 });
 
 /* ─── 2. Strict Negative Disqualifiers ─────────────────────────────────── */
@@ -108,6 +116,14 @@ const PATTERNS: { screen: CompanionNavScreen; regex: RegExp }[] = [
     screen: "symptoms",
     regex: new RegExp(
       `${PREFIX}${VERB}${DET}(?:symptoms|symptom\\s+checklist|symptoms\\s+screen|symptom\\s+screen|my\\s+symptoms)$`,
+      "i",
+    ),
+  },
+  // Move & Flow
+  {
+    screen: "move",
+    regex: new RegExp(
+      `${PREFIX}${VERB}${DET}(?:move|move\\s+(?:and|&)\\s+flow|movement|move\\s+screen|movement\\s+screen|move\\s+(?:and|&)\\s+flow\\s+screen)$`,
       "i",
     ),
   },

@@ -29,6 +29,7 @@ export const COMPANION_READ_ACTIONS = [
   "get_phase_patterns",
   "get_cycle_history",
   "get_wellness_summary",
+  "get_move_recommendations",
 ] as const;
 export const COMPANION_WRITE_ACTIONS = [
   "log_today_mood",
@@ -55,7 +56,14 @@ export type ActionKind = "navigation" | "read" | "write";
 
 /* ─── 2. Canonical Screens & Catalogs ──────────────────────────────────── */
 
-export const COMPANION_NAV_SCREENS = ["dashboard", "cycle", "journal", "me", "symptoms"] as const;
+export const COMPANION_NAV_SCREENS = [
+  "dashboard",
+  "cycle",
+  "journal",
+  "me",
+  "symptoms",
+  "move",
+] as const;
 
 export type CompanionNavScreen = (typeof COMPANION_NAV_SCREENS)[number];
 export const companionNavScreenSchema = z.enum(COMPANION_NAV_SCREENS);
@@ -115,6 +123,17 @@ export const getWellnessSummaryPayloadSchema = z
   .strict();
 export type GetWellnessSummaryPayload = z.infer<typeof getWellnessSummaryPayloadSchema>;
 
+export const getMoveRecommendationsPayloadSchema = z
+  .object({
+    category: z
+      .enum(["gentle_movement", "yoga", "stretching", "mobility", "period_supportive", "strength"])
+      .optional(),
+    symptom: z.string().trim().optional(),
+    durationMinutes: z.number().int().min(1).max(120).optional(),
+  })
+  .strict();
+export type GetMoveRecommendationsPayload = z.infer<typeof getMoveRecommendationsPayloadSchema>;
+
 // User-Confirmed Writes
 export const logTodayMoodPayloadSchema = z
   .object({
@@ -167,6 +186,7 @@ export type CompanionActionPayloadMap = {
   get_phase_patterns: GetPhasePatternsPayload;
   get_cycle_history: GetCycleHistoryPayload;
   get_wellness_summary: GetWellnessSummaryPayload;
+  get_move_recommendations: GetMoveRecommendationsPayload;
   log_today_mood: LogTodayMoodPayload;
   log_today_symptom: LogTodaySymptomPayload;
   log_hydration_glass: LogHydrationGlassPayload;
@@ -260,6 +280,15 @@ export const getWellnessSummaryProposalSchema = z
   .strict();
 export type GetWellnessSummaryProposal = z.infer<typeof getWellnessSummaryProposalSchema>;
 
+export const getMoveRecommendationsProposalSchema = z
+  .object({
+    action: z.literal("get_move_recommendations"),
+    payload: getMoveRecommendationsPayloadSchema,
+    requiresConfirmation: z.literal(false),
+  })
+  .strict();
+export type GetMoveRecommendationsProposal = z.infer<typeof getMoveRecommendationsProposalSchema>;
+
 export const logTodayMoodProposalSchema = z
   .object({
     action: z.literal("log_today_mood"),
@@ -315,6 +344,7 @@ export const companionActionProposalSchema = z.discriminatedUnion("action", [
   getPhasePatternsProposalSchema,
   getCycleHistoryProposalSchema,
   getWellnessSummaryProposalSchema,
+  getMoveRecommendationsProposalSchema,
   logTodayMoodProposalSchema,
   logTodaySymptomProposalSchema,
   logHydrationGlassProposalSchema,
@@ -444,6 +474,15 @@ export const COMPANION_CAPABILITIES: Readonly<
       "Read today's restful day status, self-care and wellness activities, or qualifying restful criteria",
     allowedScope: "client_read_only",
     payloadSchema: getWellnessSummaryPayloadSchema,
+  }),
+  get_move_recommendations: Object.freeze({
+    id: "get_move_recommendations",
+    kind: "read",
+    requiresConfirmation: false,
+    description:
+      "Read curated, safety-checked movement and exercise recommendations tailored to current cycle, symptoms, and energy",
+    allowedScope: "client_read_only",
+    payloadSchema: getMoveRecommendationsPayloadSchema,
   }),
   log_today_mood: Object.freeze({
     id: "log_today_mood",

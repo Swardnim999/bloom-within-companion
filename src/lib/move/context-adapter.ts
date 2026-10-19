@@ -12,6 +12,7 @@
  */
 
 import type {
+  ActivityGoal,
   AgeGroup,
   EnergyLevel,
   EquipmentItem,
@@ -19,8 +20,9 @@ import type {
   MoveRecommendationContext,
 } from "./activity-types";
 import type { DerivedProfile } from "@/lib/profile-store";
+import type { CompanionContext } from "@/lib/companion/context";
 import { cycleDayFor, kindFor, phaseLabel } from "@/lib/cycle";
-import { normalizeSymptom } from "@/lib/symptom-catalog";
+import { ALL_SYMPTOMS, normalizeSymptom } from "@/lib/symptom-catalog";
 
 /**
  * Parameters for building MoveRecommendationContext from existing Bloom Within state.
@@ -154,5 +156,177 @@ export function buildMoveContext(params: BuildMoveContextParams = {}): MoveRecom
     ageGroup: group,
     userAge: age,
     limitations: params.limitations,
+  };
+}
+
+/* ─── Companion Context Bridge ─────────────────────────────────────────── */
+
+const ACUTE_HEALTH_FLAGS = Object.freeze([
+  "chest pain",
+  "fainting",
+  "fever",
+  "acute injury",
+  "severe pain",
+  "shortness of breath",
+]);
+
+/**
+ * Extracts recognized symptoms and acute health red-flags from freeform user message text.
+ */
+function extractSymptomsFromMessage(message?: string): string[] {
+  if (!message) return [];
+  const extracted: string[] = [];
+  const lower = ` ${message.toLowerCase().replace(/[^\w\s]/g, " ")} `;
+
+  // 1. Acute red-flag detection (overrides normal exercise)
+  for (const flag of ACUTE_HEALTH_FLAGS) {
+    if (lower.includes(flag)) {
+      extracted.push(flag);
+    }
+  }
+
+  // 2. Canonical symptoms catalog
+  for (const symptom of ALL_SYMPTOMS) {
+    const sLower = symptom.toLowerCase();
+    if (lower.includes(` ${sLower} `) || lower.includes(` ${sLower}s `)) {
+      extracted.push(sLower);
+    }
+  }
+
+  if (lower.includes(" headaches ")) extracted.push("headache");
+  if (lower.includes(" cramps ")) extracted.push("cramps");
+
+  return extracted;
+}
+
+/**
+ * Extracts requested exercise duration in seconds from user query text.
+ */
+function extractDurationSecondsFromMessage(message?: string): number | null {
+  if (!message) return null;
+  const match = message.match(/\b(\d{1,2})[-\s]*(?:min|mins|minute|minutes?)\b/i);
+  if (match) {
+    const mins = parseInt(match[1], 10);
+    if (!isNaN(mins) && mins > 0 && mins <= 120) {
+      return mins * 60;
+    }
+  }
+  return null;
+}
+
+export interface BuildMoveContextFromCompanionParams {
+  readonly userMessage?: string;
+  readonly payload?: {
+    readonly category?: string;
+    readonly symptom?: string;
+    readonly durationMinutes?: number;
+  };
+}
+
+/**
+ * Converts available CompanionContext into MoveRecommendationContext without inventing
+ * missing user data, cycle state, fitness level, or medical limitations.
+ */
+export function buildMoveContextFromCompanionContext(
+  context: CompanionContext,
+  params: BuildMoveContextFromCompanionParams = {},
+): MoveRecommendationContext {
+  const { cycle, today, user } = context;
+
+  // 1. Cycle state (truthful mapping, zero fabrication)
+  const cyclePhase = cycle.hasCycleData ? (cycle.phase ?? cycle.phaseLabel ?? null) : null;
+  const cycleDay = cycle.hasCycleData ? (cycle.cycleDay ?? null) : null;
+
+  // 2. Symptoms collection: logged today + request payload + user message
+  const symptomSet = new Set<string>();
+  for (const s of today.symptoms.all || []) {
+    const norm = normalizeSymptom(String(s).trim().toLowerCase());
+    if (norm) symptomSet.add(norm);
+  }
+
+  if (params.payload?.symptom) {
+    const norm = normalizeSymptom(String(params.payload.symptom).trim().toLowerCase());
+    if (norm) symptomSet.add(norm);
+  }
+
+  if (params.userMessage) {
+    const fromMsg = extractSymptomsFromMessage(params.userMessage);
+    for (const s of fromMsg) {
+      symptomSet.add(s);
+    }
+  }
+
+  const symptoms = Array.from(symptomSet);
+
+  // 3. Mood & Energy derivation
+  const mood = today.mood?.key?.toLowerCase() ?? null;
+  const energyLevel = deriveEnergyLevel(mood, symptoms);
+
+  // 4. Preferred duration in seconds
+  let preferredDurationSeconds: number | null = null;
+  if (
+    params.payload?.durationMinutes != null &&
+    Number.isFinite(params.payload.durationMinutes) &&
+    params.payload.durationMinutes > 0
+  ) {
+    preferredDurationSeconds = Math.round(params.payload.durationMinutes * 60);
+  } else if (params.userMessage) {
+    preferredDurationSeconds = extractDurationSecondsFromMessage(params.userMessage);
+  }
+
+  // 5. Goals mapping (only if matching known ActivityGoal, zero fabrication)
+  const validGoals: ActivityGoal[] = [];
+  const knownGoals: readonly ActivityGoal[] = [
+    "ease_discomfort",
+    "release_tension",
+    "boost_energy",
+    "calm_mind",
+    "build_mobility",
+    "gentle_strength",
+    "restful_recovery",
+  ];
+  for (const g of user.goals || []) {
+    const gKey = g.toLowerCase().replace(/\s+/g, "_") as ActivityGoal;
+    if (knownGoals.includes(gKey)) {
+      validGoals.push(gKey);
+    }
+  }
+
+  // Map focus areas or time-of-day in the user query to canonical goals
+  if (params.userMessage) {
+    const msgLower = params.userMessage.toLowerCase();
+    if (/\b(?:neck|shoulder|shoulders|desk|posture|tension|tightness)\b/.test(msgLower)) {
+      if (!validGoals.includes("release_tension")) {
+        validGoals.push("release_tension");
+      }
+    }
+    if (/\b(?:evening|bedtime|night|sleep|unwind|calm|relax)\b/.test(msgLower)) {
+      if (!validGoals.includes("calm_mind")) {
+        validGoals.push("calm_mind");
+      }
+      if (!validGoals.includes("restful_recovery")) {
+        validGoals.push("restful_recovery");
+      }
+    }
+    if (/\b(?:morning|wake\s+up|energiz(?:e|ing))\b/.test(msgLower)) {
+      if (!validGoals.includes("boost_energy")) {
+        validGoals.push("boost_energy");
+      }
+    }
+  }
+
+  return {
+    cyclePhase,
+    cycleDay,
+    symptoms,
+    energyLevel,
+    mood,
+    fitnessLevel: null,
+    goals: validGoals.length > 0 ? validGoals : undefined,
+    availableEquipment: undefined,
+    preferredDurationSeconds,
+    ageGroup: null,
+    userAge: null,
+    limitations: undefined,
   };
 }

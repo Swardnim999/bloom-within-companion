@@ -141,6 +141,7 @@ describe("Milestone 1J-C — Read-Only Companion Actions", () => {
         "get_phase_patterns",
         "get_cycle_history",
         "get_wellness_summary",
+        "get_move_recommendations",
       ];
       expect(COMPANION_READ_ACTIONS).toEqual(actions);
 
@@ -153,6 +154,7 @@ describe("Milestone 1J-C — Read-Only Companion Actions", () => {
         "What are my patterns in this phase?",
         "When was my last period?",
         "Is today a restful day?",
+        "Can you recommend a gentle stretch?",
       ];
 
       for (const phrase of phrases) {

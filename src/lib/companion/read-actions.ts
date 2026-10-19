@@ -240,6 +240,48 @@ export function detectWellnessSubtype(message: string): WellnessSubtype {
   return "general";
 }
 
+export type MoveCategoryOption =
+  | "gentle_movement"
+  | "yoga"
+  | "stretching"
+  | "mobility"
+  | "period_supportive"
+  | "strength";
+
+export function detectMoveCategory(message: string): MoveCategoryOption | undefined {
+  const lower = message.toLowerCase();
+  if (/\b(?:yoga|asana)\b/.test(lower)) {
+    return "yoga";
+  }
+  if (/\b(?:stretch|stretches|stretching)\b/.test(lower)) {
+    return "stretching";
+  }
+  if (/\b(?:mobility|range\s+of\s+motion)\b/.test(lower)) {
+    return "mobility";
+  }
+  if (/\b(?:strength|strength\s+training|bodyweight)\b/.test(lower)) {
+    return "strength";
+  }
+  if (/\b(?:period|cramp|cramps|menstrual|period\s+supportive)\b/.test(lower)) {
+    return "period_supportive";
+  }
+  if (/\b(?:gentle|gentle\s+movement|walk|walking|mindful)\b/.test(lower)) {
+    return "gentle_movement";
+  }
+  return undefined;
+}
+
+export function detectRequestedDurationMinutes(message: string): number | undefined {
+  const match = message.match(/\b(\d{1,2})[-\s]*(?:min|mins|minute|minutes?)\b/i);
+  if (match) {
+    const mins = parseInt(match[1], 10);
+    if (!isNaN(mins) && mins >= 1 && mins <= 120) {
+      return mins;
+    }
+  }
+  return undefined;
+}
+
 interface ReadPatternConfig {
   action: CompanionReadAction;
   regex: RegExp;
@@ -421,6 +463,33 @@ const READ_PATTERNS: ReadPatternConfig[] = [
       "i",
     ),
   },
+
+  // ─── get_move_recommendations ─────────────────────────────────────────
+  {
+    action: "get_move_recommendations",
+    regex: new RegExp(
+      `(?:` +
+        // 1. "Recommend/Suggest (me/some/a) [modifiers] [duration] movement/exercise/workout/yoga/stretch..."
+        // e.g. "Recommend a gentle movement for today", "Suggest a 10-minute stretch", "Can you suggest a stretch?"
+        `${PREFIX}(?:recommend|suggest)(?:\\s+(?:me|some|a|an))?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|routine|routines|ideas?|for\\s+today|today))?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        // 2. "What/Which [movement/exercise/workout/yoga/stretch] (do you recommend / should I do / is good / best)..."
+        // e.g. "What exercises do you recommend?", "What movement should I do today?", "What stretches do you recommend?"
+        `|${PREFIX}(?:what|which)(?:'s|\\s+is|\\s+are)?(?:\\s+some)?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|routine|routines|ideas?))?(?:\\s+(?:do\\s+you\\s+recommend|should\\s+i\\s+do|can\\s+i\\s+do|would\\s+be\\s+good|is\\s+good|are\\s+good|is\\s+best|are\\s+best|is\\s+recommended|are\\s+recommended)(?:\\s+for\\s+today|\\s+today)?)?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        // 3. "Show/Give me (some/a/an) [modifiers] [duration] movement/exercise/workout/yoga/stretch..."
+        // e.g. "Give me an evening stretch", "Give me a 10-minute stretch", "Show me a gentle movement"
+        `|${PREFIX}(?:show|give)(?:\\s+me)?(?:\\s+(?:some|a|an))?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|ideas?|routine|for\\s+today|today))?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        // 4. Target area / Focus phrase + movement noun
+        // e.g. "Neck and shoulder stretch", "Lower back stretch", "Hip mobility", "Evening stretch"
+        `|^(?:please\\s+)?(?:(?:neck(?:\\s+(?:and|&)\\s+shoulder(?:s)?)?|shoulder(?:s)?|back|lower\\s+back|hip(?:s)?|leg(?:s)?|spine|chest|ankle(?:s)?|cramp(?:s)?|period|evening|morning|bedtime|restful|gentle|quick|daily)\\s+)+(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|for\\s+today|today|routine))?$` +
+        // 5. Standalone recommendations requests
+        // e.g. "Movement recommendations for today", "Exercise recommendations", "Do you have any movement recommendations?"
+        `|${PREFIX}(?:do\\s+you\\s+have\\s+(?:any\\s+)?)?(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)\\s+recommendations?(?:\\s+for\\s+today)?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        // 6. "What should I do for exercise / movement today?"
+        `|${PREFIX}what\\s+(?:should\\s+i\\s+do|can\\s+i\\s+do|do\\s+you\\s+recommend)\\s+(?:for\\s+)?(?:movement|exercise|workout|working\\s+out|stretching|yoga)(?:\\s+today)?$` +
+        `)`,
+      "i",
+    ),
+  },
 ];
 
 /* ─── 3. Deterministic Matcher ─────────────────────────────────────────── */
@@ -462,8 +531,11 @@ export function matchReadActionIntent(message: unknown): CompanionActionProposal
     return null;
   }
 
-  // 5. Preserve 1J-B navigation precedence: clear navigation must NOT be hijacked
-  if (matchNavigationIntent(cleaned) !== null) {
+  // 5. Preserve navigation precedence: clear navigation commands must NOT be hijacked
+  if (
+    matchNavigationIntent(cleaned) !== null ||
+    /^(?:take\s+me|go\s+to|open|navigate\s+to|switch\s+to|head\s+to)\b/i.test(cleaned)
+  ) {
     return null;
   }
 
@@ -497,6 +569,15 @@ export function matchReadActionIntent(message: unknown): CompanionActionProposal
         } else if (action === "get_wellness_summary") {
           const subtype = detectWellnessSubtype(cleaned);
           payload = { subtype };
+        } else if (action === "get_move_recommendations") {
+          const category = detectMoveCategory(cleaned);
+          const durationMinutes = detectRequestedDurationMinutes(cleaned);
+          const symptom = detectSpecificSymptom(cleaned);
+          payload = {
+            ...(category ? { category } : {}),
+            ...(durationMinutes ? { durationMinutes } : {}),
+            ...(symptom ? { symptom } : {}),
+          };
         }
         const proposal = createCompanionActionProposal(action, payload);
         const validation = validateCompanionActionProposal(proposal);
@@ -509,7 +590,90 @@ export function matchReadActionIntent(message: unknown): CompanionActionProposal
     }
   }
 
+  // 9. Safe Deterministic Fallback for Exercise / Movement Recommendation Requests
+  // Prevents unmatched natural-language movement requests from silently falling through to Gemini and hallucinating activities.
+  if (isMovementRecommendationRequest(cleaned)) {
+    try {
+      const category = detectMoveCategory(cleaned);
+      const durationMinutes = detectRequestedDurationMinutes(cleaned);
+      const symptom = detectSpecificSymptom(cleaned);
+      const payload: Record<string, unknown> = {
+        ...(category ? { category } : {}),
+        ...(durationMinutes ? { durationMinutes } : {}),
+        ...(symptom ? { symptom } : {}),
+      };
+      const proposal = createCompanionActionProposal("get_move_recommendations", payload);
+      const validation = validateCompanionActionProposal(proposal);
+      if (validation.success && validation.data.requiresConfirmation === false) {
+        return proposal;
+      }
+    } catch {
+      return null;
+    }
+  }
+
   return null;
+}
+
+/**
+ * Detects whether a request is seeking movement / exercise / stretch recommendations
+ * that might not have matched the strict canonical regex patterns, preventing silent fallthrough to Gemini.
+ */
+export function isMovementRecommendationRequest(cleaned: string): boolean {
+  // 1. Must contain a movement noun
+  if (
+    !/\b(?:exercise|exercises|workout|workouts|stretch|stretches|stretching|movement|movements|mobility|yoga|pilates)\b/i.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+
+  // 2. Must NOT touch food/nutrition, hydration, or cycle phase/dates
+  if (
+    /\b(?:eat|eating|food|meal|recipe|recipes|breakfast|lunch|dinner|snack|cook|cooking|nutrition|calories?|protein|water|hydration|period\s+(?:start|end)|last\s+period|next\s+period|cycle\s+phase|phase\s+am\s+i)\b/i.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+
+  // 3. Must NOT be logging or recording past activities
+  if (
+    /^(?:please\s+)?(?:log|record|track|save|add)\b/i.test(cleaned) ||
+    /\b(?:i\s+logged|i\s+tracked|i\s+did|i\s+completed|i\s+finished)\b/i.test(cleaned)
+  ) {
+    return false;
+  }
+
+  // 4. Must NOT be asking factual, definitional, or conversational explanation questions
+  if (
+    /^(?:what\s+is|what\s+are|what\s+does|why\s+do|why\s+does|why\s+is|why\s+are|why\s+people|why\s+am|how\s+come|tell\s+me\s+about|(?:can\s+you\s+)?explain|is\s+it|is\s+(?:exercise|yoga|stretching|movement))\b/i.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+
+  // 4b. Must NOT be statements of past personal actions
+  if (
+    /^(?:i\s+(?:walked|ran|did|exercised|stretched|worked\s+out|completed|finished|went))\b/i.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+
+  // 5. Must express recommendation, suggestion, routine, desire, or target-area intent
+  const hasRecommendationIntent =
+    /\b(?:recommend|recommendation|recommendations|suggest|suggestion|suggestions|routine|routines|ideas?|give|show|find|pick|choose|any|best|good|what|which|how|can|could|help|should\s+i|want\s+to|need\s+to|like\s+to|feel\s+like|gentle|daily|today|evening|morning|bedtime|quick|short|flow|session)\b/i.test(
+      cleaned,
+    );
+
+  const isTargetAreaStretch =
+    /\b(?:neck|shoulder|back|hip|spine|leg|ankle|chest|posture|full\s+body|core)\b/i.test(cleaned);
+
+  return hasRecommendationIntent || isTargetAreaStretch;
 }
 
 // Alias for convenience

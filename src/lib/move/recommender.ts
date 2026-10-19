@@ -38,10 +38,10 @@ import { normalizeSymptom } from "@/lib/symptom-catalog";
 const WEIGHTS = {
   symptomMatch: 40,
   cycleDirectMatch: 35,
-  cycleAnyMatch: 10,
+  cycleAnyMatch: 20,
   lowEnergyGentleMatch: 30,
   radiantEnergyActiveMatch: 20,
-  goalMatch: 20,
+  goalMatch: 25,
   fitnessLevelMatch: 25,
   fitnessLevelMismatchPenalty: -20,
   durationMatch: 20,
@@ -164,6 +164,13 @@ function scoreActivity(
     for (const g of context.goals) {
       if (activity.goals.includes(g)) {
         matchedGoals++;
+        if (g === "calm_mind" || g === "restful_recovery") {
+          reasons.push("Calming unwind");
+        } else if (g === "boost_energy") {
+          reasons.push("Energizing flow");
+        } else if (g === "release_tension") {
+          reasons.push("Tension release");
+        }
       }
     }
     if (matchedGoals > 0) {

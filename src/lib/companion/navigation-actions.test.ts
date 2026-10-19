@@ -280,14 +280,48 @@ describe("Milestone 1J-B: Safe Navigation Actions", () => {
     expect(SCREEN_TO_ROUTE.journal).toBe("/journal");
     expect(SCREEN_TO_ROUTE.me).toBe("/me");
     expect(SCREEN_TO_ROUTE.symptoms).toBe("/symptoms");
+    expect(SCREEN_TO_ROUTE.move).toBe("/move");
 
     expect(SCREEN_LABELS.dashboard).toBe("Home");
     expect(SCREEN_LABELS.cycle).toBe("Cycle");
     expect(SCREEN_LABELS.journal).toBe("Journal");
     expect(SCREEN_LABELS.me).toBe("Sanctuary");
     expect(SCREEN_LABELS.symptoms).toBe("Symptoms");
+    expect(SCREEN_LABELS.move).toBe("Move & Flow");
 
     expect(getNavigationLabel("dashboard")).toBe("Home");
     expect(getNavigationLabel("cycle")).toBe("Cycle");
+    expect(getNavigationLabel("move")).toBe("Move & Flow");
+  });
+
+  // Move & Flow navigation phrases
+  it("correctly matches Move & Flow navigation phrases", () => {
+    const movePhrases = [
+      "Take me to Move",
+      "Open Move",
+      "Go to Move & Flow",
+      "Show me the Move screen",
+      "take me to move",
+      "open move",
+      "go to move",
+      "open move screen",
+      "show move screen",
+      "view move",
+      "take me to move and flow",
+      "go to move & flow",
+      "open move & flow",
+      "can you take me to move?",
+      "please open move",
+    ];
+
+    for (const phrase of movePhrases) {
+      const proposal = matchNavigationIntent(phrase);
+      expect(proposal).not.toBeNull();
+      expect(proposal?.action).toBe("navigate_to_screen");
+      if (proposal && proposal.action === "navigate_to_screen") {
+        expect(proposal.payload.screen).toBe("move");
+        expect(resolveNavigationRoute(proposal)).toBe("/move");
+      }
+    }
   });
 });

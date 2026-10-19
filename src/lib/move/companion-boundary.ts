@@ -13,10 +13,12 @@
  */
 
 import type {
+  ActivityCategory,
   MoveCompanionSummary,
   MoveRecommendationContext,
   RecommendedActivitySummary,
 } from "./activity-types";
+import { MOVE_ACTIVITY_CATALOG } from "./activity-catalog";
 import { recommendActivities } from "./recommender";
 import { evaluateContextSafety } from "./safety";
 
@@ -25,10 +27,12 @@ import { evaluateContextSafety } from "./safety";
  *
  * @param context User's current cycle, symptom, energy, and preference context
  * @param limit Maximum number of activity summaries to return (default 3)
+ * @param category Optional category constraint (e.g. yoga, stretching, gentle_movement)
  */
 export function getMoveRecommendations(
   context: MoveRecommendationContext,
   limit = 3,
+  category?: ActivityCategory,
 ): MoveCompanionSummary {
   // Check context safety first
   const contextSafety = evaluateContextSafety(context);
@@ -45,7 +49,10 @@ export function getMoveRecommendations(
   }
 
   const boundedLimit = Math.max(1, Math.min(limit, 5));
-  const rawRecommendations = recommendActivities(context, undefined, boundedLimit);
+  const candidateCatalog = category
+    ? MOVE_ACTIVITY_CATALOG.filter((a) => a.category === category)
+    : MOVE_ACTIVITY_CATALOG;
+  const rawRecommendations = recommendActivities(context, candidateCatalog, boundedLimit);
 
   const recommendations: RecommendedActivitySummary[] = rawRecommendations.map((r) => ({
     id: r.activity.id,
@@ -55,6 +62,9 @@ export function getMoveRecommendations(
     intensity: r.activity.intensity,
     equipment: r.activity.equipment,
     matchReasons: r.matchReasons,
+    description: r.activity.description,
+    instructions: r.activity.instructions,
+    safetyNotes: r.activity.safetyNotes,
   }));
 
   return {

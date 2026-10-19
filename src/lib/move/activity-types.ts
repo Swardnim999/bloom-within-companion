@@ -127,6 +127,9 @@ export interface RecommendedActivitySummary {
   readonly intensity: Intensity;
   readonly equipment: readonly EquipmentItem[];
   readonly matchReasons: readonly string[];
+  readonly description?: string;
+  readonly instructions?: readonly string[];
+  readonly safetyNotes?: readonly string[];
 }
 
 export interface MoveCompanionSummary {

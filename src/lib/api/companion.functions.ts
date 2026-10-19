@@ -34,6 +34,7 @@ import {
   executeCompanionReadAction,
   formatReadActionResponse,
 } from "@/lib/companion/read-action-executor";
+import { matchReadActionIntent } from "@/lib/companion/read-actions";
 import {
   type NourishHandoff,
   evaluateNourishSwapIntent,
@@ -254,12 +255,14 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         nourish: data.clientNourish ?? null,
       });
 
-      /* 6. Validate & Authorize Client-Proposed Read Action */
+      /* 6. Validate & Authorize Client-Proposed or Inferred Read Action */
       let executedActionResult: CompanionActionResult | null = null;
       let canonicalReadReply: string | null = null;
 
-      if (data.actionProposal) {
-        const proposalValidation = validateCompanionActionProposal(data.actionProposal);
+      const candidateProposal = data.actionProposal ?? matchReadActionIntent(data.message);
+
+      if (candidateProposal) {
+        const proposalValidation = validateCompanionActionProposal(candidateProposal);
         if (proposalValidation.success) {
           const proposal = proposalValidation.data;
           // Verify it is strictly an approved read action from 1J-A
@@ -277,6 +280,26 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
             }
           }
         }
+      }
+
+      /* 6b. Move & Flow Direct Return (100% Deterministic, ZERO Gemini calls) */
+      if (executedActionResult?.action === "get_move_recommendations") {
+        const moveReply =
+          canonicalReadReply ||
+          "I don't have a movement recommendation that feels like a safe match right now. Please take things gently and rest today. 🌸";
+        return {
+          reply: moveReply,
+          ok: true,
+          activeContext: {
+            source: null,
+            surface: null,
+            topic: "wellness",
+            mealSlot: null,
+            activeForTurns: 1,
+          },
+          nourishHandoff: null,
+          requestId,
+        };
       }
 
       /* 7. Intent & Context Relevance Analysis */

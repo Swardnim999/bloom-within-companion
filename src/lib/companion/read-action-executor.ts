@@ -24,8 +24,14 @@ import {
   type GetPhasePatternsPayload,
   type GetCycleHistoryPayload,
   type GetWellnessSummaryPayload,
+  type GetMoveRecommendationsPayload,
   COMPANION_READ_ACTIONS,
 } from "./actions";
+import {
+  buildMoveContextFromCompanionContext,
+  getMoveRecommendations,
+  type ActivityCategory,
+} from "@/lib/move";
 import {
   detectCyclePredictionSubtype,
   detectRecentPatternsSubtype,
@@ -33,6 +39,7 @@ import {
   extractTargetPhase,
   detectCycleHistorySubtype,
   detectWellnessSubtype,
+  detectRequestedDurationMinutes,
   type CyclePredictionSubtype,
   type RecentPatternsSubtype,
   type CycleHistorySubtype,
@@ -535,6 +542,82 @@ function readWellnessSummary(
   };
 }
 
+export type MoveRecommendationsReadData = {
+  hasSafetyPause: boolean;
+  safetyNotice: string | null;
+  hasRecommendations: boolean;
+  requestedDurationMinutes?: number;
+  recommendations: Array<{
+    id: string;
+    name: string;
+    category: string;
+    durationMinutes: number;
+    intensity: string;
+    equipment: string[];
+    matchReasons: string[];
+    description: string;
+    instructions: string[];
+    safetyNotes: string[];
+  }>;
+  contextSummary: {
+    cyclePhase?: string;
+    energyLevel?: string;
+    topSymptoms: string[];
+  };
+};
+
+function readMoveRecommendations(
+  context: CompanionContext,
+  payload?: unknown,
+  userMessage?: string,
+): MoveRecommendationsReadData {
+  const typedPayload = payload as GetMoveRecommendationsPayload | undefined;
+
+  // 1. Convert available CompanionContext to MoveRecommendationContext
+  const moveContext = buildMoveContextFromCompanionContext(context, {
+    userMessage,
+    payload: typedPayload,
+  });
+
+  // 2. Fetch authoritative recommendations through pure Move boundary
+  const category = typedPayload?.category as ActivityCategory | undefined;
+  const summary = getMoveRecommendations(moveContext, 4, category);
+
+  const hasSafetyPause = Boolean(summary.safetyNotice);
+  const safetyNotice = summary.safetyNotice ?? null;
+  const hasRecommendations = summary.recommendations.length > 0;
+
+  const requestedDurationMinutes =
+    typedPayload?.durationMinutes ??
+    (userMessage ? detectRequestedDurationMinutes(userMessage) : undefined);
+
+  const recommendations = summary.recommendations.map((r) => ({
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    durationMinutes: r.durationMinutes,
+    intensity: r.intensity,
+    equipment: [...r.equipment],
+    matchReasons: [...r.matchReasons],
+    description: r.description ?? "",
+    instructions: r.instructions ? [...r.instructions] : [],
+    safetyNotes: r.safetyNotes ? [...r.safetyNotes] : [],
+  }));
+
+  return {
+    hasSafetyPause,
+    safetyNotice,
+    hasRecommendations,
+    ...(requestedDurationMinutes ? { requestedDurationMinutes } : {}),
+    recommendations,
+    contextSummary: {
+      cyclePhase: summary.contextSummary.cyclePhase,
+      energyLevel: summary.contextSummary.energyLevel,
+      topSymptoms: [...summary.contextSummary.topSymptoms],
+    },
+  };
+}
+
 export type ReadActionExecutionResult =
   | {
       action: "get_today_summary";
@@ -582,6 +665,12 @@ export type ReadActionExecutionResult =
       action: "get_wellness_summary";
       status: "success";
       data: WellnessSummaryReadData;
+      message?: string;
+    }
+  | {
+      action: "get_move_recommendations";
+      status: "success";
+      data: MoveRecommendationsReadData;
       message?: string;
     }
   | {
@@ -677,6 +766,15 @@ export function executeCompanionReadAction(
       const data = readWellnessSummary(context, options?.payload, options?.userMessage);
       return {
         action: "get_wellness_summary",
+        status: "success",
+        data,
+      };
+    }
+
+    case "get_move_recommendations": {
+      const data = readMoveRecommendations(context, options?.payload, options?.userMessage);
+      return {
+        action: "get_move_recommendations",
         status: "success",
         data,
       };
@@ -1172,6 +1270,125 @@ export function formatReadActionResponse(
       }
 
       return "Not quite yet — today hasn't met the Restful Day markers I can see so far. You still have plenty of room for the day to unfold gently. 🌿";
+    }
+
+    case "get_move_recommendations": {
+      const moveData = data as MoveRecommendationsReadData;
+      if (!moveData) {
+        return "I don't have a movement recommendation that feels like a safe match right now. Please take things gently and rest today. 🌸";
+      }
+
+      // 1. Acute warning symptoms or context safety pause (medical assessment guidance, complete rest)
+      if (moveData.hasSafetyPause || moveData.safetyNotice) {
+        return (
+          "Your safety comes first. When you're experiencing severe or acute symptoms like that, physical movement should be paused. " +
+          "Your body may need complete rest right now. Please listen to your signals and consult a healthcare professional for guidance. 🌸"
+        );
+      }
+
+      // 2. Safe fallback when no catalog activity is suitable (non-clinical, warm)
+      if (!moveData.hasRecommendations || moveData.recommendations.length === 0) {
+        return (
+          "I don't have a movement recommendation that feels like a safe and comfortable match right now. " +
+          "Please take things gently and give your body the rest it needs today. 🌸"
+        );
+      }
+
+      const requestedDuration =
+        moveData.requestedDurationMinutes ??
+        (options?.userMessage ? detectRequestedDurationMinutes(options.userMessage) : undefined);
+
+      const topRec = moveData.recommendations[0];
+
+      // 3. Multi-activity combination when requested duration exceeds single activity duration
+      // Check if a combination of two distinct, safe catalog activities can meet the requested duration.
+      if (
+        requestedDuration &&
+        requestedDuration >= 7 &&
+        topRec.durationMinutes <= requestedDuration - 2 &&
+        moveData.recommendations.length >= 2
+      ) {
+        let bestPair: [typeof topRec, typeof topRec] | null = null;
+        let bestDiff = Infinity;
+
+        for (let i = 0; i < moveData.recommendations.length; i++) {
+          for (let j = i + 1; j < moveData.recommendations.length; j++) {
+            const a = moveData.recommendations[i];
+            const b = moveData.recommendations[j];
+            const combined = a.durationMinutes + b.durationMinutes;
+            const diff = Math.abs(combined - requestedDuration);
+            // Allow a close match (within 2 minutes of requested duration)
+            if (diff <= 2 && diff < bestDiff) {
+              bestDiff = diff;
+              bestPair = [a, b];
+            }
+          }
+        }
+
+        if (bestPair) {
+          const [first, second] = bestPair;
+          const totalDuration = first.durationMinutes + second.durationMinutes;
+
+          const firstStart =
+            first.instructions.length > 0
+              ? `\n   - **How to begin**: ${first.instructions[0]}`
+              : "";
+          const firstSafety =
+            first.safetyNotes.length > 0 ? `\n   - **Safety note**: ${first.safetyNotes[0]}` : "";
+
+          const secondStart =
+            second.instructions.length > 0
+              ? `\n   - **How to begin**: ${second.instructions[0]}`
+              : "";
+          const secondSafety =
+            second.safetyNotes.length > 0 ? `\n   - **Safety note**: ${second.safetyNotes[0]}` : "";
+
+          return (
+            `To fulfill your ${requestedDuration}-minute movement gently, here is a safe combination of two catalog-grounded activities (~${totalDuration} mins total):\n\n` +
+            `1. 🌸 **${first.name}** (~${first.durationMinutes} mins • ${first.intensity})\n` +
+            `   ${first.description}` +
+            `${firstStart}` +
+            `${firstSafety}\n\n` +
+            `2. 🌸 **${second.name}** (~${second.durationMinutes} mins • ${second.intensity})\n` +
+            `   ${second.description}` +
+            `${secondStart}` +
+            `${secondSafety}\n\n` +
+            `Move gently, take your time between movements, and rest whenever you need to. 🌸`
+          );
+        }
+      }
+
+      // 4. Honest duration framing when no combination meets the requested duration
+      const durationMismatchIntro =
+        requestedDuration && topRec.durationMinutes <= requestedDuration - 3
+          ? `You requested a ${requestedDuration}-minute session, but our closest safe catalog option is shorter (~${topRec.durationMinutes} mins). Here is a gentle, catalog-grounded movement that matches your rhythm:\n\n`
+          : `Here is a gentle, catalog-grounded movement that matches your current rhythm:\n\n`;
+
+      // 5. Standard catalog-grounded recommendation presentation
+      const matchReasonsText =
+        topRec.matchReasons.length > 0 ? topRec.matchReasons.join(", ") : "Mindful movement";
+
+      const startInstruction =
+        topRec.instructions.length > 0 ? `\n- **How to begin**: ${topRec.instructions[0]}` : "";
+
+      const safetyNoteText =
+        topRec.safetyNotes.length > 0 ? `\n- **Safety note**: ${topRec.safetyNotes[0]}` : "";
+
+      let formatted =
+        `${durationMismatchIntro}` +
+        `🌸 **${topRec.name}** (~${topRec.durationMinutes} mins • ${topRec.intensity})\n` +
+        `${topRec.description}\n` +
+        `- **Why it matches**: ${matchReasonsText}` +
+        `${startInstruction}` +
+        `${safetyNoteText}\n\n`;
+
+      if (moveData.recommendations.length > 1) {
+        const altRec = moveData.recommendations[1];
+        formatted += `Also available: **${altRec.name}** (~${altRec.durationMinutes} mins • ${altRec.intensity})\n\n`;
+      }
+
+      formatted += "Move gently, listen to your body, and rest whenever you need to. 🌸";
+      return formatted;
     }
 
     default:
