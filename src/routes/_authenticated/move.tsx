@@ -3,7 +3,10 @@ import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { MoveScreen } from "@/components/move";
 
 export const Route = createFileRoute("/_authenticated/move")({
-  component: MoveScreen,
+  validateSearch: (search: Record<string, unknown>) => ({
+    activityId: typeof search.activityId === "string" ? search.activityId : undefined,
+  }),
+  component: MoveRouteComponent,
   errorComponent: ({ error, reset }) => (
     <FeatureErrorFallback feature="move" error={error} reset={reset} />
   ),
@@ -17,3 +20,8 @@ export const Route = createFileRoute("/_authenticated/move")({
     ],
   }),
 });
+
+function MoveRouteComponent() {
+  const search = Route.useSearch?.() as { activityId?: string } | undefined;
+  return <MoveScreen initialActivityId={search?.activityId} />;
+}

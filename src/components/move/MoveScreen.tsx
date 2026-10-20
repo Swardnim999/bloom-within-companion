@@ -1,5 +1,12 @@
-import React, { useState, useMemo } from "react";
-import { type Activity, type MoveRecommendationContext, buildMoveContext } from "@/lib/move";
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import {
+  type Activity,
+  type MoveRecommendationContext,
+  buildMoveContext,
+  getActivityById,
+  evaluateActivitySafety,
+} from "@/lib/move";
+import { consumeMoveHandoff, peekMoveHandoff } from "@/lib/companion/move-handoff";
 import { useProfile } from "@/lib/profile-store";
 import { useTodaySymptoms } from "@/lib/symptoms-store";
 import { useTodayMood } from "@/lib/mood-store";
@@ -10,6 +17,10 @@ import { MoveActivityDetail } from "./MoveActivityDetail";
 import { MoveFlowPlayer } from "./MoveFlowPlayer";
 
 export type MoveView = "home" | "category" | "detail" | "player";
+
+export interface MoveScreenProps {
+  initialActivityId?: string | null;
+}
 
 export function resetScrollToTop() {
   if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
@@ -24,15 +35,43 @@ export function resetScrollToTop() {
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
 
-export function MoveScreen() {
+export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
+  const { initialActivityId } = props;
   const profile = useProfile();
   const [symptoms] = useTodaySymptoms();
   const [mood] = useTodayMood();
 
+  // Resolve initial target activity from prop or ephemeral handoff
+  const [initialHandoffActivity] = useState<Activity | null>(() => {
+    const targetId = initialActivityId ?? peekMoveHandoff()?.activityId;
+    if (!targetId || typeof targetId !== "string") return null;
+
+    const activity = getActivityById(targetId);
+    if (!activity) {
+      consumeMoveHandoff();
+      return null;
+    }
+
+    const baseContext = buildMoveContext({ profile, symptoms, mood });
+    const safety = evaluateActivitySafety(activity, baseContext);
+    if (safety.isEligible) {
+      consumeMoveHandoff();
+      return activity;
+    }
+
+    consumeMoveHandoff();
+    return null;
+  });
+
+  // Track handled target ID so in-app back navigation stays on home without bouncing back to detail
+  const handledTargetIdRef = useRef<string | null>(initialHandoffActivity?.id ?? null);
+
   // Navigation & interaction state
-  const [currentView, setCurrentView] = useState<MoveView>("home");
+  const [currentView, setCurrentView] = useState<MoveView>(
+    initialHandoffActivity ? "detail" : "home",
+  );
   const [selectedCategory, setSelectedCategory] = useState<CategoryCardDef | null>(null);
-  const [selectedActivity, setSelectedActivity] = useState<Activity | null>(null);
+  const [selectedActivity, setSelectedActivity] = useState<Activity | null>(initialHandoffActivity);
   const [selectedFeeling, setSelectedFeeling] = useState<FeelingOptionKey | null>(() => {
     // Sensible pre-selection from existing app state if active
     if (symptoms.includes("cramps")) return "cramps";
@@ -90,6 +129,34 @@ export function MoveScreen() {
     }
   }, [profile, symptoms, mood, selectedFeeling]);
 
+  // Dynamic handoff listener for route changes while MoveScreen is mounted
+  useEffect(() => {
+    const targetId = initialActivityId ?? peekMoveHandoff()?.activityId;
+    if (!targetId || typeof targetId !== "string") {
+      return;
+    }
+
+    if (handledTargetIdRef.current === targetId) {
+      return;
+    }
+    handledTargetIdRef.current = targetId;
+
+    const activity = getActivityById(targetId);
+    if (activity) {
+      const safety = evaluateActivitySafety(activity, recommendationContext);
+      if (safety.isEligible) {
+        consumeMoveHandoff();
+        setSelectedActivity(activity);
+        setSelectedCategory(null);
+        setCurrentView("detail");
+        resetScrollToTop();
+        return;
+      }
+    }
+    // Safe degradation: consume and remain on current view / home
+    consumeMoveHandoff();
+  }, [initialActivityId, recommendationContext]);
+
   // Handlers
   const handleToggleFeeling = (key: FeelingOptionKey) => {
     setSelectedFeeling((prev) => (prev === key ? null : key));
@@ -102,18 +169,27 @@ export function MoveScreen() {
   };
 
   const handleSelectActivity = (activity: Activity) => {
+    const safety = evaluateActivitySafety(activity, recommendationContext);
+    if (!safety.isEligible) {
+      return;
+    }
     setSelectedActivity(activity);
     setCurrentView("detail");
     resetScrollToTop();
   };
 
   const handleStartFlow = (activity: Activity) => {
+    const safety = evaluateActivitySafety(activity, recommendationContext);
+    if (!safety.isEligible) {
+      return;
+    }
     setSelectedActivity(activity);
     setCurrentView("player");
     resetScrollToTop();
   };
 
   const handleBackToHome = () => {
+    setSelectedCategory(null);
     setCurrentView("home");
     resetScrollToTop();
   };

@@ -33,6 +33,8 @@ import {
 import {
   executeCompanionReadAction,
   formatReadActionResponse,
+  resolveCuratedMoveRecommendations,
+  type MoveRecommendationsReadData,
 } from "@/lib/companion/read-action-executor";
 import { matchReadActionIntent } from "@/lib/companion/read-actions";
 import {
@@ -40,6 +42,7 @@ import {
   evaluateNourishSwapIntent,
   extractMealType,
 } from "@/lib/companion/nourish-handoff";
+import type { RecommendedActivitySummary } from "@/lib/move";
 import type { Profile } from "@/lib/profile-store";
 import {
   emitTelemetry,
@@ -154,6 +157,7 @@ export type CompanionResponse = {
   ok: boolean;
   activeContext?: ActiveConversationContext | null;
   nourishHandoff?: NourishHandoff | null;
+  moveRecommendations?: RecommendedActivitySummary[] | null;
   requestId?: string;
 };
 
@@ -284,9 +288,19 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
 
       /* 6b. Move & Flow Direct Return (100% Deterministic, ZERO Gemini calls) */
       if (executedActionResult?.action === "get_move_recommendations") {
+        const moveData =
+          executedActionResult.status === "success"
+            ? (executedActionResult.data as MoveRecommendationsReadData | undefined)
+            : undefined;
         const moveReply =
           canonicalReadReply ||
           "I don't have a movement recommendation that feels like a safe match right now. Please take things gently and rest today. 🌸";
+
+        const curatedRecommendations =
+          !moveData?.hasSafetyPause && !moveData?.safetyNotice && moveData?.hasRecommendations
+            ? resolveCuratedMoveRecommendations(moveData, data.message)
+            : null;
+
         return {
           reply: moveReply,
           ok: true,
@@ -298,6 +312,10 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
             activeForTurns: 1,
           },
           nourishHandoff: null,
+          moveRecommendations:
+            curatedRecommendations && curatedRecommendations.length > 0
+              ? curatedRecommendations
+              : null,
           requestId,
         };
       }

@@ -201,7 +201,8 @@ export const MOVE_ACTIVITY_CATALOG: readonly Activity[] = Object.freeze([
         type: "image",
         storagePath: "move-media/move-pelvic-clock-tilts/v1/supine-pelvic-tilts.png",
         mimeType: "image/png",
-        altText: "Instructional guide for Supine Pelvic Tilts showing starting position, tilting pelvis, holding briefly, and returning to neutral",
+        altText:
+          "Instructional guide for Supine Pelvic Tilts showing starting position, tilting pelvis, holding briefly, and returning to neutral",
         isPrimary: true,
         version: 1,
         status: "approved",
@@ -863,3 +864,14 @@ export const MOVE_ACTIVITY_CATALOG: readonly Activity[] = Object.freeze([
     },
   },
 ]);
+
+/**
+ * Resolves an activity by its canonical ID against the curated MOVE_ACTIVITY_CATALOG.
+ * Returns undefined if ID is missing, malformed, or not present in the catalog.
+ */
+export function getActivityById(id: string | null | undefined): Activity | undefined {
+  if (!id || typeof id !== "string") return undefined;
+  const trimmed = id.trim();
+  if (!trimmed) return undefined;
+  return MOVE_ACTIVITY_CATALOG.find((a) => a.id === trimmed);
+}

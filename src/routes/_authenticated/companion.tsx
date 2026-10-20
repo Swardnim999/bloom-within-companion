@@ -47,6 +47,8 @@ import {
   type CompanionAppRoute,
 } from "@/lib/companion/navigation-actions";
 import { type NourishHandoff, setNourishHandoff } from "@/lib/companion/nourish-handoff";
+import { setMoveHandoff } from "@/lib/companion/move-handoff";
+import { getActivityById } from "@/lib/move";
 import { matchReadActionIntent } from "@/lib/companion/read-actions";
 import { matchWriteActionIntent, getWriteConfirmationPrompt } from "@/lib/companion/write-actions";
 import { executeCompanionWriteAction } from "@/lib/companion/write-action-executor";
@@ -57,6 +59,7 @@ import {
   type ChatMessage,
 } from "@/lib/companion/conversation-store";
 import { CompanionMarkdown } from "@/components/companion-markdown";
+import { CompanionMoveCard } from "@/components/companion-move-card";
 
 export const Route = createFileRoute("/_authenticated/companion")({
   component: CompanionScreen,
@@ -363,6 +366,7 @@ function CompanionScreen() {
           text: response.reply,
           timestamp: formatTime(),
           nourishHandoff: response.nourishHandoff ?? undefined,
+          moveRecommendations: response.moveRecommendations ?? undefined,
         };
         setMessages((prev) => [...prev, companionMessage]);
       } catch (err: unknown) {
@@ -513,6 +517,18 @@ function CompanionScreen() {
   const handleNourishHandoff = (handoff: NourishHandoff) => {
     setNourishHandoff(handoff);
     navigate({ to: "/nourish" });
+  };
+
+  const handleOpenMoveActivity = (activityId: string) => {
+    if (!activityId || typeof activityId !== "string") return;
+    const resolved = getActivityById(activityId);
+    if (!resolved) return;
+
+    setMoveHandoff({ action: "open_activity", activityId: resolved.id });
+    navigate({
+      to: "/move",
+      search: { activityId: resolved.id },
+    });
   };
 
   const handleClearConversation = () => {
@@ -682,6 +698,17 @@ function CompanionScreen() {
                             <span>Swap {msg.nourishHandoff.mealType}</span>
                             <span aria-hidden="true">→</span>
                           </button>
+                        </div>
+                      )}
+                      {msg.moveRecommendations && msg.moveRecommendations.length > 0 && (
+                        <div className="mt-3 space-y-2.5">
+                          {msg.moveRecommendations.map((rec) => (
+                            <CompanionMoveCard
+                              key={rec.id}
+                              recommendation={rec}
+                              onOpenActivity={handleOpenMoveActivity}
+                            />
+                          ))}
                         </div>
                       )}
                       {msg.writeProposal && (

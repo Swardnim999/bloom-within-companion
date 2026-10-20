@@ -31,6 +31,7 @@ import {
   buildMoveContextFromCompanionContext,
   getMoveRecommendations,
   type ActivityCategory,
+  type RecommendedActivitySummary,
 } from "@/lib/move";
 import {
   detectCyclePredictionSubtype,
@@ -547,18 +548,7 @@ export type MoveRecommendationsReadData = {
   safetyNotice: string | null;
   hasRecommendations: boolean;
   requestedDurationMinutes?: number;
-  recommendations: Array<{
-    id: string;
-    name: string;
-    category: string;
-    durationMinutes: number;
-    intensity: string;
-    equipment: string[];
-    matchReasons: string[];
-    description: string;
-    instructions: string[];
-    safetyNotes: string[];
-  }>;
+  recommendations: RecommendedActivitySummary[];
   contextSummary: {
     cyclePhase?: string;
     energyLevel?: string;
@@ -1330,18 +1320,22 @@ export function formatReadActionResponse(
           const totalDuration = first.durationMinutes + second.durationMinutes;
 
           const firstStart =
-            first.instructions.length > 0
+            first.instructions && first.instructions.length > 0
               ? `\n   - **How to begin**: ${first.instructions[0]}`
               : "";
           const firstSafety =
-            first.safetyNotes.length > 0 ? `\n   - **Safety note**: ${first.safetyNotes[0]}` : "";
+            first.safetyNotes && first.safetyNotes.length > 0
+              ? `\n   - **Safety note**: ${first.safetyNotes[0]}`
+              : "";
 
           const secondStart =
-            second.instructions.length > 0
+            second.instructions && second.instructions.length > 0
               ? `\n   - **How to begin**: ${second.instructions[0]}`
               : "";
           const secondSafety =
-            second.safetyNotes.length > 0 ? `\n   - **Safety note**: ${second.safetyNotes[0]}` : "";
+            second.safetyNotes && second.safetyNotes.length > 0
+              ? `\n   - **Safety note**: ${second.safetyNotes[0]}`
+              : "";
 
           return (
             `To fulfill your ${requestedDuration}-minute movement gently, here is a safe combination of two catalog-grounded activities (~${totalDuration} mins total):\n\n` +
@@ -1369,10 +1363,14 @@ export function formatReadActionResponse(
         topRec.matchReasons.length > 0 ? topRec.matchReasons.join(", ") : "Mindful movement";
 
       const startInstruction =
-        topRec.instructions.length > 0 ? `\n- **How to begin**: ${topRec.instructions[0]}` : "";
+        topRec.instructions && topRec.instructions.length > 0
+          ? `\n- **How to begin**: ${topRec.instructions[0]}`
+          : "";
 
       const safetyNoteText =
-        topRec.safetyNotes.length > 0 ? `\n- **Safety note**: ${topRec.safetyNotes[0]}` : "";
+        topRec.safetyNotes && topRec.safetyNotes.length > 0
+          ? `\n- **Safety note**: ${topRec.safetyNotes[0]}`
+          : "";
 
       let formatted =
         `${durationMismatchIntro}` +
@@ -1394,4 +1392,61 @@ export function formatReadActionResponse(
     default:
       return "I've reviewed your check-in records for today. 🌸";
   }
+}
+
+/**
+ * Resolves the curated activity recommendations matching the textual presentation.
+ * Returns:
+ * - Empty array if safety pause is active or recommendations are empty.
+ * - The 2 combined activities if multi-activity combination was chosen for duration.
+ * - The primary recommendation (and optional alternative) if standard presentation was chosen.
+ */
+export function resolveCuratedMoveRecommendations(
+  moveData: MoveRecommendationsReadData | null | undefined,
+  userMessage?: string,
+): Array<MoveRecommendationsReadData["recommendations"][number]> {
+  if (
+    !moveData ||
+    moveData.hasSafetyPause ||
+    Boolean(moveData.safetyNotice) ||
+    !moveData.hasRecommendations ||
+    moveData.recommendations.length === 0
+  ) {
+    return [];
+  }
+
+  const requestedDuration =
+    moveData.requestedDurationMinutes ??
+    (userMessage ? detectRequestedDurationMinutes(userMessage) : undefined);
+
+  const topRec = moveData.recommendations[0];
+
+  if (
+    requestedDuration &&
+    requestedDuration >= 7 &&
+    topRec.durationMinutes <= requestedDuration - 2 &&
+    moveData.recommendations.length >= 2
+  ) {
+    let bestPair: [typeof topRec, typeof topRec] | null = null;
+    let bestDiff = Infinity;
+
+    for (let i = 0; i < moveData.recommendations.length; i++) {
+      for (let j = i + 1; j < moveData.recommendations.length; j++) {
+        const a = moveData.recommendations[i];
+        const b = moveData.recommendations[j];
+        const combined = a.durationMinutes + b.durationMinutes;
+        const diff = Math.abs(combined - requestedDuration);
+        if (diff <= 2 && diff < bestDiff) {
+          bestDiff = diff;
+          bestPair = [a, b];
+        }
+      }
+    }
+
+    if (bestPair) {
+      return [bestPair[0], bestPair[1]];
+    }
+  }
+
+  return moveData.recommendations.slice(0, Math.min(2, moveData.recommendations.length));
 }

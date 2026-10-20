@@ -20,6 +20,7 @@ import type { ActiveConversationContext } from "./conversation-context";
 import type { CompanionActionProposal, CompanionNavScreen } from "./actions";
 import type { CompanionAppRoute } from "./navigation-actions";
 import type { NourishHandoff } from "./nourish-handoff";
+import type { RecommendedActivitySummary } from "@/lib/move";
 
 export type ChatMessage = {
   id: string;
@@ -40,6 +41,7 @@ export type ChatMessage = {
     status: "pending" | "confirmed" | "declined";
   };
   nourishHandoff?: NourishHandoff;
+  moveRecommendations?: RecommendedActivitySummary[];
 };
 
 export interface CompanionConversationState {
