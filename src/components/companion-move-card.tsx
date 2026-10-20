@@ -60,7 +60,7 @@ export function CompanionMoveCard({
             </span>
           </div>
 
-          <h4 className="mt-1 font-display text-sm font-medium tracking-tight text-foreground line-clamp-1">
+          <h4 className="mt-1 font-display text-sm font-medium leading-snug tracking-tight text-foreground line-clamp-2">
             {canonicalName}
           </h4>
 
@@ -69,7 +69,7 @@ export function CompanionMoveCard({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary dark:bg-primary/20">
+        <div className="flex shrink-0 self-start items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary dark:bg-primary/20">
           <Clock className="h-3 w-3" strokeWidth={1.75} />
           <span>{durationMinutes} min</span>
         </div>
