@@ -13,3 +13,4 @@ export * from "./safety";
 export * from "./recommender";
 export * from "./context-adapter";
 export * from "./companion-boundary";
+export * from "./move-session-store";

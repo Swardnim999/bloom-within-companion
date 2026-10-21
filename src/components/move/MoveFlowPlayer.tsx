@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { X, Play, Pause, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import type { Activity } from "@/lib/move";
 import { MoveMedia } from "./MoveMedia";
@@ -9,9 +9,16 @@ export interface MoveFlowPlayerProps {
   onExit: () => void;
   onDone: () => void;
   onTryAnother: () => void;
+  onComplete?: (activity: Activity, sessionData: { durationSeconds: number }) => void;
 }
 
-export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveFlowPlayerProps) {
+export function MoveFlowPlayer({
+  activity,
+  onExit,
+  onDone,
+  onTryAnother,
+  onComplete,
+}: MoveFlowPlayerProps) {
   const steps =
     activity.instructions && activity.instructions.length > 0
       ? activity.instructions
@@ -28,6 +35,15 @@ export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveF
   const [secondsRemaining, setSecondsRemaining] = useState(stepDurationSeconds);
   const [isPaused, setIsPaused] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
+  const hasFiredCompletionRef = useRef(false);
+
+  const handleCompleteFlow = useCallback(() => {
+    setIsCompleted(true);
+    if (!hasFiredCompletionRef.current) {
+      hasFiredCompletionRef.current = true;
+      onComplete?.(activity, { durationSeconds: activity.durationSeconds });
+    }
+  }, [activity, onComplete]);
 
   // Step countdown timer effect
   useEffect(() => {
@@ -38,7 +54,7 @@ export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveF
         if (prev <= 1) {
           // If at the last step, automatically complete!
           if (currentStepIndex >= totalSteps - 1) {
-            setIsCompleted(true);
+            handleCompleteFlow();
             return 0;
           }
           // Otherwise advance to next step
@@ -50,7 +66,14 @@ export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveF
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isPaused, isCompleted, currentStepIndex, totalSteps, stepDurationSeconds]);
+  }, [
+    isPaused,
+    isCompleted,
+    currentStepIndex,
+    totalSteps,
+    stepDurationSeconds,
+    handleCompleteFlow,
+  ]);
 
   // Format mm:ss
   const formatTime = (totalSecs: number) => {
@@ -61,7 +84,7 @@ export function MoveFlowPlayer({ activity, onExit, onDone, onTryAnother }: MoveF
 
   const handleNext = () => {
     if (currentStepIndex >= totalSteps - 1) {
-      setIsCompleted(true);
+      handleCompleteFlow();
     } else {
       setCurrentStepIndex((prev) => prev + 1);
       setSecondsRemaining(stepDurationSeconds);

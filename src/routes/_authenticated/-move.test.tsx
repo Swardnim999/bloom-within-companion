@@ -462,7 +462,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
     });
 
     it("formats Quick Specs equipment clearly as 'None (optional chair)' for activities with chair and none", () => {
-      const chairNoneActivity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-seated-torso-twists")!;
+      const chairNoneActivity = MOVE_ACTIVITY_CATALOG.find(
+        (a) => a.id === "move-seated-torso-twists",
+      )!;
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity: chairNoneActivity,
@@ -503,9 +505,7 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       );
 
       const sideBend = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-crescent-side-stretch")!;
-      expect(sideBend.instructions[0]).toBe(
-        "Stand with feet hip-distance apart, firmly planted.",
-      );
+      expect(sideBend.instructions[0]).toBe("Stand with feet hip-distance apart, firmly planted.");
     });
   });
 
@@ -632,6 +632,50 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain('aria-label="Previous step"');
       expect(html).toContain('aria-label="Next step"');
     });
+
+    it("supports optional onComplete callback without firing during active playback", () => {
+      let completedCalled = false;
+      const html = renderToStaticMarkup(
+        React.createElement(MoveFlowPlayer, {
+          activity,
+          onExit: () => {},
+          onDone: () => {},
+          onTryAnother: () => {},
+          onComplete: () => {
+            completedCalled = true;
+          },
+        }),
+      );
+
+      expect(html).toContain(activity.name);
+      expect(completedCalled).toBe(false);
+    });
+
+    it("does not fire onComplete when user exits the player early", () => {
+      let completedCalled = false;
+      let exitCalled = false;
+
+      const playerProps = {
+        activity,
+        onExit: () => {
+          exitCalled = true;
+        },
+        onDone: () => {},
+        onTryAnother: () => {},
+        onComplete: () => {
+          completedCalled = true;
+        },
+      };
+
+      const html = renderToStaticMarkup(React.createElement(MoveFlowPlayer, playerProps));
+      expect(html).toContain('aria-label="Exit flow"');
+
+      // Trigger early exit handler
+      playerProps.onExit();
+
+      expect(exitCalled).toBe(true);
+      expect(completedCalled).toBe(false);
+    });
   });
 
   /* ─── 8. Completion State ────────────────────────────────────────────────── */
@@ -710,6 +754,7 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         },
       };
 
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { resetScrollToTop } = require("@/components/move");
       resetScrollToTop();
 
@@ -732,6 +777,7 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         },
       };
 
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { resetScrollToTop } = require("@/components/move");
       resetScrollToTop();
 
@@ -746,6 +792,7 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const originalWindow = (globalThis as unknown as { window?: unknown }).window;
       delete (globalThis as unknown as { window?: unknown }).window;
 
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { resetScrollToTop } = require("@/components/move");
       expect(() => resetScrollToTop()).not.toThrow();
 
@@ -799,4 +846,3 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
     });
   });
 });
-

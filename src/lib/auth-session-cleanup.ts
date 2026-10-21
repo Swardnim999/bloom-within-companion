@@ -22,6 +22,7 @@ import { clearLocalMoods } from "@/lib/mood-store";
 import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { clearConversationStore } from "@/lib/companion/conversation-store";
 import { clearLocalNourish, getNourishStorageKey } from "@/lib/nourish/nourish-store";
+import { clearLocalMoveSessions, MOVE_SESSIONS_STORAGE_KEY } from "@/lib/move/move-session-store";
 import { getLastKnownUserId, clearLastKnownUserId, setCachedUserId } from "@/lib/session";
 
 export const ACTIVE_USER_STORAGE_KEY = "bloom.active_user_id.v1";
@@ -35,6 +36,7 @@ export const PROTECTED_DATA_KEYS = [
   "bloom.water.byDay.v1",
   "bloom.onPeriod.byDay.v1",
   "bloom.settings.v1",
+  MOVE_SESSIONS_STORAGE_KEY,
 ] as const;
 
 /**
@@ -126,6 +128,7 @@ export function clearAllLocalUserData(targetUserId?: string | null): void {
   clearLocalDailyLogs();
   clearLocalMoods();
   clearLocalSymptoms();
+  clearLocalMoveSessions();
   clearConversationStore();
   clearLocalNourish(targetUserId || activeUserId);
   clearLastKnownUserId();

@@ -5,6 +5,7 @@ import {
   buildMoveContext,
   getActivityById,
   evaluateActivitySafety,
+  recordMoveSession,
 } from "@/lib/move";
 import { consumeMoveHandoff, peekMoveHandoff } from "@/lib/companion/move-handoff";
 import { useProfile } from "@/lib/profile-store";
@@ -222,6 +223,18 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
     resetScrollToTop();
   };
 
+  const handleFlowComplete = (
+    completedActivity: Activity,
+    sessionData: { durationSeconds: number },
+  ) => {
+    recordMoveSession({
+      activityId: completedActivity.id,
+      activityName: completedActivity.name,
+      category: completedActivity.category,
+      durationSeconds: sessionData.durationSeconds,
+    });
+  };
+
   return (
     <div className="relative min-h-screen overflow-x-clip text-foreground antialiased selection:bg-primary/20">
       {/* Ambient background glows matching global Bloom pages */}
@@ -267,6 +280,7 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
           onExit={handlePlayerExit}
           onDone={handleDoneFlow}
           onTryAnother={handleTryAnotherFlow}
+          onComplete={handleFlowComplete}
         />
       )}
 
