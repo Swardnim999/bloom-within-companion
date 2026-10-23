@@ -118,7 +118,11 @@ export type GetCycleHistoryPayload = z.infer<typeof getCycleHistoryPayloadSchema
 
 export const getWellnessSummaryPayloadSchema = z
   .object({
-    subtype: z.enum(["restful_day", "self_care", "criteria", "general"]).optional(),
+    subtype: z
+      .enum(["restful_day", "self_care", "criteria", "completed_movement", "general"])
+      .optional(),
+    dateKey: z.string().trim().optional(),
+    date: z.string().trim().optional(),
   })
   .strict();
 export type GetWellnessSummaryPayload = z.infer<typeof getWellnessSummaryPayloadSchema>;

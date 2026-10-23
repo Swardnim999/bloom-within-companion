@@ -337,6 +337,7 @@ function CompanionScreen() {
             activeContext,
             actionProposal: readProposal,
             clientCheckIn: {
+              clientDate: currentCtx.today.date,
               todayMood: currentCtx.today.mood?.key ?? null,
               todaySymptoms: currentCtx.today.symptoms.all,
               todayWaterGlasses: currentCtx.today.hydration.glasses,
@@ -346,6 +347,8 @@ function CompanionScreen() {
               restfulDaysCountPastMonth: currentCtx.patterns.restfulDaysCountPastMonth,
               onPeriod:
                 currentCtx.cycle.phase === "period" || currentCtx.cycle.phase === "predicted",
+              todayMovement: currentCtx.today.movement,
+              movementHistory: currentCtx.movementHistory,
             },
             clientNourish: currentCtx.nourish ?? null,
           },

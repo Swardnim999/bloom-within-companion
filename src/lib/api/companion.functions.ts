@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { buildCompanionContext, type CompanionContext } from "@/lib/companion/context";
+import {
+  buildCompanionContext,
+  normalizeDateKeyToISO,
+  resolveCompanionReferenceDate,
+  type CompanionContext,
+} from "@/lib/companion/context";
 import {
   mergeDailyRecords,
   deriveHistoricalContext,
@@ -84,6 +89,13 @@ export const companionInputSchema = z.object({
    */
   clientCheckIn: z
     .object({
+      clientDate: z
+        .string()
+        .trim()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be in canonical YYYY-MM-DD format")
+        .refine((val) => normalizeDateKeyToISO(val) === val, "Must be a valid calendar date")
+        .optional()
+        .nullable(),
       todayMood: z.string().nullable().optional(),
       todaySymptoms: z.array(z.string()).optional(),
       todayWaterGlasses: z.number().optional(),
@@ -92,6 +104,28 @@ export const companionInputSchema = z.object({
       isRestfulDay: z.boolean().optional(),
       restfulDaysCountPastMonth: z.number().optional(),
       onPeriod: z.boolean().optional(),
+      todayMovement: z
+        .object({
+          completedCount: z.number().int().min(0).max(50),
+          totalDurationMinutes: z.number().int().min(0).max(600),
+          sessions: z
+            .array(
+              z.object({
+                activityId: z.string().trim().min(1).max(100),
+                activityName: z.string().trim().min(1).max(150),
+                category: z.string().trim().max(50).optional(),
+                durationMinutes: z.number().int().min(1).max(180),
+                completedAt: z.number().int().positive(),
+              }),
+            )
+            .max(3),
+        })
+        .nullable()
+        .optional(),
+      movementHistory: z
+        .union([z.record(z.unknown()), z.array(z.unknown())])
+        .nullable()
+        .optional(),
     })
     .optional(),
   /**
@@ -200,9 +234,20 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       // Select ONLY: log_date, mood, symptoms, water_glasses, on_period
       // Do NOT select: notes, journal content, arbitrary profile fields, auth info.
       const now = new Date();
-      const thirtyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+      const { referenceDate, referenceDateISO: todayISO } = resolveCompanionReferenceDate(
+        data.clientCheckIn?.clientDate,
+        now,
+      );
+
+      const thirtyDaysAgo = new Date(
+        referenceDate.getFullYear(),
+        referenceDate.getMonth(),
+        referenceDate.getDate() - 35,
+        12,
+        0,
+        0,
+      );
       const thirtyDaysAgoISO = `${thirtyDaysAgo.getFullYear()}-${String(thirtyDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(thirtyDaysAgo.getDate()).padStart(2, "0")}`;
-      const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
       const serverDailyRecords: DailyRecordInput[] = [];
       if (supabase && userId) {
@@ -238,7 +283,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       /* 4. Derive Recent Patterns & Summaries */
       const derivedHistorical = deriveHistoricalContext(mergedDailyRecords, {
         periodDays: 30,
-        today: now,
+        today: referenceDate,
         profile: authoritativeProfile,
       });
 
@@ -247,7 +292,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       // Guarantees zero leakage of UUIDs, emails, auth tokens, passwords, sessions, DOB, notes, or journal entries.
       const sanitizedContext: CompanionContext = buildCompanionContext({
         profile: authoritativeProfile,
-        todayDate: now,
+        todayDate: referenceDate,
         todayMood: data.clientCheckIn?.todayMood,
         todaySymptoms: data.clientCheckIn?.todaySymptoms,
         todayWaterGlasses: data.clientCheckIn?.todayWaterGlasses,
@@ -255,6 +300,8 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         hydrationWeeklyAverage: data.clientCheckIn?.hydrationWeeklyAverage,
         isRestfulDay: data.clientCheckIn?.isRestfulDay,
         restfulDaysCountPastMonth: data.clientCheckIn?.restfulDaysCountPastMonth,
+        todayMovement: data.clientCheckIn?.todayMovement,
+        movementHistory: data.clientCheckIn?.movementHistory,
         historical: derivedHistorical,
         nourish: data.clientNourish ?? null,
       });

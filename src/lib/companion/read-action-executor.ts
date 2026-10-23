@@ -17,7 +17,12 @@
  */
 
 import type { DayKind } from "@/lib/cycle";
-import type { CompanionContext } from "./context";
+import {
+  type CompanionContext,
+  type CompanionTodayMovementContext,
+  normalizeDateKeyToISO,
+  getMovementHistoryWindow,
+} from "./context";
 import {
   type CompanionActionResult,
   type CompanionReadAction,
@@ -33,6 +38,7 @@ import {
   type ActivityCategory,
   type RecommendedActivitySummary,
 } from "@/lib/move";
+import { getCompletedMoveSessions, getLastMoveStorageError } from "@/lib/move/move-session-store";
 import {
   detectCyclePredictionSubtype,
   detectRecentPatternsSubtype,
@@ -41,6 +47,7 @@ import {
   detectCycleHistorySubtype,
   detectWellnessSubtype,
   detectRequestedDurationMinutes,
+  extractMovementQueryDate,
   type CyclePredictionSubtype,
   type RecentPatternsSubtype,
   type CycleHistorySubtype,
@@ -160,6 +167,7 @@ export type WellnessSummaryReadData = {
   isRestfulDay: boolean;
   subtype: WellnessSubtype;
   wellnessActivities: string[];
+  movement?: CompanionTodayMovementContext;
   qualifyingFactors: {
     hasRestfulMood: boolean;
     moodLabel: string | null;
@@ -170,6 +178,12 @@ export type WellnessSummaryReadData = {
     hasJournalEntry: boolean;
   };
   restfulDaysPastMonth: number;
+  targetDate?: string;
+  targetDateISO?: string | null;
+  isSpecificDurationQuery?: boolean;
+  isInvalidDate?: boolean;
+  isOutsideHistoryWindow?: boolean;
+  storageError?: string | null;
 };
 
 export type CompanionReadActionDataMap = {
@@ -492,15 +506,173 @@ function readCycleHistory(
   };
 }
 
+function resolveTargetMovementDate(
+  context: CompanionContext,
+  rawDateKey?: string | null,
+): { targetDate: string; targetDateISO: string | null; isInvalidDate: boolean } {
+  if (!rawDateKey || rawDateKey === "today") {
+    return {
+      targetDate: "today",
+      targetDateISO: context.today.date ?? null,
+      isInvalidDate: false,
+    };
+  }
+
+  if (rawDateKey === "yesterday") {
+    if (context.today.date) {
+      const parts = context.today.date.split("-").map(Number);
+      if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+        const [y, m, d] = parts;
+        const dObj = new Date(y, m - 1, d - 1, 12, 0, 0);
+        const yISO = `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, "0")}-${String(dObj.getDate()).padStart(2, "0")}`;
+        return {
+          targetDate: "yesterday",
+          targetDateISO: yISO,
+          isInvalidDate: false,
+        };
+      }
+    }
+    const now = new Date();
+    const dObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0, 0);
+    const yISO = `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, "0")}-${String(dObj.getDate()).padStart(2, "0")}`;
+    return {
+      targetDate: "yesterday",
+      targetDateISO: yISO,
+      isInvalidDate: false,
+    };
+  }
+
+  // Explicit calendar date
+  const normalized = normalizeDateKeyToISO(rawDateKey);
+  if (!normalized) {
+    return {
+      targetDate: rawDateKey,
+      targetDateISO: null,
+      isInvalidDate: true,
+    };
+  }
+
+  return {
+    targetDate: rawDateKey,
+    targetDateISO: normalized,
+    isInvalidDate: false,
+  };
+}
+
 function readWellnessSummary(
   context: CompanionContext,
   payload?: unknown,
   userMessage?: string,
 ): WellnessSummaryReadData {
   const { today } = context;
-  const typedPayload = payload as GetWellnessSummaryPayload | undefined;
+  const typedPayload = payload as
+    | (GetWellnessSummaryPayload & { dateKey?: string; date?: string })
+    | undefined;
   const subtype =
     typedPayload?.subtype ?? (userMessage ? detectWellnessSubtype(userMessage) : "general");
+
+  const rawDateKey =
+    typedPayload?.dateKey ??
+    typedPayload?.date ??
+    (userMessage ? extractMovementQueryDate(userMessage) : undefined);
+
+  const { targetDate, targetDateISO, isInvalidDate } = resolveTargetMovementDate(
+    context,
+    rawDateKey,
+  );
+
+  const isSpecificDurationQuery = Boolean(
+    userMessage &&
+    /\b(?:how\s+many\s+minutes|duration|how\s+long|how\s+much\s+time)\b/i.test(userMessage),
+  );
+
+  let movement: CompanionTodayMovementContext | undefined;
+  let storageError: string | null = null;
+  let isOutsideHistoryWindow = false;
+
+  let windowStartISO = "";
+  let windowEndISO = "";
+  if (context.today.date) {
+    const parts = context.today.date.split("-").map(Number);
+    if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+      const todayObj = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+      const w = getMovementHistoryWindow(todayObj);
+      windowStartISO = w.startDateISO;
+      windowEndISO = w.endDateISO;
+    }
+  }
+  if (!windowStartISO || !windowEndISO) {
+    const w = getMovementHistoryWindow(new Date());
+    windowStartISO = w.startDateISO;
+    windowEndISO = w.endDateISO;
+  }
+
+  if (isInvalidDate) {
+    movement = {
+      completedCount: 0,
+      totalDurationMinutes: 0,
+      sessions: [],
+    };
+  } else if (targetDateISO) {
+    if (targetDateISO < windowStartISO || targetDateISO > windowEndISO) {
+      isOutsideHistoryWindow = true;
+      movement = {
+        completedCount: 0,
+        totalDurationMinutes: 0,
+        sessions: [],
+      };
+    } else {
+      // 1. Check authoritative sanitized context
+      if (targetDateISO === context.today.date && context.today.movement) {
+        movement = context.today.movement;
+      } else if (context.movementHistory?.[targetDateISO]) {
+        movement = context.movementHistory[targetDateISO];
+      }
+
+      // 2. Query store directly if not present in context (client-side execution or test environment)
+      if (!movement) {
+        try {
+          const localSessions = getCompletedMoveSessions(targetDateISO);
+          storageError = getLastMoveStorageError();
+          if (localSessions.length > 0) {
+            const completedCount = localSessions.length;
+            const totalDurationMinutes = localSessions.reduce(
+              (acc, s) => acc + Math.max(1, Math.round(s.durationSeconds / 60)),
+              0,
+            );
+            const sessions = localSessions.slice(0, 3).map((s) => ({
+              activityId: s.activityId,
+              activityName: s.activityName,
+              category: s.category,
+              durationMinutes: Math.max(1, Math.round(s.durationSeconds / 60)),
+              completedAt: s.completedAt,
+              dateKey: s.dateKey,
+            }));
+            movement = {
+              completedCount,
+              totalDurationMinutes,
+              sessions,
+            };
+          } else {
+            movement = {
+              completedCount: 0,
+              totalDurationMinutes: 0,
+              sessions: [],
+            };
+          }
+        } catch {
+          storageError = "storage_access_error";
+          movement = {
+            completedCount: 0,
+            totalDurationMinutes: 0,
+            sessions: [],
+          };
+        }
+      }
+    }
+  } else {
+    movement = context.today.movement;
+  }
 
   const isRestfulDay = Boolean(today.selfCare.isRestfulDay);
   const rawActivities = today.selfCare.wellnessActivitiesLogged ?? today.symptoms.wellness ?? [];
@@ -530,6 +702,7 @@ function readWellnessSummary(
     isRestfulDay,
     subtype,
     wellnessActivities,
+    movement,
     qualifyingFactors: {
       hasRestfulMood,
       moodLabel,
@@ -540,6 +713,12 @@ function readWellnessSummary(
       hasJournalEntry,
     },
     restfulDaysPastMonth,
+    targetDate,
+    targetDateISO,
+    isSpecificDurationQuery,
+    isInvalidDate,
+    isOutsideHistoryWindow,
+    storageError,
   };
 }
 
@@ -1194,6 +1373,91 @@ export function formatReadActionResponse(
       const subtype =
         w.subtype ??
         (options?.userMessage ? detectWellnessSubtype(options.userMessage) : "general");
+
+      // 0. Completed movement query: "What movement did I complete today?", "Have I done any gentle movement today?"
+      if (subtype === "completed_movement") {
+        if (w.isInvalidDate) {
+          return "I couldn't recognize a valid calendar date in that request. Please share the date as YYYY-MM-DD so I can check your recorded movement. 🌿";
+        }
+
+        if (w.storageError) {
+          return "I ran into an issue reading your saved movement records from local storage. Your history may be unavailable right now. 🌿";
+        }
+
+        if (w.isOutsideHistoryWindow) {
+          const dateLabel = w.targetDateISO ?? w.targetDate;
+          return `I only have access to movement records from the past 30 days, so I can't check recorded movement for ${dateLabel}. 🌿`;
+        }
+
+        const mov = w.movement;
+        const isTargetYesterday = w.targetDate === "yesterday";
+        const isTargetExplicitDate = Boolean(
+          w.targetDate && w.targetDate !== "today" && w.targetDate !== "yesterday",
+        );
+
+        if (!mov || mov.completedCount === 0 || mov.sessions.length === 0) {
+          if (isTargetYesterday) {
+            if (w.isSpecificDurationQuery) {
+              return "No completed movement was recorded for yesterday (0 minutes). Take things gently! 🌿";
+            }
+            return "No completed Move & Flow sessions were recorded for yesterday. Take things gently and move whenever you feel ready. 🌿";
+          }
+          if (isTargetExplicitDate) {
+            const dateLabel = w.targetDateISO ?? w.targetDate;
+            if (w.isSpecificDurationQuery) {
+              return `No completed movement was recorded for ${dateLabel} (0 minutes). Take things gently! 🌿`;
+            }
+            return `No completed Move & Flow sessions were recorded for ${dateLabel}. Take things gently and move whenever you feel ready. 🌿`;
+          }
+
+          const hasGentleMovementTag = w.wellnessActivities.some((act) =>
+            act.toLowerCase().includes("movement"),
+          );
+          if (hasGentleMovementTag) {
+            return "No completed Move & Flow sessions are recorded for today. While you noted gentle movement in your daily check-in, no guided Move & Flow activities have been completed. 🌿";
+          }
+          return "No completed Move & Flow sessions are recorded for today. Take things gently and move whenever you feel ready. 🌿";
+        }
+
+        if (mov.completedCount === 1) {
+          const s = mov.sessions[0];
+          const durWord = s.durationMinutes === 1 ? "1 minute" : `${s.durationMinutes} minutes`;
+          if (isTargetYesterday) {
+            if (w.isSpecificDurationQuery) {
+              return `Yesterday you completed ${durWord} of movement (${s.activityName}). 🌸`;
+            }
+            return `Yesterday you completed ${s.activityName} (${durWord}). A little intentional care goes a long way. 🌸`;
+          }
+          if (isTargetExplicitDate) {
+            const dateLabel = w.targetDateISO ?? w.targetDate;
+            if (w.isSpecificDurationQuery) {
+              return `On ${dateLabel}, you completed ${durWord} of movement (${s.activityName}). 🌸`;
+            }
+            return `On ${dateLabel}, you completed ${s.activityName} (${durWord}). A little intentional care goes a long way. 🌸`;
+          }
+          if (w.isSpecificDurationQuery) {
+            return `Today you completed ${durWord} of movement (${s.activityName}). 🌸`;
+          }
+          return `Today you completed ${s.activityName} (${durWord}). A little intentional care goes a long way. 🌸`;
+        }
+
+        const sessionLines = mov.sessions.slice(0, 3).map((s) => {
+          const durWord = s.durationMinutes === 1 ? "1 minute" : `${s.durationMinutes} minutes`;
+          return `• ${s.activityName} (${durWord})`;
+        });
+        const countWord = `${mov.completedCount} movement sessions`;
+        const totalDurWord =
+          mov.totalDurationMinutes === 1 ? "1 minute" : `${mov.totalDurationMinutes} minutes`;
+
+        if (isTargetYesterday) {
+          return `Yesterday you completed ${countWord} (${totalDurWord} total):\n${sessionLines.join("\n")}\n\nA wonderful way to care for your rhythm. 🌸`;
+        }
+        if (isTargetExplicitDate) {
+          const dateLabel = w.targetDateISO ?? w.targetDate;
+          return `On ${dateLabel}, you completed ${countWord} (${totalDurWord} total):\n${sessionLines.join("\n")}\n\nA wonderful way to care for your rhythm. 🌸`;
+        }
+        return `Today you've completed ${countWord} (${totalDurWord} total):\n${sessionLines.join("\n")}\n\nA wonderful way to care for your rhythm today. 🌸`;
+      }
 
       // 1. Specific self-care query: "What self-care did I log today?", "Did I log any self-care today?"
       if (subtype === "self_care") {

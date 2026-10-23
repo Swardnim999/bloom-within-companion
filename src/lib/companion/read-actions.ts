@@ -205,12 +205,41 @@ export function detectCycleHistorySubtype(message: string): CycleHistorySubtype 
   return "general";
 }
 
-export type WellnessSubtype = "restful_day" | "self_care" | "criteria" | "general";
+export type WellnessSubtype =
+  | "restful_day"
+  | "self_care"
+  | "criteria"
+  | "completed_movement"
+  | "general";
+
+export function extractMovementQueryDate(message: string): string | null {
+  const lower = message.toLowerCase();
+  const dateMatch = lower.match(/\b(\d{4}-\d{1,2}-\d{1,2})\b/);
+  if (dateMatch) {
+    return dateMatch[1];
+  }
+  if (/\byesterday\b/i.test(lower)) {
+    return "yesterday";
+  }
+  if (/\btoday\b/i.test(lower)) {
+    return "today";
+  }
+  return null;
+}
 
 export function detectWellnessSubtype(message: string): WellnessSubtype {
   const lower = message.toLowerCase();
 
-  // 1. Criteria / why it is restful
+  // 1. Completed movement inquiries
+  if (
+    /\b(?:what\s+(?:movement|exercise|workout|activity|flow|stretch|yoga)\s+did\s+i\s+(?:do|complete|finish|log|track)|what\s+did\s+i\s+(?:complete|finish|do)\s+in\s+(?:move|move\s+&\s+flow)|which\s+(?:activity|movement|flow|stretch|workout)\s+did\s+i\s+(?:finish|complete|do)|how\s+much\s+(?:movement|exercise|workout|stretching|yoga)\s+(?:have|did)\s+i\s+(?:done|do)|how\s+many\s+minutes\s+(?:of\s+(?:movement|exercise|workout|stretching|yoga)\s+)?(?:did\s+i|have\s+i)|have\s+i\s+done\s+any\s+(?:gentle\s+)?(?:movement|exercise|workout|stretching|yoga|flow|activity)|did\s+i\s+(?:do|complete|finish|log)\s+(?:any\s+|a\s+|an\s+)?(?:gentle\s+)?(?:movement|exercise|workout|stretching|yoga|flow|activity)|did\s+i\s+(?:exercise|work\s+out)|completed\s+movement|movement\s+completed|movement\s+sessions?)\b/i.test(
+      lower,
+    )
+  ) {
+    return "completed_movement";
+  }
+
+  // 2. Criteria / why it is restful
   if (
     /\b(?:what\s+(?:made|makes)\s+today\s+(?:a\s+)?restful|why\s+is\s+today\s+(?:considered\s+|a\s+)?restful|how\s+is\s+today\s+(?:a\s+)?restful|what\s+are\s+the\s+criteria\s+for\s+a\s+restful\s+day)\b/.test(
       lower,
@@ -219,7 +248,7 @@ export function detectWellnessSubtype(message: string): WellnessSubtype {
     return "criteria";
   }
 
-  // 2. Self-care activities today
+  // 3. Self-care activities today
   if (
     /\b(?:self-care|self\s+care|wellness\s+activities|wellness\s+habits|wellness\s+check-?ins?)\b/.test(
       lower,
@@ -228,7 +257,7 @@ export function detectWellnessSubtype(message: string): WellnessSubtype {
     return "self_care";
   }
 
-  // 3. Restful day status
+  // 4. Restful day status
   if (
     /\b(?:is\s+today\s+(?:a\s+)?restful\s+day|did\s+i\s+have\s+a\s+restful\s+day|was\s+today\s+(?:a\s+)?restful\s+day|is\s+today\s+considered\s+restful|did\s+i\s+log\s+a\s+restful\s+day)\b/.test(
       lower,
@@ -459,6 +488,9 @@ const READ_PATTERNS: ReadPatternConfig[] = [
         `|${PREFIX}what\\s+wellness(?:\\s+(?:activities|habits))?\\s+(?:have|did)\\s+i\\s+(?:track(?:ed)?|log(?:ged)?)(?:\\s+today)?$` +
         // "Show my self-care for today", "Show today's self-care", "What is my self-care today?", "How is my self-care today?", "Show my wellness summary for today", "How is my wellness today?"
         `|${PREFIX}(?:(?:show(?:\\s+me)?|view)\\s+(?:my\\s+)?(?:self-care|self\\s+care|wellness(?:\\s+summary)?)(?:\\s+(?:for\\s+)?today)?|show\\s+today(?:'s)?\\s+(?:self-care|self\\s+care|wellness(?:\\s+summary)?)|what(?:'s|\\s+is)?\\s+my\\s+(?:self-care|self\\s+care|wellness(?:\\s+summary)?)(?:\\s+today)?|how\\s+is\\s+my\\s+(?:self-care|self\\s+care|wellness)(?:\\s+today)?)$` +
+        // Completed movement today or historical date:
+        // "What movement did I complete today?", "What movement did I complete yesterday?", "Did I exercise yesterday?", "What movement did I complete on 2026-10-22?", "How many minutes of movement did I complete yesterday?"
+        `|${PREFIX}(?:what\\s+(?:movement|exercise|workout|activity|flow|stretch|yoga)\\s+(?:did|have)\\s+i\\s+(?:complete(?:d)?|finish(?:ed)?|do|done|log(?:ged)?|track(?:ed)?)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|what\\s+did\\s+i\\s+(?:complete|finish|do)\\s+in\\s+(?:move\\s+(?:&|and)\\s+flow|move)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|(?:have|did)\\s+i\\s+(?:done|do|complete(?:d)?|finish(?:ed)?|log(?:ged)?)\\s+(?:any\\s+|a\\s+|an\\s+)?(?:gentle\\s+)?(?:movement|exercise|workout|stretching|yoga|flow|activity)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|did\\s+i\\s+(?:exercise|work\\s+out)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|how\\s+many\\s+minutes(?:\\s+of\\s+(?:movement|exercise|workout|stretching|yoga|flow))?\\s+(?:did|have)\\s+i\\s+(?:complete(?:d)?|finish(?:ed)?|do|done|log(?:ged)?)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|which\\s+(?:activity|movement|flow|stretch|workout)\\s+did\\s+i\\s+(?:finish|complete|do)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|how\\s+much\\s+(?:movement|exercise|workout|stretching|yoga)\\s+(?:have|did)\\s+i\\s+(?:done|do)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?|(?:show|what(?:'s|\\s+is)?)\\s+(?:me\\s+)?(?:my\\s+)?completed\\s+(?:movement|exercises?|workouts?|flows?|activities)(?:\\s+(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{1,2}-\\d{1,2}))?)$` +
         `)`,
       "i",
     ),
@@ -469,23 +501,23 @@ const READ_PATTERNS: ReadPatternConfig[] = [
     action: "get_move_recommendations",
     regex: new RegExp(
       `(?:` +
-        // 1. "Recommend/Suggest (me/some/a) [modifiers] [duration] movement/exercise/workout/yoga/stretch..."
-        // e.g. "Recommend a gentle movement for today", "Suggest a 10-minute stretch", "Can you suggest a stretch?"
-        `${PREFIX}(?:recommend|suggest)(?:\\s+(?:me|some|a|an))?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|routine|routines|ideas?|for\\s+today|today))?(?:\\s+for\\s+[a-z\\s]+)?$` +
-        // 2. "What/Which [movement/exercise/workout/yoga/stretch] (do you recommend / should I do / is good / best)..."
+        // 1. "Recommend/Suggest (me/some/a) [modifiers] [duration] movement/exercise/workout/yoga/stretch/flow..."
+        // e.g. "Recommend a gentle movement for today", "Suggest a 10-minute stretch", "Can you suggest a stretch?", "Suggest a gentle flow"
+        `${PREFIX}(?:recommend|suggest)(?:\\s+(?:me|some|a|an))?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility|flow|flows)(?:\\s+(?:recommendations?|routine|routines|ideas?|for\\s+today|today))?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        // 2. "What/Which [movement/exercise/workout/yoga/stretch/flow] (do you recommend / should I do / is good / best)..."
         // e.g. "What exercises do you recommend?", "What movement should I do today?", "What stretches do you recommend?"
-        `|${PREFIX}(?:what|which)(?:'s|\\s+is|\\s+are)?(?:\\s+some)?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|routine|routines|ideas?))?(?:\\s+(?:do\\s+you\\s+recommend|should\\s+i\\s+do|can\\s+i\\s+do|would\\s+be\\s+good|is\\s+good|are\\s+good|is\\s+best|are\\s+best|is\\s+recommended|are\\s+recommended)(?:\\s+for\\s+today|\\s+today)?)?(?:\\s+for\\s+[a-z\\s]+)?$` +
-        // 3. "Show/Give me (some/a/an) [modifiers] [duration] movement/exercise/workout/yoga/stretch..."
+        `|${PREFIX}(?:what|which)(?:'s|\\s+is|\\s+are)?(?:\\s+some)?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility|flow|flows)(?:\\s+(?:recommendations?|routine|routines|ideas?))?(?:\\s+(?:do\\s+you\\s+recommend|should\\s+i\\s+do|can\\s+i\\s+do|would\\s+be\\s+good|is\\s+good|are\\s+good|is\\s+best|are\\s+best|is\\s+recommended|are\\s+recommended)(?:\\s+for\\s+today|\\s+today)?)?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        // 3. "Show/Give me (some/a/an) [modifiers] [duration] movement/exercise/workout/yoga/stretch/flow..."
         // e.g. "Give me an evening stretch", "Give me a 10-minute stretch", "Show me a gentle movement"
-        `|${PREFIX}(?:show|give)(?:\\s+me)?(?:\\s+(?:some|a|an))?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|ideas?|routine|for\\s+today|today))?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        `|${PREFIX}(?:show|give)(?:\\s+me)?(?:\\s+(?:some|a|an))?(?:\\s+(?:gentle|evening|morning|bedtime|restful|light|quick|good|short|calm|daily|today's|supportive))?(?:[-\\s]*\\d+[-\\s]*(?:min|mins|minute|minutes?))?\\s+(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility|flow|flows)(?:\\s+(?:recommendations?|ideas?|routine|for\\s+today|today))?(?:\\s+for\\s+[a-z\\s]+)?$` +
         // 4. Target area / Focus phrase + movement noun
         // e.g. "Neck and shoulder stretch", "Lower back stretch", "Hip mobility", "Evening stretch"
-        `|^(?:please\\s+)?(?:(?:neck(?:\\s+(?:and|&)\\s+shoulder(?:s)?)?|shoulder(?:s)?|back|lower\\s+back|hip(?:s)?|leg(?:s)?|spine|chest|ankle(?:s)?|cramp(?:s)?|period|evening|morning|bedtime|restful|gentle|quick|daily)\\s+)+(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)(?:\\s+(?:recommendations?|for\\s+today|today|routine))?$` +
+        `|^(?:please\\s+)?(?:(?:neck(?:\\s+(?:and|&)\\s+shoulder(?:s)?)?|shoulder(?:s)?|back|lower\\s+back|hip(?:s)?|leg(?:s)?|spine|chest|ankle(?:s)?|cramp(?:s)?|period|evening|morning|bedtime|restful|gentle|quick|daily)\\s+)+(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility|flow|flows)(?:\\s+(?:recommendations?|for\\s+today|today|routine))?$` +
         // 5. Standalone recommendations requests
         // e.g. "Movement recommendations for today", "Exercise recommendations", "Do you have any movement recommendations?"
-        `|${PREFIX}(?:do\\s+you\\s+have\\s+(?:any\\s+)?)?(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility)\\s+recommendations?(?:\\s+for\\s+today)?(?:\\s+for\\s+[a-z\\s]+)?$` +
+        `|${PREFIX}(?:do\\s+you\\s+have\\s+(?:any\\s+)?)?(?:gentle\\s+)?(?:movement|movements|exercise|exercises|workout|workouts|yoga|stretch|stretches|stretching|mobility|flow|flows)\\s+recommendations?(?:\\s+for\\s+today)?(?:\\s+for\\s+[a-z\\s]+)?$` +
         // 6. "What should I do for exercise / movement today?"
-        `|${PREFIX}what\\s+(?:should\\s+i\\s+do|can\\s+i\\s+do|do\\s+you\\s+recommend)\\s+(?:for\\s+)?(?:movement|exercise|workout|working\\s+out|stretching|yoga)(?:\\s+today)?$` +
+        `|${PREFIX}what\\s+(?:should\\s+i\\s+do|can\\s+i\\s+do|do\\s+you\\s+recommend)\\s+(?:for\\s+)?(?:movement|exercise|workout|working\\s+out|stretching|yoga|flow)(?:\\s+today)?$` +
         `)`,
       "i",
     ),
@@ -568,7 +600,11 @@ export function matchReadActionIntent(message: unknown): CompanionActionProposal
           payload = { subtype };
         } else if (action === "get_wellness_summary") {
           const subtype = detectWellnessSubtype(cleaned);
-          payload = { subtype };
+          const dateKey = extractMovementQueryDate(cleaned);
+          payload = {
+            subtype,
+            ...(dateKey ? { dateKey } : {}),
+          };
         } else if (action === "get_move_recommendations") {
           const category = detectMoveCategory(cleaned);
           const durationMinutes = detectRequestedDurationMinutes(cleaned);
@@ -622,7 +658,7 @@ export function matchReadActionIntent(message: unknown): CompanionActionProposal
 export function isMovementRecommendationRequest(cleaned: string): boolean {
   // 1. Must contain a movement noun
   if (
-    !/\b(?:exercise|exercises|workout|workouts|stretch|stretches|stretching|movement|movements|mobility|yoga|pilates)\b/i.test(
+    !/\b(?:exercise|exercises|workout|workouts|stretch|stretches|stretching|movement|movements|mobility|yoga|pilates|flow|flows)\b/i.test(
       cleaned,
     )
   ) {
@@ -643,6 +679,20 @@ export function isMovementRecommendationRequest(cleaned: string): boolean {
     /^(?:please\s+)?(?:log|record|track|save|add)\b/i.test(cleaned) ||
     /\b(?:i\s+logged|i\s+tracked|i\s+did|i\s+completed|i\s+finished)\b/i.test(cleaned)
   ) {
+    return false;
+  }
+
+  // 3b. Must NOT be inquiring about past or completed movement activities
+  if (
+    /\b(?:did\s+i\s+(?:do|log|track|complete|finish|exercise|work\s+out)|have\s+i\s+(?:done|logged|tracked|completed|finished|exercised|worked\s+out)|what\s+(?:movement|exercise|workout|activity|flow|stretch|yoga)\s+did\s+i\s+(?:do|log|track|complete|finish)|what\s+did\s+i\s+(?:complete|finish|do)\s+in\s+(?:move|move\s+&\s+flow)|which\s+(?:activity|movement|flow|stretch|workout)\s+did\s+i\s+(?:finish|complete|do)|how\s+much\s+(?:movement|exercise|workout|stretching|yoga)\s+(?:have|did)\s+i\s+(?:done|do)|how\s+many\s+minutes\s+(?:of\s+(?:movement|exercise|workout|stretching|yoga)\s+)?(?:did\s+i|have\s+i)|how\s+many\s+(?:movement|flow|workout|exercise)\s+sessions?\s+have\s+i\s+(?:done|completed)|completed\s+movement|movement\s+completed|completed\s+(?:flow|flows|activity|activities|workout|session|sessions))\b/i.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+
+  // 3c. Must NOT contain historical date indicators in exercise/movement contexts
+  if (/\b(?:yesterday|\d{4}-\d{1,2}-\d{1,2})\b/i.test(cleaned)) {
     return false;
   }
 

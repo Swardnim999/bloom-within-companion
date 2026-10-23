@@ -4,6 +4,8 @@ import {
   type RawCompanionSources,
   type CompanionPhaseInsight,
   buildCompanionContext,
+  getMovementHistoryWindow,
+  normalizeDateKeyToISO,
 } from "./context";
 import { deriveHistoricalContext, type DailyRecordInput } from "./historical-context";
 import { readProfile, derive, type DerivedProfile } from "@/lib/profile-store";
@@ -19,6 +21,11 @@ import {
   getMealSwaps as getNourishMealSwaps,
   NOURISH_EVENT,
 } from "@/lib/nourish/nourish-store";
+import {
+  getCompletedMoveSessions,
+  readAllMoveSessions,
+  MOVE_SESSIONS_EVENT,
+} from "@/lib/move/move-session-store";
 import { getCachedUserId } from "@/lib/session";
 
 const WATER_KEY = "bloom.water.byDay.v1";
@@ -30,6 +37,7 @@ const STORE_EVENTS = [
   "bloom-water-change",
   "bloom-period-change",
   "bloom-journal-change",
+  MOVE_SESSIONS_EVENT,
   NOURISH_EVENT,
 ] as const;
 
@@ -186,6 +194,28 @@ export function readCurrentCompanionContext(options?: {
   const nourishPlan = getNourishTodayPlan(dateKey, effectiveUserId);
   const nourishSwaps = getNourishMealSwaps(dateKey, effectiveUserId);
 
+  const moveSessions = getCompletedMoveSessions(dateKey);
+  const completedCount = moveSessions.length;
+  const totalDurationMinutes = moveSessions.reduce((acc, s) => {
+    return acc + Math.max(1, Math.round(s.durationSeconds / 60));
+  }, 0);
+  const sessionSummaries = moveSessions.slice(0, 3).map((s) => ({
+    activityId: s.activityId,
+    activityName: s.activityName,
+    category: s.category,
+    durationMinutes: Math.max(1, Math.round(s.durationSeconds / 60)),
+    completedAt: s.completedAt,
+    dateKey: s.dateKey,
+  }));
+
+  const allMoveSessions = readAllMoveSessions();
+  const { startDateISO: moveWindowStart, endDateISO: moveWindowEnd } =
+    getMovementHistoryWindow(targetDate);
+  const boundedMoveSessions = allMoveSessions.filter((s) => {
+    const sISO = normalizeDateKeyToISO(s.dateKey);
+    return Boolean(sISO && sISO >= moveWindowStart && sISO <= moveWindowEnd);
+  });
+
   const sources: RawCompanionSources = {
     profile: derived,
     todayDate: targetDate,
@@ -196,6 +226,12 @@ export function readCurrentCompanionContext(options?: {
     hydrationWeeklyAverage: hydrationStats.hasData ? hydrationStats.weeklyAverage : null,
     isRestfulDay,
     restfulDaysCountPastMonth: restfulDays.length,
+    todayMovement: {
+      completedCount,
+      totalDurationMinutes,
+      sessions: sessionSummaries,
+    },
+    movementHistory: boundedMoveSessions,
     phaseInsight,
     allPhaseInsights,
     historical,

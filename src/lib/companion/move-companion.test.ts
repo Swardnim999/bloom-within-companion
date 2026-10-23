@@ -16,8 +16,20 @@ import {
   executeCompanionReadAction,
   formatReadActionResponse,
   type MoveRecommendationsReadData,
+  type WellnessSummaryReadData,
 } from "./read-action-executor";
-import { buildCompanionContext } from "./context";
+import {
+  buildCompanionContext,
+  getMovementHistoryWindow,
+  resolveCompanionReferenceDate,
+} from "./context";
+import { companionInputSchema } from "@/lib/api/companion.functions";
+import { readCurrentCompanionContext } from "./client-context";
+import {
+  readAllMoveSessions,
+  recordMoveSession,
+  clearLocalMoveSessions,
+} from "@/lib/move/move-session-store";
 import {
   buildMoveContextFromCompanionContext,
   MOVE_ACTIVITY_CATALOG,
@@ -743,6 +755,928 @@ describe("Bloom Companion × Move & Flow Integration (Phase 1)", () => {
         expect(topRec.id).toBe("move-crescent-side-stretch");
         expect(topRec.name).toBe("Standing Crescent Side Bend");
         expect(topRec.matchReasons).not.toContain("Calming unwind");
+      }
+    });
+  });
+
+  /* ─── 11. Phase 4: Companion Awareness of Completed Movement ─────────── */
+  describe("11. Phase 4: Companion Awareness of Completed Movement & Intent Routing", () => {
+    const pastMovementQueries = [
+      "What movement did I complete today?",
+      "Have I done any gentle movement today?",
+      "Which activity did I finish?",
+      "How much movement have I done today?",
+      "What movement did I do today?",
+      "Did I complete any movement today?",
+      "Did I finish a flow today?",
+      "Did I finish any activity today?",
+      "What did I complete in Move & Flow today?",
+      "Show my completed movement today",
+    ];
+
+    it("routes past-movement questions to get_wellness_summary with subtype completed_movement", () => {
+      for (const query of pastMovementQueries) {
+        const proposal = matchReadActionIntent(query);
+        expect(proposal).not.toBeNull();
+        expect(proposal?.action).toBe("get_wellness_summary");
+        expect((proposal?.payload as { subtype?: string })?.subtype).toBe("completed_movement");
+      }
+    });
+
+    it("NEVER hijacks past-movement questions into new movement recommendations", () => {
+      for (const query of pastMovementQueries) {
+        expect(isMovementRecommendationRequest(query)).toBe(false);
+        const proposal = matchReadActionIntent(query);
+        expect(proposal?.action).not.toBe("get_move_recommendations");
+      }
+    });
+
+    it("continues routing new recommendation requests to get_move_recommendations", () => {
+      const recQueries = [
+        "Recommend a gentle stretch",
+        "Suggest a gentle flow",
+        "What movement should I do today?",
+        "Recommend some exercises for cramps",
+        "What stretches should I do today?",
+      ];
+
+      for (const query of recQueries) {
+        expect(isMovementRecommendationRequest(query)).toBe(true);
+        const proposal = matchReadActionIntent(query);
+        expect(proposal).not.toBeNull();
+        expect(proposal?.action).toBe("get_move_recommendations");
+      }
+    });
+
+    it("truthfully reports 0 completed sessions when none exist", () => {
+      const ctx = buildCompanionContext({
+        todayMovement: {
+          completedCount: 0,
+          totalDurationMinutes: 0,
+          sessions: [],
+        },
+      });
+
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: "What movement did I complete today?",
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage: "What movement did I complete today?",
+        });
+        expect(reply).toContain("No completed Move & Flow sessions are recorded for today.");
+      }
+    });
+
+    it("does not confuse the general 'gentle movement' wellness tag with a completed session", () => {
+      const ctx = buildCompanionContext({
+        todaySymptoms: ["gentle movement", "warm bath"],
+        todayMovement: {
+          completedCount: 0,
+          totalDurationMinutes: 0,
+          sessions: [],
+        },
+      });
+
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: "What movement did I complete today?",
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage: "What movement did I complete today?",
+        });
+        expect(reply).toContain("No completed Move & Flow sessions are recorded for today.");
+        expect(reply).toContain("While you noted gentle movement in your daily check-in");
+        expect(reply).toContain("no guided Move & Flow activities have been completed");
+      }
+    });
+
+    it("truthfully summarizes a single completed session with canonical name and recorded duration", () => {
+      const today = new Date();
+      const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+      const ctx = buildCompanionContext({
+        todayDate: today,
+        todayMovement: {
+          completedCount: 1,
+          totalDurationMinutes: 5,
+          sessions: [
+            {
+              activityId: "move-neck-shoulder-unwind",
+              activityName: "Neck & Shoulder Gentle Unwind",
+              category: "stretching",
+              durationMinutes: 5,
+              completedAt: Date.now(),
+              dateKey: todayISO,
+            },
+          ],
+        },
+      });
+
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: "What movement did I complete today?",
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage: "What movement did I complete today?",
+        });
+        expect(reply).toContain("Neck & Shoulder Gentle Unwind");
+        expect(reply).toContain("5 minutes");
+        expect(reply).not.toContain("0 completed");
+      }
+    });
+
+    it("truthfully summarizes multiple completed sessions (at most three) with concise total duration", () => {
+      const today = new Date();
+      const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+      const ctx = buildCompanionContext({
+        todayDate: today,
+        todayMovement: {
+          completedCount: 2,
+          totalDurationMinutes: 15,
+          sessions: [
+            {
+              activityId: "move-neck-shoulder-unwind",
+              activityName: "Neck & Shoulder Gentle Unwind",
+              category: "stretching",
+              durationMinutes: 5,
+              completedAt: Date.now() - 3000,
+              dateKey: todayISO,
+            },
+            {
+              activityId: "move-evening-restorative",
+              activityName: "Evening Restorative Flow",
+              category: "yoga",
+              durationMinutes: 10,
+              completedAt: Date.now() - 1000,
+              dateKey: todayISO,
+            },
+          ],
+        },
+      });
+
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: "How much movement have I done today?",
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage: "How much movement have I done today?",
+        });
+        expect(reply).toContain("2 movement sessions (15 minutes total)");
+        expect(reply).toContain("Neck & Shoulder Gentle Unwind (5 minutes)");
+        expect(reply).toContain("Evening Restorative Flow (10 minutes)");
+      }
+    });
+
+    it("caps session list at 3 when more than 3 sessions exist while preserving total count", () => {
+      const today = new Date();
+      const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+      const ctx = buildCompanionContext({
+        todayDate: today,
+        todayMovement: {
+          completedCount: 4,
+          totalDurationMinutes: 30,
+          sessions: [
+            {
+              activityId: "move-neck-shoulder-unwind",
+              activityName: "Neck & Shoulder Gentle Unwind",
+              durationMinutes: 5,
+              completedAt: Date.now() - 4000,
+              dateKey: todayISO,
+            },
+            {
+              activityId: "move-evening-restorative",
+              activityName: "Evening Restorative Flow",
+              durationMinutes: 10,
+              completedAt: Date.now() - 3000,
+              dateKey: todayISO,
+            },
+            {
+              activityId: "move-crescent-side-stretch",
+              activityName: "Standing Crescent Side Bend",
+              durationMinutes: 5,
+              completedAt: Date.now() - 2000,
+              dateKey: todayISO,
+            },
+            {
+              activityId: "move-pelvic-tilt",
+              activityName: "Gentle Pelvic Tilts",
+              durationMinutes: 10,
+              completedAt: Date.now() - 1000,
+              dateKey: todayISO,
+            },
+          ],
+        },
+      });
+
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: "What movement did I complete today?",
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage: "What movement did I complete today?",
+        });
+        expect(reply).toContain("4 movement sessions (30 minutes total)");
+        const bulletCount = (reply.match(/•/g) || []).length;
+        expect(bulletCount).toBe(3);
+      }
+    });
+  });
+
+  /* ─── 12. Phase 5: Historical Movement Retrieval ──────────────────────── */
+  describe("12. Phase 5: Historical Movement Retrieval", () => {
+    const testDate = new Date("2026-10-23T12:00:00");
+    const todayISO = "2026-10-23";
+    const yesterdayISO = "2026-10-22";
+
+    it("deterministically routes historical and duration movement questions to get_wellness_summary", () => {
+      const queries = [
+        { msg: "What movement did I complete today?", expectedDate: "today" },
+        { msg: "What movement did I complete yesterday?", expectedDate: "yesterday" },
+        { msg: "Did I exercise yesterday?", expectedDate: "yesterday" },
+        { msg: "What movement did I complete on 2026-10-22?", expectedDate: "2026-10-22" },
+        {
+          msg: "How many minutes of movement did I complete yesterday?",
+          expectedDate: "yesterday",
+        },
+        { msg: "What movement did I complete on 2026-9-5?", expectedDate: "2026-9-5" },
+      ];
+
+      for (const { msg, expectedDate } of queries) {
+        const proposal = matchReadActionIntent(msg);
+        expect(proposal).not.toBeNull();
+        expect(proposal?.action).toBe("get_wellness_summary");
+        const payload = proposal?.payload as { subtype?: string; dateKey?: string } | undefined;
+        expect(payload?.subtype).toBe("completed_movement");
+        expect(payload?.dateKey).toBe(expectedDate);
+      }
+    });
+
+    it("strictly prevents historical movement questions from triggering exercise recommendations", () => {
+      const historicalQueries = [
+        "Did I exercise yesterday?",
+        "What movement did I complete yesterday?",
+        "How many minutes of movement did I complete yesterday?",
+        "What movement did I complete on 2026-10-22?",
+        "What movement did I complete on 2026-9-5?",
+      ];
+
+      for (const q of historicalQueries) {
+        expect(isMovementRecommendationRequest(q)).toBe(false);
+        const proposal = matchReadActionIntent(q);
+        expect(proposal?.action).not.toBe("get_move_recommendations");
+      }
+    });
+
+    it("truthfully retrieves yesterday's single completed session", () => {
+      const ctx = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [
+          {
+            id: "sess-yest-1",
+            activityId: "move-morning-energy",
+            activityName: "Morning Energy Flow",
+            category: "gentle_movement",
+            durationSeconds: 600,
+            completedAt: Date.now() - 86400000,
+            dateKey: yesterdayISO,
+          },
+        ],
+      });
+
+      const userMessage = "What movement did I complete yesterday?";
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const data = execResult.data as WellnessSummaryReadData;
+        expect(data.targetDate).toBe("yesterday");
+        expect(data.targetDateISO).toBe(yesterdayISO);
+        expect(data.movement?.completedCount).toBe(1);
+        expect(data.movement?.totalDurationMinutes).toBe(10);
+
+        const reply = formatReadActionResponse("get_wellness_summary", data, { userMessage });
+        expect(reply).toContain("Yesterday you completed Morning Energy Flow (10 minutes)");
+        expect(reply).not.toContain("Today");
+      }
+    });
+
+    it("truthfully retrieves multiple completed sessions for yesterday with duration totals", () => {
+      const ctx = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [
+          {
+            id: "sess-yest-1",
+            activityId: "move-morning-energy",
+            activityName: "Morning Energy Flow",
+            durationSeconds: 600,
+            completedAt: Date.now() - 86400000,
+            dateKey: yesterdayISO,
+          },
+          {
+            id: "sess-yest-2",
+            activityId: "move-neck-shoulder-unwind",
+            activityName: "Neck & Shoulder Gentle Unwind",
+            durationSeconds: 300,
+            completedAt: Date.now() - 86000000,
+            dateKey: yesterdayISO,
+          },
+        ],
+      });
+
+      const userMessage = "What movement did I complete yesterday?";
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const data = execResult.data as WellnessSummaryReadData;
+        expect(data.movement?.completedCount).toBe(2);
+        expect(data.movement?.totalDurationMinutes).toBe(15);
+
+        const reply = formatReadActionResponse("get_wellness_summary", data, { userMessage });
+        expect(reply).toContain("Yesterday you completed 2 movement sessions (15 minutes total)");
+        expect(reply).toContain("Morning Energy Flow (10 minutes)");
+        expect(reply).toContain("Neck & Shoulder Gentle Unwind (5 minutes)");
+      }
+    });
+
+    it("truthfully reports 0 completed sessions when yesterday had no recorded movement", () => {
+      const ctx = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [],
+      });
+
+      const userMessage = "Did I exercise yesterday?";
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage,
+        });
+        expect(reply).toBe(
+          "No completed Move & Flow sessions were recorded for yesterday. Take things gently and move whenever you feel ready. 🌿",
+        );
+      }
+    });
+
+    it("honestly answers specific duration queries for yesterday with exact recorded minutes", () => {
+      const ctxWithSessions = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [
+          {
+            id: "sess-1",
+            activityId: "move-cat-cow",
+            activityName: "Gentle Cat-Cow Flow",
+            durationSeconds: 900,
+            completedAt: Date.now() - 86400000,
+            dateKey: yesterdayISO,
+          },
+        ],
+      });
+
+      const durMsg = "How many minutes of movement did I complete yesterday?";
+      const exec1 = executeCompanionReadAction("get_wellness_summary", ctxWithSessions, {
+        userMessage: durMsg,
+      });
+      expect(exec1.status).toBe("success");
+      if (exec1.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", exec1.data, {
+          userMessage: durMsg,
+        });
+        expect(reply).toContain(
+          "Yesterday you completed 15 minutes of movement (Gentle Cat-Cow Flow)",
+        );
+      }
+
+      // 0 minutes case
+      const ctxEmpty = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [],
+      });
+      const exec0 = executeCompanionReadAction("get_wellness_summary", ctxEmpty, {
+        userMessage: durMsg,
+      });
+      expect(exec0.status).toBe("success");
+      if (exec0.status === "success") {
+        const reply0 = formatReadActionResponse("get_wellness_summary", exec0.data, {
+          userMessage: durMsg,
+        });
+        expect(reply0).toBe(
+          "No completed movement was recorded for yesterday (0 minutes). Take things gently! 🌿",
+        );
+      }
+    });
+
+    it("retrieves movement for an explicit valid calendar date", () => {
+      const explicitDate = "2026-10-15";
+      const ctx = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [
+          {
+            id: "sess-exp-1",
+            activityId: "move-pelvic-tilt",
+            activityName: "Gentle Pelvic Tilts",
+            durationSeconds: 600,
+            completedAt: 1792065600000,
+            dateKey: explicitDate,
+          },
+        ],
+      });
+
+      const userMessage = "What movement did I complete on 2026-10-15?";
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage,
+        });
+        expect(reply).toContain("On 2026-10-15, you completed Gentle Pelvic Tilts (10 minutes)");
+      }
+    });
+
+    it("matches sessions across padded and unpadded date keys seamlessly", () => {
+      const SeptemberRefDate = new Date("2026-09-20T12:00:00");
+      const ctx = buildCompanionContext({
+        todayDate: SeptemberRefDate,
+        movementHistory: [
+          {
+            id: "sess-unpadded-1",
+            activityId: "move-gentle-walk",
+            activityName: "Mindful Nature Walk",
+            durationSeconds: 1200,
+            completedAt: 1788610000000,
+            dateKey: "2026-9-5", // unpadded
+          },
+        ],
+      });
+
+      // User asks using unpadded key
+      const userMessageUnpadded = "What movement did I complete on 2026-9-5?";
+      const exec1 = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: userMessageUnpadded,
+      });
+      expect(exec1.status).toBe("success");
+      if (exec1.status === "success") {
+        const reply1 = formatReadActionResponse("get_wellness_summary", exec1.data, {
+          userMessage: userMessageUnpadded,
+        });
+        expect(reply1).toContain("On 2026-09-05, you completed Mindful Nature Walk (20 minutes)");
+      }
+
+      // User asks using padded key
+      const userMessagePadded = "What movement did I complete on 2026-09-05?";
+      const exec2 = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: userMessagePadded,
+      });
+      expect(exec2.status).toBe("success");
+      if (exec2.status === "success") {
+        const reply2 = formatReadActionResponse("get_wellness_summary", exec2.data, {
+          userMessage: userMessagePadded,
+        });
+        expect(reply2).toContain("On 2026-09-05, you completed Mindful Nature Walk (20 minutes)");
+      }
+    });
+
+    it("returns a safe, truthful response when queried with an invalid calendar date", () => {
+      const ctx = buildCompanionContext({
+        todayDate: testDate,
+        movementHistory: [],
+      });
+
+      // Non-leap-year Feb 29
+      const userMessage = "What movement did I complete on 2026-02-29?";
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage,
+        });
+        expect(reply).toBe(
+          "I couldn't recognize a valid calendar date in that request. Please share the date as YYYY-MM-DD so I can check your recorded movement. 🌿",
+        );
+      }
+    });
+
+    it("distinguishes local storage read errors from empty movement history", () => {
+      const errorData: WellnessSummaryReadData = {
+        isRestfulDay: false,
+        subtype: "completed_movement",
+        wellnessActivities: [],
+        qualifyingFactors: {
+          hasRestfulMood: false,
+          moodLabel: null,
+          hasWellnessActivities: false,
+          activityCount: 0,
+          hasRestfulHydration: false,
+          waterGlasses: null,
+          hasJournalEntry: false,
+        },
+        restfulDaysPastMonth: 0,
+        targetDate: "yesterday",
+        targetDateISO: yesterdayISO,
+        storageError: "storage_access_error",
+      };
+
+      const reply = formatReadActionResponse("get_wellness_summary", errorData, {
+        userMessage: "What movement did I complete yesterday?",
+      });
+
+      expect(reply).toBe(
+        "I ran into an issue reading your saved movement records from local storage. Your history may be unavailable right now. 🌿",
+      );
+    });
+
+    it("preserves identical same-day movement query behavior", () => {
+      const ctx = buildCompanionContext({
+        todayDate: testDate,
+        todayMovement: {
+          completedCount: 1,
+          totalDurationMinutes: 5,
+          sessions: [
+            {
+              activityId: "move-neck-shoulder-unwind",
+              activityName: "Neck & Shoulder Gentle Unwind",
+              durationMinutes: 5,
+              completedAt: Date.now(),
+              dateKey: todayISO,
+            },
+          ],
+        },
+      });
+
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage: "What movement did I complete today?",
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", execResult.data, {
+          userMessage: "What movement did I complete today?",
+        });
+        expect(reply).toBe(
+          "Today you completed Neck & Shoulder Gentle Unwind (5 minutes). A little intentional care goes a long way. 🌸",
+        );
+      }
+    });
+
+    it("only includes the recent 30-day window in transmitted Companion context, preserving older sessions in storage", () => {
+      let storage: Record<string, string> = {};
+      const origWindow = globalThis.window;
+      globalThis.window = {
+        localStorage: {
+          getItem: (key: string) => storage[key] ?? null,
+          setItem: (key: string, val: string) => {
+            storage[key] = String(val);
+          },
+          removeItem: (key: string) => {
+            delete storage[key];
+          },
+          clear: () => {
+            storage = {};
+          },
+        },
+        dispatchEvent: () => true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      } as unknown as typeof window;
+
+      try {
+        clearLocalMoveSessions();
+
+        // Today is 2026-10-23.
+        // 30-day window is 2026-09-24 to 2026-10-23 (inclusive).
+        // Record 4 sessions directly in storage:
+        // 1. Today (2026-10-23)
+        // 2. 10 days ago (2026-10-13)
+        // 3. Cutoff date, 29 days ago (2026-09-24)
+        // 4. Older than cutoff, 45 days ago (2026-09-08)
+        recordMoveSession({
+          activityId: "move-walk-today",
+          activityName: "Today Walk",
+          durationSeconds: 600,
+          dateKey: "2026-10-23",
+        });
+        recordMoveSession({
+          activityId: "move-stretch-recent",
+          activityName: "Recent Stretch",
+          durationSeconds: 600,
+          dateKey: "2026-10-13",
+        });
+        recordMoveSession({
+          activityId: "move-pelvic-cutoff",
+          activityName: "Cutoff Pelvic Tilts",
+          durationSeconds: 600,
+          dateKey: "2026-09-24",
+        });
+        recordMoveSession({
+          activityId: "move-older-outside",
+          activityName: "Older Walk Outside Window",
+          durationSeconds: 600,
+          dateKey: "2026-09-08",
+        });
+
+        // 1. Read context for target date 2026-10-23
+        const currentCtx = readCurrentCompanionContext({
+          date: new Date("2026-10-23T12:00:00"),
+        });
+
+        // Check transmitted movementHistory:
+        // Must contain today, recent, and cutoff date
+        expect(currentCtx.movementHistory?.["2026-10-23"]).toBeDefined();
+        expect(currentCtx.movementHistory?.["2026-10-13"]).toBeDefined();
+        expect(currentCtx.movementHistory?.["2026-09-24"]).toBeDefined();
+
+        // Must NOT contain older date (outside 30-day window)
+        expect(currentCtx.movementHistory?.["2026-09-08"]).toBeUndefined();
+
+        // 2. Local storage verification: older session must remain intact and NOT be deleted
+        const allStored = readAllMoveSessions();
+        expect(allStored.length).toBe(4);
+        const olderSession = allStored.find((s) => s.dateKey === "2026-09-08");
+        expect(olderSession).toBeDefined();
+        expect(olderSession?.activityName).toBe("Older Walk Outside Window");
+      } finally {
+        globalThis.window = origWindow;
+      }
+    });
+
+    it("requests for dates outside the available 30-day context do not invent a zero-session result", () => {
+      const ctx = buildCompanionContext({
+        todayDate: testDate, // 2026-10-23
+        movementHistory: [],
+      });
+
+      // Query for date 45 days ago: 2026-09-08 (outside 30-day window)
+      const userMessage = "What movement did I complete on 2026-09-08?";
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const data = execResult.data as WellnessSummaryReadData;
+        expect(data.isOutsideHistoryWindow).toBe(true);
+
+        const reply = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage,
+        });
+
+        // Must report truthful bounded-history message
+        expect(reply).toBe(
+          "I only have access to movement records from the past 30 days, so I can't check recorded movement for 2026-09-08. 🌿",
+        );
+        // Must NOT falsely claim 0 sessions were recorded
+        expect(reply).not.toContain("0 minutes");
+        expect(reply).not.toContain("No completed Move & Flow sessions were recorded");
+      }
+    });
+
+    it("requests on the exact cutoff date (29 days ago) succeed within the supported history window", () => {
+      const cutoffDateISO = "2026-09-24";
+      const ctx = buildCompanionContext({
+        todayDate: testDate, // 2026-10-23
+        movementHistory: [
+          {
+            id: "sess-cutoff-1",
+            activityId: "move-pelvic-tilt",
+            activityName: "Gentle Pelvic Tilts",
+            durationSeconds: 600,
+            completedAt: new Date("2026-09-24T12:00:00").getTime(),
+            dateKey: cutoffDateISO,
+          },
+        ],
+      });
+
+      const userMessage = `What movement did I complete on ${cutoffDateISO}?`;
+      const execResult = executeCompanionReadAction("get_wellness_summary", ctx, {
+        userMessage,
+      });
+
+      expect(execResult.status).toBe("success");
+      if (execResult.status === "success") {
+        const data = execResult.data as WellnessSummaryReadData;
+        expect(data.isOutsideHistoryWindow).toBe(false);
+        expect(data.movement?.completedCount).toBe(1);
+
+        const reply = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage,
+        });
+        expect(reply).toContain("On 2026-09-24, you completed Gentle Pelvic Tilts (10 minutes)");
+      }
+    });
+
+    it("validates canonical clientDate in companionInputSchema and rejects malformed/impossible dates", () => {
+      const baseInput = {
+        message: "Hello Companion",
+        activeContext: null,
+      };
+
+      // 1. Valid canonical dates
+      const valid1 = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "2026-10-23" },
+      });
+      expect(valid1.success).toBe(true);
+
+      const validLeapYear = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "2024-02-29" }, // 2024 is a leap year
+      });
+      expect(validLeapYear.success).toBe(true);
+
+      // 2. Backward compatibility: omitted or null clientDate
+      const withoutDate = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { todayMood: "calm" },
+      });
+      expect(withoutDate.success).toBe(true);
+
+      const withNullDate = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: null },
+      });
+      expect(withNullDate.success).toBe(true);
+
+      // 3. Impossible dates rejected
+      const nonLeapFeb29 = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "2026-02-29" }, // 2026 is NOT a leap year
+      });
+      expect(nonLeapFeb29.success).toBe(false);
+
+      const feb31 = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "2026-02-31" },
+      });
+      expect(feb31.success).toBe(false);
+
+      const april31 = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "2026-04-31" },
+      });
+      expect(april31.success).toBe(false);
+
+      // 4. Malformed date format rejected (unpadded or non-canonical)
+      const unpadded = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "2026-9-5" },
+      });
+      expect(unpadded.success).toBe(false);
+
+      const randomStr = companionInputSchema.safeParse({
+        ...baseInput,
+        clientCheckIn: { clientDate: "not-a-date" },
+      });
+      expect(randomStr.success).toBe(false);
+    });
+
+    it("synchronizes calendar date when server clock is 1 day ahead of client, preserving today's movement and 30-day window", () => {
+      // Scenario:
+      // Client is at 11:00 PM on 2026-10-23 in US/Pacific.
+      // Server is running in UTC, where the time is already 06:00 AM on 2026-10-24.
+      const clientLocalDate = "2026-10-23";
+      const simulatedServerDate = new Date("2026-10-24T06:00:00Z");
+
+      // 1. Server resolves reference date using clientDate
+      const { referenceDate, referenceDateISO } = resolveCompanionReferenceDate(
+        clientLocalDate,
+        simulatedServerDate,
+      );
+      expect(referenceDateISO).toBe("2026-10-23");
+
+      // 2. Server builds context with the resolved client reference date
+      const cutoffDateISO = "2026-09-24"; // 29 days before 2026-10-23
+      const outsideCutoffISO = "2026-09-23"; // 30 days before 2026-10-23
+      const yesterdayDateISO = "2026-10-22";
+
+      const serverCtx = buildCompanionContext({
+        todayDate: referenceDate,
+        todayMovement: {
+          completedCount: 1,
+          totalDurationMinutes: 15,
+          sessions: [
+            {
+              activityId: "move-evening-unwind",
+              activityName: "Evening Unwind Stretch",
+              durationMinutes: 15,
+              completedAt: new Date("2026-10-23T22:30:00").getTime(),
+              dateKey: clientLocalDate,
+            },
+          ],
+        },
+        movementHistory: [
+          {
+            id: "sess-yesterday",
+            activityId: "move-walk-yesterday",
+            activityName: "Brisk Park Walk",
+            durationSeconds: 1200,
+            completedAt: new Date("2026-10-22T15:00:00").getTime(),
+            dateKey: yesterdayDateISO,
+          },
+          {
+            id: "sess-cutoff",
+            activityId: "move-cutoff-flow",
+            activityName: "Cutoff Mobility Flow",
+            durationSeconds: 600,
+            completedAt: new Date("2026-09-24T10:00:00").getTime(),
+            dateKey: cutoffDateISO,
+          },
+          {
+            id: "sess-outside",
+            activityId: "move-too-old",
+            activityName: "Too Old Flow",
+            durationSeconds: 600,
+            completedAt: new Date("2026-09-23T10:00:00").getTime(),
+            dateKey: outsideCutoffISO,
+          },
+        ],
+      });
+
+      // Verification A: Client's "today" movement was NOT discarded despite server clock being Oct 24
+      expect(serverCtx.today.date).toBe("2026-10-23");
+      expect(serverCtx.today.movement.completedCount).toBe(1);
+      expect(serverCtx.today.movement.sessions[0].activityName).toBe("Evening Unwind Stretch");
+
+      const todayAction = executeCompanionReadAction("get_wellness_summary", serverCtx, {
+        userMessage: "What movement did I complete today?",
+      });
+      expect(todayAction.status).toBe("success");
+      if (todayAction.status === "success") {
+        const reply = formatReadActionResponse("get_wellness_summary", todayAction.data, {
+          userMessage: "What movement did I complete today?",
+        });
+        expect(reply).toContain("Today you completed Evening Unwind Stretch (15 minutes)");
+      }
+
+      // Verification B: "yesterday" query resolves to 2026-10-22 (client's yesterday), NOT 2026-10-23 (server's yesterday)
+      const yesterdayAction = executeCompanionReadAction("get_wellness_summary", serverCtx, {
+        userMessage: "What movement did I do yesterday?",
+      });
+      expect(yesterdayAction.status).toBe("success");
+      if (yesterdayAction.status === "success") {
+        const data = yesterdayAction.data as WellnessSummaryReadData;
+        expect(data.targetDateISO).toBe("2026-10-22");
+        const reply = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage: "What movement did I do yesterday?",
+        });
+        expect(reply).toContain("Yesterday you completed Brisk Park Walk (20 minutes)");
+      }
+
+      // Verification C: Cutoff date (2026-09-24) is retained in the 30-day window
+      expect(serverCtx.movementHistory?.[cutoffDateISO]).toBeDefined();
+      const cutoffAction = executeCompanionReadAction("get_wellness_summary", serverCtx, {
+        userMessage: `What movement did I do on ${cutoffDateISO}?`,
+      });
+      expect(cutoffAction.status).toBe("success");
+      if (cutoffAction.status === "success") {
+        const data = cutoffAction.data as WellnessSummaryReadData;
+        expect(data.isOutsideHistoryWindow).toBe(false);
+        const reply = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage: `What movement did I do on ${cutoffDateISO}?`,
+        });
+        expect(reply).toContain("On 2026-09-24, you completed Cutoff Mobility Flow (10 minutes)");
+      }
+
+      // Verification D: Date outside window (2026-09-23) returns bounded-history message
+      expect(serverCtx.movementHistory?.[outsideCutoffISO]).toBeUndefined();
+      const outsideAction = executeCompanionReadAction("get_wellness_summary", serverCtx, {
+        userMessage: `What movement did I do on ${outsideCutoffISO}?`,
+      });
+      expect(outsideAction.status).toBe("success");
+      if (outsideAction.status === "success") {
+        const data = outsideAction.data as WellnessSummaryReadData;
+        expect(data.isOutsideHistoryWindow).toBe(true);
+        const reply = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage: `What movement did I do on ${outsideCutoffISO}?`,
+        });
+        expect(reply).toBe(
+          `I only have access to movement records from the past 30 days, so I can't check recorded movement for ${outsideCutoffISO}. 🌿`,
+        );
       }
     });
   });

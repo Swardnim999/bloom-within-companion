@@ -52,6 +52,20 @@ export type CompanionCycleContext = {
   };
 };
 
+export type CompanionCompletedSessionSummary = {
+  activityId: string;
+  activityName: string;
+  category?: string;
+  durationMinutes: number;
+  completedAt: number;
+};
+
+export type CompanionTodayMovementContext = {
+  completedCount: number;
+  totalDurationMinutes: number;
+  sessions: CompanionCompletedSessionSummary[];
+};
+
 export type CompanionTodayContext = {
   date: string;
   mood: {
@@ -74,6 +88,7 @@ export type CompanionTodayContext = {
     wellnessActivitiesLogged: string[];
     isRestfulDay: boolean;
   };
+  movement: CompanionTodayMovementContext;
 };
 
 export type CompanionPhaseInsight = {
@@ -184,6 +199,7 @@ export type CompanionContext = {
   patterns: CompanionPatternsContext;
   historical?: CompanionHistoricalContext | null;
   nourish?: CompanionNourishContext | null;
+  movementHistory?: Record<string, CompanionTodayMovementContext> | null;
 };
 
 export type RawNourishSource = {
@@ -192,6 +208,15 @@ export type RawNourishSource = {
   swapCountToday?: number | null;
   preferencesConfigured?: boolean;
 };
+
+export type RawMovementSource =
+  | {
+      completedCount?: unknown;
+      totalDurationMinutes?: unknown;
+      sessions?: unknown[];
+    }
+  | unknown[]
+  | null;
 
 export type RawCompanionSources = {
   profile?: Profile | DerivedProfile | null;
@@ -203,6 +228,8 @@ export type RawCompanionSources = {
   hydrationWeeklyAverage?: number | null;
   isRestfulDay?: boolean;
   restfulDaysCountPastMonth?: number;
+  todayMovement?: RawMovementSource;
+  movementHistory?: Record<string, unknown> | unknown[] | null;
   phaseInsight?: {
     phase: string;
     daysLogged: number;
@@ -233,11 +260,102 @@ export function extractFirstName(fullName?: string | null): string | null {
   return first.length > 0 ? first : null;
 }
 
-function formatDateToISO(d: Date): string {
+export function formatDateToISO(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+/**
+ * Resolves the authoritative reference date for Companion check-ins.
+ * Accepts a canonical YYYY-MM-DD client date, avoiding midnight or timezone boundary shifts.
+ * Falls back safely to serverDate (or new Date()) when clientDate is absent or invalid.
+ */
+export function resolveCompanionReferenceDate(
+  clientDate?: string | null,
+  serverDate: Date = new Date(),
+): { referenceDate: Date; referenceDateISO: string } {
+  if (clientDate) {
+    const normalized = normalizeDateKeyToISO(clientDate);
+    if (normalized) {
+      const parts = normalized.split("-").map(Number);
+      if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+        // Construct local noon to ensure immunity to DST transitions
+        const ref = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+        return { referenceDate: ref, referenceDateISO: normalized };
+      }
+    }
+  }
+
+  const sISO = formatDateToISO(serverDate);
+  const sParts = sISO.split("-").map(Number);
+  const fallbackRef = new Date(sParts[0], sParts[1] - 1, sParts[2], 12, 0, 0);
+  return { referenceDate: fallbackRef, referenceDateISO: sISO };
+}
+
+/**
+ * Normalizes a local calendar date key (e.g. 'YYYY-M-D' or 'YYYY-MM-DD') into canonical 'YYYY-MM-DD'.
+ * Validates real calendar dates (rejects invalid leap days, nonexistent months/days, etc.)
+ * Returns null if the input is not a valid date key string.
+ */
+export function normalizeDateKeyToISO(key: unknown): string | null {
+  if (typeof key !== "string") return null;
+  const trimmed = key.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!match) return null;
+
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  // Validate local calendar date without timezone offset drift (noon avoids DST transitions)
+  const d = new Date(year, month - 1, day, 12, 0, 0);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+    return null;
+  }
+
+  const mStr = String(month).padStart(2, "0");
+  const dStr = String(day).padStart(2, "0");
+  return `${year}-${mStr}-${dStr}`;
+}
+
+export const COMPANION_MOVEMENT_WINDOW_DAYS = 30;
+
+/**
+ * Computes the canonical local-calendar 30-day window for Companion movement history.
+ * [today - 29 days, today] (inclusive), matching the 30-day window convention used for
+ * mood, symptoms, hydration, and restful days.
+ */
+export function getMovementHistoryWindow(referenceDate: Date = new Date()): {
+  startDateISO: string;
+  endDateISO: string;
+} {
+  const ref = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+    12,
+    0,
+    0,
+  );
+  const endISO = formatDateToISO(ref);
+
+  const start = new Date(
+    ref.getFullYear(),
+    ref.getMonth(),
+    ref.getDate() - (COMPANION_MOVEMENT_WINDOW_DAYS - 1),
+    12,
+    0,
+    0,
+  );
+  const startISO = formatDateToISO(start);
+
+  return { startDateISO: startISO, endDateISO: endISO };
 }
 
 function titleCase(s: string): string {
@@ -403,6 +521,272 @@ export function buildCompanionContext(sources: RawCompanionSources = {}): Compan
       ? Math.round(rawAverage * 10) / 10
       : null;
 
+  /* 3b. Completed Movement Sanitization (Today + History) */
+  let sanitizedMovement: CompanionTodayMovementContext = {
+    completedCount: 0,
+    totalDurationMinutes: 0,
+    sessions: [],
+  };
+
+  const todayISO = formatDateToISO(today);
+
+  const rawMovement = sources.todayMovement;
+  if (rawMovement && typeof rawMovement === "object") {
+    const rawSessionsList = Array.isArray(rawMovement)
+      ? rawMovement
+      : Array.isArray(rawMovement.sessions)
+        ? rawMovement.sessions
+        : [];
+
+    const validSessions: CompanionCompletedSessionSummary[] = [];
+    for (const item of rawSessionsList) {
+      if (item && typeof item === "object") {
+        const raw = item as Record<string, unknown>;
+        const activityId = typeof raw.activityId === "string" ? raw.activityId.trim() : "";
+        const activityName = typeof raw.activityName === "string" ? raw.activityName.trim() : "";
+        if (!activityId || !activityName) continue;
+
+        // If dateKey is specified, validate and ensure it matches today's local date
+        if (raw.dateKey !== undefined && raw.dateKey !== null) {
+          const normalizedDateKey = normalizeDateKeyToISO(raw.dateKey);
+          if (!normalizedDateKey || normalizedDateKey !== todayISO) {
+            continue;
+          }
+        } else if (
+          typeof raw.completedAt === "number" &&
+          Number.isFinite(raw.completedAt) &&
+          raw.completedAt > 0
+        ) {
+          const completedDate = new Date(raw.completedAt);
+          if (formatDateToISO(completedDate) !== todayISO) {
+            continue;
+          }
+        }
+
+        const category =
+          typeof raw.category === "string" && raw.category.trim().length > 0
+            ? raw.category.trim()
+            : undefined;
+
+        let durationMinutes = 5;
+        if (
+          typeof raw.durationMinutes === "number" &&
+          Number.isFinite(raw.durationMinutes) &&
+          raw.durationMinutes > 0
+        ) {
+          durationMinutes = Math.min(180, Math.max(1, Math.round(raw.durationMinutes)));
+        } else if (
+          typeof raw.durationSeconds === "number" &&
+          Number.isFinite(raw.durationSeconds) &&
+          raw.durationSeconds > 0
+        ) {
+          durationMinutes = Math.min(180, Math.max(1, Math.round(raw.durationSeconds / 60)));
+        }
+
+        const completedAt =
+          typeof raw.completedAt === "number" &&
+          Number.isFinite(raw.completedAt) &&
+          raw.completedAt > 0
+            ? raw.completedAt
+            : Date.now();
+
+        validSessions.push({
+          activityId: activityId.slice(0, 100),
+          activityName: activityName.slice(0, 150),
+          ...(category ? { category: category.slice(0, 50) } : {}),
+          durationMinutes,
+          completedAt,
+        });
+      }
+    }
+
+    // Up to three session summaries
+    const cappedSessions = validSessions.slice(0, 3);
+    const sumMinutes = validSessions.reduce((acc, s) => acc + s.durationMinutes, 0);
+
+    let completedCount = validSessions.length;
+    if (
+      !Array.isArray(rawMovement) &&
+      typeof rawMovement.completedCount === "number" &&
+      Number.isFinite(rawMovement.completedCount) &&
+      rawMovement.completedCount >= 0
+    ) {
+      completedCount = Math.max(validSessions.length, Math.floor(rawMovement.completedCount));
+    }
+
+    let totalDurationMinutes = sumMinutes;
+    if (
+      !Array.isArray(rawMovement) &&
+      typeof rawMovement.totalDurationMinutes === "number" &&
+      Number.isFinite(rawMovement.totalDurationMinutes) &&
+      rawMovement.totalDurationMinutes >= 0
+    ) {
+      totalDurationMinutes = Math.max(sumMinutes, Math.floor(rawMovement.totalDurationMinutes));
+    }
+
+    sanitizedMovement = {
+      completedCount,
+      totalDurationMinutes,
+      sessions: cappedSessions,
+    };
+  }
+
+  // 3c. Historical Movement Sanitization (Multi-day grouping bounded to 30-day window)
+  const movementHistoryByDate: Record<string, CompanionTodayMovementContext> = {};
+  const { startDateISO: moveWindowStart, endDateISO: moveWindowEnd } =
+    getMovementHistoryWindow(today);
+
+  if (sources.movementHistory && typeof sources.movementHistory === "object") {
+    if (Array.isArray(sources.movementHistory)) {
+      const groupedByDate: Record<string, unknown[]> = {};
+      for (const s of sources.movementHistory) {
+        if (s && typeof s === "object") {
+          const rec = s as Record<string, unknown>;
+          let dateISO: string | null = null;
+          if (rec.dateKey !== undefined && rec.dateKey !== null) {
+            dateISO = normalizeDateKeyToISO(rec.dateKey);
+          } else if (
+            typeof rec.completedAt === "number" &&
+            Number.isFinite(rec.completedAt) &&
+            rec.completedAt > 0
+          ) {
+            dateISO = formatDateToISO(new Date(rec.completedAt));
+          }
+          if (dateISO && dateISO >= moveWindowStart && dateISO <= moveWindowEnd) {
+            if (!groupedByDate[dateISO]) groupedByDate[dateISO] = [];
+            groupedByDate[dateISO].push(s);
+          }
+        }
+      }
+      for (const [dKey, sList] of Object.entries(groupedByDate)) {
+        const valids: CompanionCompletedSessionSummary[] = [];
+        for (const item of sList) {
+          if (item && typeof item === "object") {
+            const raw = item as Record<string, unknown>;
+            const activityId = typeof raw.activityId === "string" ? raw.activityId.trim() : "";
+            const activityName =
+              typeof raw.activityName === "string" ? raw.activityName.trim() : "";
+            if (!activityId || !activityName) continue;
+
+            const category =
+              typeof raw.category === "string" && raw.category.trim().length > 0
+                ? raw.category.trim()
+                : undefined;
+
+            let durationMinutes = 5;
+            if (
+              typeof raw.durationMinutes === "number" &&
+              Number.isFinite(raw.durationMinutes) &&
+              raw.durationMinutes > 0
+            ) {
+              durationMinutes = Math.min(180, Math.max(1, Math.round(raw.durationMinutes)));
+            } else if (
+              typeof raw.durationSeconds === "number" &&
+              Number.isFinite(raw.durationSeconds) &&
+              raw.durationSeconds > 0
+            ) {
+              durationMinutes = Math.min(180, Math.max(1, Math.round(raw.durationSeconds / 60)));
+            }
+
+            const completedAt =
+              typeof raw.completedAt === "number" &&
+              Number.isFinite(raw.completedAt) &&
+              raw.completedAt > 0
+                ? raw.completedAt
+                : Date.now();
+
+            valids.push({
+              activityId: activityId.slice(0, 100),
+              activityName: activityName.slice(0, 150),
+              ...(category ? { category: category.slice(0, 50) } : {}),
+              durationMinutes,
+              completedAt,
+            });
+          }
+        }
+        const sumM = valids.reduce((acc, s) => acc + s.durationMinutes, 0);
+        movementHistoryByDate[dKey] = {
+          completedCount: valids.length,
+          totalDurationMinutes: sumM,
+          sessions: valids.slice(0, 3),
+        };
+      }
+    } else {
+      for (const [rawDateKey, val] of Object.entries(sources.movementHistory)) {
+        const normKey = normalizeDateKeyToISO(rawDateKey);
+        if (
+          normKey &&
+          normKey >= moveWindowStart &&
+          normKey <= moveWindowEnd &&
+          val &&
+          typeof val === "object"
+        ) {
+          const sessionsList = Array.isArray(val)
+            ? val
+            : Array.isArray((val as { sessions?: unknown[] }).sessions)
+              ? (val as { sessions?: unknown[] }).sessions!
+              : [];
+          const valids: CompanionCompletedSessionSummary[] = [];
+          for (const item of sessionsList) {
+            if (item && typeof item === "object") {
+              const raw = item as Record<string, unknown>;
+              const activityId = typeof raw.activityId === "string" ? raw.activityId.trim() : "";
+              const activityName =
+                typeof raw.activityName === "string" ? raw.activityName.trim() : "";
+              if (!activityId || !activityName) continue;
+
+              const category =
+                typeof raw.category === "string" && raw.category.trim().length > 0
+                  ? raw.category.trim()
+                  : undefined;
+
+              let durationMinutes = 5;
+              if (
+                typeof raw.durationMinutes === "number" &&
+                Number.isFinite(raw.durationMinutes) &&
+                raw.durationMinutes > 0
+              ) {
+                durationMinutes = Math.min(180, Math.max(1, Math.round(raw.durationMinutes)));
+              } else if (
+                typeof raw.durationSeconds === "number" &&
+                Number.isFinite(raw.durationSeconds) &&
+                raw.durationSeconds > 0
+              ) {
+                durationMinutes = Math.min(180, Math.max(1, Math.round(raw.durationSeconds / 60)));
+              }
+
+              const completedAt =
+                typeof raw.completedAt === "number" &&
+                Number.isFinite(raw.completedAt) &&
+                raw.completedAt > 0
+                  ? raw.completedAt
+                  : Date.now();
+
+              valids.push({
+                activityId: activityId.slice(0, 100),
+                activityName: activityName.slice(0, 150),
+                ...(category ? { category: category.slice(0, 50) } : {}),
+                durationMinutes,
+                completedAt,
+              });
+            }
+          }
+          const sumM = valids.reduce((acc, s) => acc + s.durationMinutes, 0);
+          movementHistoryByDate[normKey] = {
+            completedCount: valids.length,
+            totalDurationMinutes: sumM,
+            sessions: valids.slice(0, 3),
+          };
+        }
+      }
+    }
+  }
+
+  // Ensure today's sanitized movement is mirrored into movementHistory for consistent date lookups
+  if (sanitizedMovement.completedCount > 0 || !movementHistoryByDate[todayISO]) {
+    movementHistoryByDate[todayISO] = sanitizedMovement;
+  }
+
   const todayContext: CompanionTodayContext = {
     date: formatDateToISO(today),
     mood,
@@ -425,6 +809,7 @@ export function buildCompanionContext(sources: RawCompanionSources = {}): Compan
       wellnessActivitiesLogged: wellnessSymptoms,
       isRestfulDay: Boolean(sources.isRestfulDay),
     },
+    movement: sanitizedMovement,
   };
 
   /* 4. Patterns & Insights */
@@ -462,6 +847,7 @@ export function buildCompanionContext(sources: RawCompanionSources = {}): Compan
     patterns,
     historical: sources.historical ?? null,
     nourish: buildCompanionNourishContext(sources.nourish),
+    movementHistory: movementHistoryByDate,
   };
 }
 

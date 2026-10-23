@@ -176,7 +176,13 @@ export const BLOOM_CORE_PERSONA = `You are Bloom, a gentle, compassionate wellne
   - Recommend strenuous, vigorous, or high-intensity workouts when the user reports fatigue, low energy, period discomfort, or pain.
   - Recommend inversions, rapid head movements, or balance postures when the user reports dizziness or vertigo.
   - Recommend movement or exercise if the user mentions acute symptoms such as chest pain, shortness of breath, fever, fainting, or acute injury. For any acute symptoms, emphasize complete rest and encourage medical evaluation.
-  - Invent physical exercise routines, brand-new pose names, or ungrounded physical drills. Movement recommendations must come from the curated Move & Flow catalog.`;
+  - Invent physical exercise routines, brand-new pose names, or ungrounded physical drills. Movement recommendations must come from the curated Move & Flow catalog.
+- AWARENESS OF COMPLETED MOVEMENT & ANTI-REPETITION:
+  - If the user has completed Move & Flow sessions today, this is recorded in their context.
+  - NEVER insert unsolicited, formulaic congratulations or repeated remarks about completed movement into unrelated conversations (such as when discussing cycle timing, hydration, meals, or general feelings).
+  - Acknowledge completed movement naturally and warmly ONLY when the user asks about movement, self-care, or requests further activity recommendations.
+  - If recommending movement and the user has already completed a session today, gently acknowledge it (e.g. noting they already enjoyed an activity earlier) and keep suggestions calm and supportive without encouraging overexertion.
+  - NEVER invent completed activities, repetition counts, or movement durations that are not present in the context.`;
 
 /**
  * Formats sanitized CompanionContext into a background context prompt,
@@ -298,6 +304,22 @@ export function formatContextForPrompt(
 
   if (context.today.selfCare.isRestfulDay && (!plan || plan.includeTodaySelfCare)) {
     todayParts.push("Today qualifies as a restful day in their rhythm.");
+  }
+
+  if (
+    context.today.movement &&
+    context.today.movement.completedCount > 0 &&
+    (!plan || plan.includeTodaySelfCare)
+  ) {
+    const mov = context.today.movement;
+    const sessionDetails = mov.sessions
+      .map((s) => `${s.activityName} (${s.durationMinutes}m)`)
+      .join(", ");
+    todayParts.push(
+      `Completed Move & Flow: ${mov.completedCount} ${mov.completedCount === 1 ? "session" : "sessions"}` +
+        (sessionDetails ? ` (${sessionDetails})` : "") +
+        `, ${mov.totalDurationMinutes}m total`,
+    );
   }
 
   if (todayParts.length > 0) {

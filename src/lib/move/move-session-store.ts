@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ActivityCategory } from "./activity-types";
 import { todayKey, getSymptomsFor, setSymptomsFor } from "@/lib/symptoms-store";
+import { normalizeDateKeyToISO } from "@/lib/companion/context";
 
 /**
  * Move & Flow Session Completion Tracking
@@ -39,6 +40,15 @@ export interface RecordMoveSessionParams {
 
 // In-memory fallback for SSR or environments without localStorage
 let inMemorySessions: CompletedMoveSession[] = [];
+let lastMoveStorageError: string | null = null;
+
+export function getLastMoveStorageError(): string | null {
+  return lastMoveStorageError;
+}
+
+export function clearLastMoveStorageError(): void {
+  lastMoveStorageError = null;
+}
 
 /**
  * Reads all completed movement sessions from localStorage or in-memory fallback.
@@ -49,10 +59,22 @@ export function readAllMoveSessions(): CompletedMoveSession[] {
   }
   try {
     const raw = window.localStorage.getItem(MOVE_SESSIONS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is CompletedMoveSession =>
+    if (!raw) {
+      lastMoveStorageError = null;
+      return [];
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      lastMoveStorageError = "malformed_json";
+      return [];
+    }
+    if (!Array.isArray(parsed)) {
+      lastMoveStorageError = "invalid_format";
+      return [];
+    }
+    const filtered = parsed.filter((item): item is CompletedMoveSession =>
       Boolean(
         item &&
         typeof item === "object" &&
@@ -60,11 +82,18 @@ export function readAllMoveSessions(): CompletedMoveSession[] {
         typeof item.activityId === "string" &&
         typeof item.activityName === "string" &&
         typeof item.durationSeconds === "number" &&
+        Number.isFinite(item.durationSeconds) &&
+        item.durationSeconds > 0 &&
         typeof item.completedAt === "number" &&
+        Number.isFinite(item.completedAt) &&
+        item.completedAt > 0 &&
         typeof item.dateKey === "string",
       ),
     );
+    lastMoveStorageError = null;
+    return filtered;
   } catch {
+    lastMoveStorageError = "storage_access_error";
     return [];
   }
 }
@@ -172,11 +201,27 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
 
 /**
  * Returns all completed move sessions, optionally filtered by dateKey.
+ * Normalizes date keys so both padded (YYYY-MM-DD) and unpadded (YYYY-M-D) keys match.
  */
 export function getCompletedMoveSessions(dateKey?: string): CompletedMoveSession[] {
   const all = readAllMoveSessions();
   if (!dateKey) return all;
-  return all.filter((s) => s.dateKey === dateKey);
+  const targetISO = normalizeDateKeyToISO(dateKey);
+  return all.filter((s) => {
+    if (s.dateKey === dateKey) return true;
+    if (targetISO) {
+      const sessionISO = normalizeDateKeyToISO(s.dateKey);
+      return sessionISO === targetISO;
+    }
+    return false;
+  });
+}
+
+/**
+ * Returns completed move sessions for a specific date (padded or unpadded).
+ */
+export function getCompletedSessionsForDate(dateKey: string): CompletedMoveSession[] {
+  return getCompletedMoveSessions(dateKey);
 }
 
 /**
@@ -191,6 +236,7 @@ export function getCompletedSessionsToday(): CompletedMoveSession[] {
  */
 export function clearLocalMoveSessions(): void {
   inMemorySessions = [];
+  lastMoveStorageError = null;
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     window.localStorage.removeItem(MOVE_SESSIONS_STORAGE_KEY);
