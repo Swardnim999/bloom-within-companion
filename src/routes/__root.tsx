@@ -18,6 +18,7 @@ import { hydrateProfileFromCloud } from "@/lib/profile-store";
 import { hydrateJournalFromCloud } from "@/lib/journal-store";
 import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
 import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
+import { hydrateMoveSessionsFromCloud } from "@/lib/move/move-session-store";
 import { handleAuthUserTransition } from "@/lib/auth-session-cleanup";
 import { getCachedUserId } from "@/lib/session";
 import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
@@ -166,12 +167,20 @@ function RootComponent() {
     void hydrateJournalFromCloud();
     void hydrateDailyLogsFromCloud();
     void hydrateSettingsFromCloud();
+    void hydrateMoveSessionsFromCloud();
 
     const onVisibilityChange = () => {
       document.documentElement.classList.toggle("bloom-hidden", document.hidden);
     };
     onVisibilityChange();
     document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const onOnline = () => {
+      void hydrateProfileFromCloud();
+      void hydrateDailyLogsFromCloud();
+      void hydrateMoveSessionsFromCloud();
+    };
+    window.addEventListener("online", onOnline);
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       const currentSessionUserId = session?.user?.id ?? null;
@@ -182,6 +191,7 @@ function RootComponent() {
           void hydrateJournalFromCloud();
           void hydrateDailyLogsFromCloud();
           void hydrateSettingsFromCloud();
+          void hydrateMoveSessionsFromCloud();
         }
       } else if (event === "SIGNED_OUT") {
         handleAuthUserTransition(null);
@@ -190,6 +200,7 @@ function RootComponent() {
     return () => {
       sub.subscription.unsubscribe();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onOnline);
     };
   }, []);
 

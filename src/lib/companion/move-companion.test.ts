@@ -36,6 +36,11 @@ import {
   type ActivityCategory,
 } from "@/lib/move";
 import { sanitizeCompanionSafety } from "./persona";
+import {
+  mergeMovementSessions,
+  deriveTodayMovement,
+  type MergedMovementSession,
+} from "./historical-context";
 
 describe("Bloom Companion × Move & Flow Integration (Phase 1)", () => {
   /* ─── 1. Action Contract & Registry ──────────────────────────────────── */
@@ -1677,6 +1682,226 @@ describe("Bloom Companion × Move & Flow Integration (Phase 1)", () => {
         expect(reply).toBe(
           `I only have access to movement records from the past 30 days, so I can't check recorded movement for ${outsideCutoffISO}. 🌿`,
         );
+      }
+    });
+  });
+
+  /* ─── 11. Phase 6: Server-Authoritative Movement History & Error Truthfulness ─── */
+  describe("11. Phase 6: Server-Authoritative Movement History & Error Truthfulness", () => {
+    const referenceDate = new Date("2026-10-24T12:00:00Z");
+    const todayISO = "2026-10-24";
+    const yesterdayISO = "2026-10-23";
+    const twoDaysAgoISO = "2026-10-22";
+
+    it("mergeMovementSessions treats server database records as authoritative for historical dates and rejects unauthoritative client historical data", () => {
+      const serverRecords: MergedMovementSession[] = [
+        {
+          id: "server-sess-1",
+          activityId: "move-pilates",
+          activityName: "Core Pilates",
+          durationSeconds: 1200,
+          completedAt: new Date("2026-10-23T10:00:00Z").getTime(),
+          dateKey: yesterdayISO,
+          category: "strength",
+        },
+      ];
+
+      // Client attempts to claim it did a fabricated workout yesterday
+      const clientRecords = [
+        {
+          id: "client-fabricated-yesterday",
+          activityId: "move-fake",
+          activityName: "Fabricated 60-min Flow",
+          durationSeconds: 3600,
+          completedAt: new Date("2026-10-23T14:00:00Z").getTime(),
+          dateKey: yesterdayISO,
+        },
+      ];
+
+      const merged = mergeMovementSessions(serverRecords, clientRecords, todayISO);
+      expect(merged).not.toBeNull();
+      if (merged) {
+        // Only the authoritative server record for yesterday must be present
+        expect(merged.length).toBe(1);
+        expect(merged[0].id).toBe("server-sess-1");
+        expect(merged[0].activityName).toBe("Core Pilates");
+      }
+    });
+
+    it("mergeMovementSessions bridges today's unsynced client session without duplicates against server records", () => {
+      const serverRecords: MergedMovementSession[] = [
+        {
+          id: "sess-today-synced",
+          activityId: "move-morning-yoga",
+          activityName: "Morning Sunrise Yoga",
+          durationSeconds: 900,
+          completedAt: new Date("2026-10-24T08:00:00Z").getTime(),
+          dateKey: todayISO,
+          category: "yoga",
+        },
+      ];
+
+      const clientRecords = [
+        // Duplicate of already synced session
+        {
+          id: "sess-today-synced",
+          activityId: "move-morning-yoga",
+          activityName: "Morning Sunrise Yoga",
+          durationSeconds: 900,
+          completedAt: new Date("2026-10-24T08:00:00Z").getTime(),
+          dateKey: todayISO,
+        },
+        // Fresh local session just completed moments ago, not yet uploaded
+        {
+          id: "sess-today-fresh-local",
+          activityId: "move-afternoon-stretch",
+          activityName: "Afternoon Stretch",
+          durationSeconds: 600,
+          completedAt: new Date("2026-10-24T14:00:00Z").getTime(),
+          dateKey: todayISO,
+        },
+      ];
+
+      const merged = mergeMovementSessions(serverRecords, clientRecords, todayISO);
+      expect(merged).not.toBeNull();
+      if (merged) {
+        expect(merged.length).toBe(2);
+        expect(merged.some((s) => s.id === "sess-today-synced")).toBe(true);
+        expect(merged.some((s) => s.id === "sess-today-fresh-local")).toBe(true);
+      }
+    });
+
+    it("deriveTodayMovement aggregates multiple sessions on today's date accurately", () => {
+      const merged: MergedMovementSession[] = [
+        {
+          id: "sess-1",
+          activityId: "move-walk",
+          activityName: "Morning Walk",
+          durationSeconds: 1200, // 20m
+          completedAt: 1000,
+          dateKey: todayISO,
+        },
+        {
+          id: "sess-2",
+          activityId: "move-stretch",
+          activityName: "Post-Walk Stretch",
+          durationSeconds: 600, // 10m
+          completedAt: 2000,
+          dateKey: todayISO,
+        },
+      ];
+
+      const summary = deriveTodayMovement(merged, todayISO);
+      expect(summary.completedCount).toBe(2);
+      expect(summary.totalDurationMinutes).toBe(30);
+      expect(summary.sessions.length).toBe(2);
+      expect(summary.sessions[0].activityName).toBe("Morning Walk");
+      expect(summary.sessions[1].activityName).toBe("Post-Walk Stretch");
+    });
+
+    it("aggregates multiple movement sessions completed on a historical date with accurate total duration", () => {
+      const context = buildCompanionContext({
+        todayDate: referenceDate,
+        movementHistory: [
+          {
+            id: "sess-hist-1",
+            activityId: "move-gentle-flow",
+            activityName: "Gentle Morning Flow",
+            durationSeconds: 900, // 15 mins
+            completedAt: new Date("2026-10-22T09:00:00Z").getTime(),
+            dateKey: twoDaysAgoISO,
+          },
+          {
+            id: "sess-hist-2",
+            activityId: "move-brisk-walk",
+            activityName: "Brisk Park Walk",
+            durationSeconds: 1200, // 20 mins
+            completedAt: new Date("2026-10-22T17:00:00Z").getTime(),
+            dateKey: twoDaysAgoISO,
+          },
+        ],
+      });
+
+      const action = executeCompanionReadAction("get_wellness_summary", context, {
+        userMessage: `What movement did I do on ${twoDaysAgoISO}?`,
+      });
+
+      expect(action.status).toBe("success");
+      if (action.status === "success") {
+        const data = action.data as WellnessSummaryReadData;
+        expect(data.movement).toBeDefined();
+        if (data.movement) {
+          expect(data.movement.completedCount).toBe(2);
+          expect(data.movement.totalDurationMinutes).toBe(35);
+        }
+
+        const response = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage: `What movement did I do on ${twoDaysAgoISO}?`,
+        });
+        expect(response).toContain("On 2026-10-22, you completed 2 movement sessions (35 minutes total)");
+        expect(response).toContain("Gentle Morning Flow (15 minutes)");
+        expect(response).toContain("Brisk Park Walk (20 minutes)");
+      }
+    });
+
+    it("truthfully reports cloud database error without claiming user completed zero sessions", () => {
+      const context = buildCompanionContext({
+        todayDate: referenceDate,
+        movementStorageError: "cloud_query_error",
+      });
+
+      const action = executeCompanionReadAction("get_wellness_summary", context, {
+        userMessage: "What movement did I do yesterday?",
+      });
+
+      expect(action.status).toBe("success");
+      if (action.status === "success") {
+        const data = action.data as WellnessSummaryReadData;
+        expect(data.storageError).toBe("cloud_query_error");
+
+        const response = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage: "What movement did I do yesterday?",
+        });
+        // Must NOT falsely say "You haven't completed any movement sessions"
+        expect(response).not.toContain("haven't completed any movement sessions");
+        expect(response).toBe(
+          "I ran into an issue retrieving your movement records from the cloud. Your history may be unavailable right now. 🌿",
+        );
+      }
+    });
+
+    it("cross-device simulation: client with empty localStorage retrieves historical records from server context", () => {
+      // Scenario: User opens Companion on a second device or after clearing browser cache.
+      // Server query populated movementHistory from public.movement_sessions in Supabase.
+      const serverContext = buildCompanionContext({
+        todayDate: referenceDate,
+        movementHistory: [
+          {
+            id: "cloud-sess-yesterday",
+            activityId: "move-evening-unwind",
+            activityName: "Evening Unwind Stretch",
+            durationSeconds: 600,
+            completedAt: new Date("2026-10-23T20:00:00Z").getTime(),
+            dateKey: yesterdayISO,
+          },
+        ],
+      });
+
+      const action = executeCompanionReadAction("get_wellness_summary", serverContext, {
+        userMessage: "What movement did I do yesterday?",
+      });
+
+      expect(action.status).toBe("success");
+      if (action.status === "success") {
+        const data = action.data as WellnessSummaryReadData;
+        expect(data.movement).toBeDefined();
+        if (data.movement) {
+          expect(data.movement.completedCount).toBe(1);
+        }
+        const response = formatReadActionResponse("get_wellness_summary", data, {
+          userMessage: "What movement did I do yesterday?",
+        });
+        expect(response).toContain("Yesterday you completed Evening Unwind Stretch (10 minutes)");
       }
     });
   });

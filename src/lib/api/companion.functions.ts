@@ -9,8 +9,11 @@ import {
 } from "@/lib/companion/context";
 import {
   mergeDailyRecords,
+  mergeMovementSessions,
+  deriveTodayMovement,
   deriveHistoricalContext,
   type DailyRecordInput,
+  type MergedMovementSession,
 } from "@/lib/companion/historical-context";
 import { analyzeRelevance } from "@/lib/companion/context-relevance";
 import { getCompanionProvider } from "@/lib/companion/provider";
@@ -250,6 +253,9 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       const thirtyDaysAgoISO = `${thirtyDaysAgo.getFullYear()}-${String(thirtyDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(thirtyDaysAgo.getDate()).padStart(2, "0")}`;
 
       const serverDailyRecords: DailyRecordInput[] = [];
+      let serverMovementSessions: MergedMovementSession[] | null = null;
+      let movementStorageError: string | null = null;
+
       if (supabase && userId) {
         const { data: dbLogs } = await supabase
           .from("daily_logs")
@@ -269,16 +275,56 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
             });
           }
         }
+
+        const { data: dbMoveSessions, error: moveError } = await supabase
+          .from("movement_sessions")
+          .select(
+            "activity_id, activity_name, category, duration_seconds, completed_at, session_date, client_session_id",
+          )
+          .eq("user_id", userId)
+          .gte("session_date", thirtyDaysAgoISO)
+          .order("session_date", { ascending: false })
+          .order("completed_at", { ascending: false });
+
+        if (moveError) {
+          movementStorageError = "cloud_query_error";
+          console.error(
+            "[Companion] Failed to fetch movement sessions from Supabase:",
+            moveError.message,
+          );
+        } else if (dbMoveSessions) {
+          serverMovementSessions = dbMoveSessions.map((row) => ({
+            id: row.client_session_id,
+            activityId: row.activity_id,
+            activityName: row.activity_name,
+            category: row.category ?? undefined,
+            durationSeconds: row.duration_seconds,
+            completedAt: new Date(row.completed_at).getTime(),
+            dateKey: row.session_date,
+          }));
+        }
       }
 
       /* 3. Deterministic Merge of Server & Unsynced Client Data */
       // Server records are authoritative for all historical dates.
-      // Client data is accepted ONLY for todayISO to bridge an unsynced local check-in.
+      // Client data is accepted ONLY for todayISO to bridge an unsynced local check-in or workout.
       const mergedDailyRecords = mergeDailyRecords({
         serverRecords: serverDailyRecords,
         clientCheckIn: data.clientCheckIn,
         todayISO,
       });
+
+      const mergedMoveSessions = mergeMovementSessions({
+        serverSessions: serverMovementSessions,
+        clientTodayMovement: data.clientCheckIn?.todayMovement,
+        clientMovementHistory: data.clientCheckIn?.movementHistory,
+        todayISO,
+      });
+
+      const authoritativeTodayMovement =
+        mergedMoveSessions !== null
+          ? deriveTodayMovement(mergedMoveSessions, todayISO)
+          : (data.clientCheckIn?.todayMovement ?? null);
 
       /* 4. Derive Recent Patterns & Summaries */
       const derivedHistorical = deriveHistoricalContext(mergedDailyRecords, {
@@ -300,8 +346,9 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         hydrationWeeklyAverage: data.clientCheckIn?.hydrationWeeklyAverage,
         isRestfulDay: data.clientCheckIn?.isRestfulDay,
         restfulDaysCountPastMonth: data.clientCheckIn?.restfulDaysCountPastMonth,
-        todayMovement: data.clientCheckIn?.todayMovement,
-        movementHistory: data.clientCheckIn?.movementHistory,
+        todayMovement: authoritativeTodayMovement,
+        movementHistory: mergedMoveSessions,
+        movementStorageError,
         historical: derivedHistorical,
         nourish: data.clientNourish ?? null,
       });

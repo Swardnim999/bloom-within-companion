@@ -2,31 +2,41 @@ import { useEffect, useState } from "react";
 import type { ActivityCategory } from "./activity-types";
 import { todayKey, getSymptomsFor, setSymptomsFor } from "@/lib/symptoms-store";
 import { normalizeDateKeyToISO } from "@/lib/companion/context";
+import { supabase } from "@/integrations/supabase/client";
+import { getCurrentUserId, getCachedUserId, getLastKnownUserId, isNetworkError } from "@/lib/session";
+import { saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 /**
- * Move & Flow Session Completion Tracking
+ * Move & Flow Session Completion Tracking & Cloud Persistence
  *
- * Provides typed, local-first persistence for completed movement sessions in Bloom Within.
+ * Provides typed, local-first persistence for completed movement sessions in Bloom Within,
+ * seamlessly synchronized with Supabase `public.movement_sessions`.
  *
  * Privacy & Architecture Guarantees:
- * 1. LOCAL-FIRST: Stored in localStorage under "bloom.move.sessions.v1" with in-memory fallback.
- * 2. USER-SCOPED: Registered in PROTECTED_DATA_KEYS and cleared on logout/account switch.
- * 3. IDEMPOTENT: Deduplicates rapid or repeated completions of the same activity on the same date.
- * 4. CANONICAL INTEGRATION: Connects completed movement to existing self-care timeline, restful days,
- *    and Companion context by safely ensuring "gentle movement" is marked in today's wellness check-in.
+ * 1. LOCAL-FIRST: Stored immediately in localStorage under "bloom.move.sessions.v1" with in-memory fallback.
+ * 2. NON-BLOCKING: Workout completion UI returns synchronously without waiting for network transport.
+ * 3. STABLE IDENTIFIER: Session ID generated once (`move-session-${activityId}-${completedAt}`) and preserved.
+ * 4. IDEMPOTENT SYNC: Cloud upserts use UNIQUE(user_id, client_session_id) on conflict.
+ * 5. USER-SCOPED & CROSS-ACCOUNT SAFE: User A's un-synced sessions are never uploaded to User B.
+ * 6. RETRY RESILIENT: Failed writes remain stored locally and are retried upon network reconnection.
+ * 7. CANONICAL INTEGRATION: Connects completed movement to existing self-care timeline, restful days,
+ *    and Companion context by ensuring "gentle movement" is marked in today's wellness check-in.
  */
 
 export const MOVE_SESSIONS_STORAGE_KEY = "bloom.move.sessions.v1";
 export const MOVE_SESSIONS_EVENT = "bloom-move-session-change";
 
 export interface CompletedMoveSession {
-  id: string;
+  id: string; // Stable identifier: move-session-${activityId}-${completedAt}
   activityId: string;
   activityName: string;
   category?: ActivityCategory;
   durationSeconds: number;
   completedAt: number;
   dateKey: string;
+  userId?: string;
+  syncedAt?: number;
 }
 
 export interface RecordMoveSessionParams {
@@ -36,11 +46,14 @@ export interface RecordMoveSessionParams {
   durationSeconds: number;
   dateKey?: string;
   completedAt?: number;
+  userId?: string;
 }
 
 // In-memory fallback for SSR or environments without localStorage
 let inMemorySessions: CompletedMoveSession[] = [];
 let lastMoveStorageError: string | null = null;
+let isSyncing = false;
+let isHydrating = false;
 
 export function getLastMoveStorageError(): string | null {
   return lastMoveStorageError;
@@ -48,6 +61,24 @@ export function getLastMoveStorageError(): string | null {
 
 export function clearLastMoveStorageError(): void {
   lastMoveStorageError = null;
+}
+
+export function isHydrationInProgress(): boolean {
+  return isHydrating;
+}
+
+/**
+ * Determines if an un-owned legacy session (created before userId tracking)
+ * can be safely attributed to the current authenticated user.
+ *
+ * Rule: A legacy session is only backfilled if:
+ * 1. A valid authenticated user is active.
+ * 2. The device history has never recorded a different active user ID.
+ */
+export function canSafelyAttributeLegacySession(targetUserId: string): boolean {
+  if (!targetUserId) return false;
+  const lastKnown = getLastKnownUserId();
+  return !lastKnown || lastKnown === targetUserId;
 }
 
 /**
@@ -101,21 +132,173 @@ export function readAllMoveSessions(): CompletedMoveSession[] {
 /**
  * Persists all completed movement sessions and dispatches synchronization events.
  */
-function writeAllMoveSessions(sessions: CompletedMoveSession[]): void {
+export function writeAllMoveSessions(
+  sessions: CompletedMoveSession[],
+  dispatchEvents = true,
+): void {
   inMemorySessions = [...sessions];
   if (typeof window === "undefined" || !window.localStorage) {
     return;
   }
   try {
     window.localStorage.setItem(MOVE_SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
-    window.dispatchEvent(new CustomEvent(MOVE_SESSIONS_EVENT, { detail: { sessions } }));
-    try {
-      window.dispatchEvent(new StorageEvent("storage", { key: MOVE_SESSIONS_STORAGE_KEY }));
-    } catch {
-      /* ignore */
+    if (dispatchEvents) {
+      window.dispatchEvent(new CustomEvent(MOVE_SESSIONS_EVENT, { detail: { sessions } }));
+      try {
+        window.dispatchEvent(new StorageEvent("storage", { key: MOVE_SESSIONS_STORAGE_KEY }));
+      } catch {
+        /* ignore */
+      }
     }
   } catch {
     /* ignore storage quota or serialization error */
+  }
+}
+
+/**
+ * Marks a specific session as synced locally.
+ */
+function markSessionSyncedLocally(sessionId: string, userId: string): void {
+  const current = readAllMoveSessions();
+  let changed = false;
+  const updated = current.map((s) => {
+    if (s.id === sessionId) {
+      changed = true;
+      return {
+        ...s,
+        userId: s.userId || userId,
+        syncedAt: s.syncedAt || Date.now(),
+      };
+    }
+    return s;
+  });
+  if (changed) {
+    writeAllMoveSessions(updated, false);
+  }
+}
+
+/**
+ * Upserts a single movement session to Supabase `public.movement_sessions`.
+ * Idempotent: Uses (user_id, client_session_id) unique constraint on conflict.
+ */
+export async function upsertMoveSessionToCloud(
+  session: CompletedMoveSession,
+  targetUserId?: string,
+): Promise<SaveResult> {
+  const userId = targetUserId || session.userId || (await getCurrentUserId());
+  if (!userId) {
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "movement_sessions",
+      action: "write",
+      status: "offline",
+      latencyBucket: "<100ms",
+      failureCategory: "auth_error",
+    });
+    return saveFailed("auth", "Not signed in");
+  }
+
+  // Cross-user safety guard: Never upload User A's session to User B's account
+  if (session.userId && session.userId !== userId) {
+    return saveFailed("auth", "User identity mismatch");
+  }
+
+  // Legacy session safety check: If no userId, verify it is safe to attribute
+  if (!session.userId && !canSafelyAttributeLegacySession(userId)) {
+    return saveFailed("auth", "Unsafe legacy session attribution");
+  }
+
+  const sessionDate = normalizeDateKeyToISO(session.dateKey) || session.dateKey;
+  const row = {
+    user_id: userId,
+    client_session_id: session.id,
+    activity_id: session.activityId,
+    activity_name: session.activityName,
+    category: session.category ?? null,
+    duration_seconds: session.durationSeconds,
+    completed_at: new Date(session.completedAt).toISOString(),
+    session_date: sessionDate,
+  };
+
+  const startTime = Date.now();
+  try {
+    const { error } = await supabase
+      .from("movement_sessions")
+      .upsert(row, { onConflict: "user_id,client_session_id" });
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      const isOffline = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "movement_sessions",
+        action: "write",
+        status: isOffline ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOffline
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "movement_sessions",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
+
+    markSessionSyncedLocally(session.id, userId);
+    return saveOk;
+  } catch (e) {
+    const durationMs = Date.now() - startTime;
+    const isOffline = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "movement_sessions",
+      action: "write",
+      status: isOffline ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+    return isOffline
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", e instanceof Error ? e.message : "Unknown error");
+  }
+}
+
+/**
+ * Asynchronously synchronizes any pending (un-synced) local movement sessions to the cloud.
+ */
+export async function syncPendingMoveSessionsToCloud(targetUserId?: string): Promise<number> {
+  if (isSyncing) return 0;
+  isSyncing = true;
+  try {
+    const userId = targetUserId || (await getCurrentUserId());
+    if (!userId) return 0;
+
+    const all = readAllMoveSessions();
+    const pending = all.filter((s) => !s.syncedAt);
+    if (pending.length === 0) return 0;
+
+    let successCount = 0;
+    for (const session of pending) {
+      // Validate ownership safety
+      if (session.userId && session.userId !== userId) continue;
+      if (!session.userId && !canSafelyAttributeLegacySession(userId)) continue;
+
+      const res = await upsertMoveSessionToCloud(session, userId);
+      if (res.ok) {
+        successCount++;
+      }
+    }
+    return successCount;
+  } finally {
+    isSyncing = false;
   }
 }
 
@@ -124,9 +307,12 @@ function writeAllMoveSessions(sessions: CompletedMoveSession[]): void {
  *
  * Guarantees:
  * 1. Only completed sessions are recorded.
- * 2. Idempotent: Rapid duplicate calls (within 60 seconds) for the same activity on the same date
+ * 2. Stable session identifier is assigned once at creation.
+ * 3. Idempotent: Rapid duplicate calls (within 60 seconds) for the same activity on the same date
  *    return the existing completed record without duplicating.
- * 3. Seamlessly ensures "gentle movement" is marked in today's wellness symptoms to connect
+ * 4. Local persistence is synchronous so the UI flow completes instantly.
+ * 5. Asynchronously triggers cloud persistence and safely falls back when offline.
+ * 6. Seamlessly ensures "gentle movement" is marked in today's wellness symptoms to connect
  *    with self-care timeline, restful days, and Companion context.
  */
 export function recordMoveSession(params: RecordMoveSessionParams): CompletedMoveSession | null {
@@ -170,6 +356,8 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
     return duplicate;
   }
 
+  const activeUserId = params.userId ?? getCachedUserId() ?? undefined;
+
   const session: CompletedMoveSession = {
     id: `move-session-${activityId}-${completedAt}`,
     activityId,
@@ -178,6 +366,7 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
     durationSeconds,
     completedAt,
     dateKey,
+    ...(activeUserId ? { userId: activeUserId } : {}),
   };
 
   const updated = [session, ...existing];
@@ -196,7 +385,158 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
     /* ignore wellness tag error */
   }
 
+  // Trigger non-blocking cloud persistence
+  void upsertMoveSessionToCloud(session).catch(() => {
+    /* non-blocking */
+  });
+
   return session;
+}
+
+/**
+ * Hydrates movement sessions from Supabase into local storage.
+ *
+ * Rules:
+ * 1. Confirms authenticated user.
+ * 2. Fetches bounded initial window (past 90 days).
+ * 3. Reconciles cloud records with local sessions by stable ID.
+ * 4. Preserves older local sessions outside the 90-day window.
+ * 5. Backfills any pending local sessions belonging to this user to the cloud.
+ * 6. Dispatches movement-session change event if local state changes.
+ */
+export interface HydrationResult {
+  importedCount: number;
+  backfilledCount: number;
+}
+
+export async function hydrateMoveSessionsFromCloud(): Promise<HydrationResult> {
+  if (isHydrating) return { importedCount: 0, backfilledCount: 0 };
+  isHydrating = true;
+  let importedCount = 0;
+  let backfilledCount = 0;
+  try {
+    const userId = await getCurrentUserId();
+    if (!userId) return { importedCount: 0, backfilledCount: 0 };
+
+    const now = new Date();
+    const ninetyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90, 12, 0, 0);
+    const ninetyDaysAgoISO = `${ninetyDaysAgo.getFullYear()}-${String(ninetyDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(ninetyDaysAgo.getDate()).padStart(2, "0")}`;
+
+    const startTime = Date.now();
+    const { data, error } = await supabase
+      .from("movement_sessions")
+      .select(
+        "activity_id, activity_name, category, client_session_id, completed_at, created_at, duration_seconds, id, session_date, updated_at, user_id",
+      )
+      .eq("user_id", userId)
+      .gte("session_date", ninetyDaysAgoISO)
+      .order("session_date", { ascending: false })
+      .order("completed_at", { ascending: false });
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      const isOffline = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "movement_sessions",
+        action: "read",
+        status: isOffline ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return { importedCount: 0, backfilledCount: 0 };
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "movement_sessions",
+      action: "read",
+      status: "success",
+      latencyBucket,
+    });
+
+    if (!data) return { importedCount: 0, backfilledCount: 0 };
+
+    // In-flight race guard: ensure active user hasn't changed during fetch
+    const currentUserId = await getCurrentUserId();
+    if (currentUserId !== userId) return { importedCount: 0, backfilledCount: 0 };
+
+    const localSessions = readAllMoveSessions();
+    const cloudSessionMap = new Map<string, CompletedMoveSession>();
+
+    for (const row of data) {
+      cloudSessionMap.set(row.client_session_id, {
+        id: row.client_session_id,
+        activityId: row.activity_id,
+        activityName: row.activity_name,
+        category: (row.category as ActivityCategory) ?? undefined,
+        durationSeconds: row.duration_seconds,
+        completedAt: new Date(row.completed_at).getTime(),
+        dateKey: row.session_date,
+        userId: row.user_id,
+        syncedAt: new Date(row.updated_at || row.created_at).getTime(),
+      });
+    }
+
+    const mergedMap = new Map<string, CompletedMoveSession>();
+    let changed = false;
+
+    // 1. Process local sessions
+    for (const local of localSessions) {
+      const cloudMatch = cloudSessionMap.get(local.id);
+      if (cloudMatch) {
+        const updated: CompletedMoveSession = {
+          ...local,
+          userId: cloudMatch.userId,
+          syncedAt: cloudMatch.syncedAt,
+        };
+        mergedMap.set(local.id, updated);
+        if (!local.syncedAt || local.userId !== cloudMatch.userId) {
+          changed = true;
+        }
+      } else {
+        // Keep local session intact (pending upload or outside 90-day window)
+        mergedMap.set(local.id, local);
+      }
+    }
+
+    // 2. Add any cloud sessions that do not exist locally
+    for (const [id, cloudSession] of cloudSessionMap.entries()) {
+      if (!mergedMap.has(id)) {
+        mergedMap.set(id, cloudSession);
+        importedCount++;
+        changed = true;
+      }
+    }
+
+    const mergedList = Array.from(mergedMap.values()).sort(
+      (a, b) => b.completedAt - a.completedAt,
+    );
+
+    if (changed || mergedList.length !== localSessions.length) {
+      writeAllMoveSessions(mergedList);
+    }
+
+    // 3. Backfill any pending local sessions belonging to this user
+    backfilledCount = await syncPendingMoveSessionsToCloud(userId);
+
+    return { importedCount, backfilledCount };
+  } catch (e) {
+    const isOffline = isNetworkError(e);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "movement_sessions",
+      action: "read",
+      status: isOffline ? "offline" : "failure",
+      latencyBucket: "<100ms",
+      failureCategory: classifySupabaseFailure(e),
+    });
+    return { importedCount: 0, backfilledCount: 0 };
+  } finally {
+    isHydrating = false;
+  }
 }
 
 /**
@@ -237,6 +577,8 @@ export function getCompletedSessionsToday(): CompletedMoveSession[] {
 export function clearLocalMoveSessions(): void {
   inMemorySessions = [];
   lastMoveStorageError = null;
+  isSyncing = false;
+  isHydrating = false;
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     window.localStorage.removeItem(MOVE_SESSIONS_STORAGE_KEY);

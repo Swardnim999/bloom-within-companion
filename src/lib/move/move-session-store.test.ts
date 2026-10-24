@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
 import {
   recordMoveSession,
   getCompletedMoveSessions,
@@ -8,6 +8,11 @@ import {
   clearLocalMoveSessions,
   getLastMoveStorageError,
   clearLastMoveStorageError,
+  syncPendingMoveSessionsToCloud,
+  upsertMoveSessionToCloud,
+  hydrateMoveSessionsFromCloud,
+  canSafelyAttributeLegacySession,
+  isHydrationInProgress,
   MOVE_SESSIONS_STORAGE_KEY,
   MOVE_SESSIONS_EVENT,
   type CompletedMoveSession,
@@ -15,6 +20,8 @@ import {
 import { clearAllLocalUserData } from "@/lib/auth-session-cleanup";
 import { getSymptomsFor, clearLocalSymptoms, todayKey } from "@/lib/symptoms-store";
 import { getRecentBloomEvents, clearBloomEventListeners } from "@/lib/companion/events";
+import { supabase } from "@/integrations/supabase/client";
+import { setCachedUserId } from "@/lib/session";
 
 describe("Move & Flow — Session Completion Tracking & Persistence", () => {
   let storage: Record<string, string> = {};
@@ -43,7 +50,12 @@ describe("Move & Flow — Session Completion Tracking & Persistence", () => {
       },
     };
 
+    // @ts-expect-error test mock
+    globalThis.location = { hostname: "localhost" };
+    (globalThis as unknown as { localStorage: unknown }).localStorage = mockStorage;
+
     globalThis.window = {
+      location: { hostname: "localhost" },
       localStorage: mockStorage,
       dispatchEvent: () => true,
       addEventListener: () => {},
@@ -549,6 +561,463 @@ describe("Move & Flow — Session Completion Tracking & Persistence", () => {
       storage[MOVE_SESSIONS_STORAGE_KEY] = "12345";
       readAllMoveSessions();
       expect(getLastMoveStorageError()).toBe("invalid_format");
+    });
+  });
+
+  /* ─── 7. Phase 6: Cloud Persistence, Upsert, Retry & Hydration ────────────── */
+  describe("7. Phase 6: Cloud Persistence, Upsert, Retry & Hydration", () => {
+    const testUserId = "user-phase6-test-uuid";
+    let origSupabaseFrom: typeof supabase.from;
+    let origGetSession: typeof supabase.auth.getSession;
+
+    beforeEach(() => {
+      setCachedUserId(testUserId);
+      origSupabaseFrom = supabase.from;
+      origGetSession = supabase.auth.getSession;
+
+      // Default mock for supabase.auth.getSession
+      // @ts-expect-error test mock
+      supabase.auth.getSession = async () => ({
+        data: {
+          session: {
+            user: { id: testUserId },
+          },
+        },
+        error: null,
+      });
+    });
+
+    afterEach(() => {
+      supabase.from = origSupabaseFrom;
+      supabase.auth.getSession = origGetSession;
+      setCachedUserId(null);
+    });
+
+    it("saves completed session locally before cloud synchronization and assigns active userId", () => {
+      let cloudCalled = false;
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: () => {
+          cloudCalled = true;
+          return Promise.resolve({ error: null });
+        },
+      }));
+
+      const session = recordMoveSession({
+        activityId: "move-flow-local-first",
+        activityName: "Local First Flow",
+        category: "mobility",
+        durationSeconds: 400,
+        dateKey: "2026-10-24",
+      });
+
+      expect(session).not.toBeNull();
+      expect(session?.userId).toBe(testUserId);
+      expect(session?.id).toContain("move-session-move-flow-local-first");
+
+      // Verify immediate local persistence
+      const stored = readAllMoveSessions();
+      expect(stored.length).toBe(1);
+      expect(stored[0].id).toBe(session?.id);
+      expect(stored[0].activityName).toBe("Local First Flow");
+      expect(stored[0].userId).toBe(testUserId);
+    });
+
+    it("successful upload uses the stable session ID and records syncedAt", async () => {
+      let capturedUpsertPayload: any = null;
+      let capturedConflictOptions: any = null;
+
+      // @ts-expect-error test mock
+      supabase.from = mock((table: string) => {
+        expect(table).toBe("movement_sessions");
+        return {
+          upsert: (payload: any, options: any) => {
+            capturedUpsertPayload = payload;
+            capturedConflictOptions = options;
+            return Promise.resolve({ error: null });
+          },
+        };
+      });
+
+      const session: CompletedMoveSession = {
+        id: "stable-session-id-123",
+        activityId: "move-stretch",
+        activityName: "Morning Stretch",
+        category: "stretching",
+        durationSeconds: 600,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-24",
+        userId: testUserId,
+      };
+
+      // Put in local storage
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([session]);
+
+      const result = await upsertMoveSessionToCloud(session, testUserId);
+      expect(result.ok).toBe(true);
+
+      // Verify payload
+      expect(capturedConflictOptions).toEqual({ onConflict: "user_id,client_session_id" });
+      expect(capturedUpsertPayload.client_session_id).toBe("stable-session-id-123");
+      expect(capturedUpsertPayload.user_id).toBe(testUserId);
+      expect(capturedUpsertPayload.activity_id).toBe("move-stretch");
+      expect(capturedUpsertPayload.activity_name).toBe("Morning Stretch");
+      expect(capturedUpsertPayload.category).toBe("stretching");
+      expect(capturedUpsertPayload.duration_seconds).toBe(600);
+      expect(capturedUpsertPayload.session_date).toBe("2026-10-24");
+
+      // Verify syncedAt recorded locally
+      const updated = readAllMoveSessions();
+      expect(updated[0].syncedAt).toBeDefined();
+    });
+
+    it("retrying an upload does not create duplicates or alter the stable session ID", async () => {
+      const callIds: string[] = [];
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: (payload: any) => {
+          callIds.push(payload.client_session_id);
+          return Promise.resolve({ error: null });
+        },
+      }));
+
+      const session: CompletedMoveSession = {
+        id: "stable-id-repeat-test",
+        activityId: "move-gentle",
+        activityName: "Gentle Move",
+        durationSeconds: 300,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-24",
+        userId: testUserId,
+      };
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([session]);
+
+      await upsertMoveSessionToCloud(session, testUserId);
+      await upsertMoveSessionToCloud(session, testUserId);
+
+      expect(callIds).toEqual(["stable-id-repeat-test", "stable-id-repeat-test"]);
+      const stored = readAllMoveSessions();
+      expect(stored.length).toBe(1);
+      expect(stored[0].id).toBe("stable-id-repeat-test");
+    });
+
+    it("failed uploads retain local data and remain retryable", async () => {
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: () => {
+          return Promise.resolve({ error: new Error("Failed to fetch") });
+        },
+      }));
+
+      const session: CompletedMoveSession = {
+        id: "failed-session-id-1",
+        activityId: "move-yoga",
+        activityName: "Evening Yoga",
+        durationSeconds: 900,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-24",
+        userId: testUserId,
+      };
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([session]);
+
+      const result = await upsertMoveSessionToCloud(session, testUserId);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toBe("offline");
+      }
+
+      // Local session must still be present and unsynced
+      const stored = readAllMoveSessions();
+      expect(stored.length).toBe(1);
+      expect(stored[0].id).toBe("failed-session-id-1");
+      expect(stored[0].syncedAt).toBeUndefined();
+    });
+
+    it("network recovery triggers a safe retry (syncPendingMoveSessionsToCloud)", async () => {
+      const uploadedIds: string[] = [];
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: (payload: any) => {
+          uploadedIds.push(payload.client_session_id);
+          return Promise.resolve({ error: null });
+        },
+      }));
+
+      const pendingSession1: CompletedMoveSession = {
+        id: "pending-1",
+        activityId: "move-walk",
+        activityName: "Outdoor Walk",
+        durationSeconds: 1200,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-24",
+        userId: testUserId,
+      };
+      const pendingSession2: CompletedMoveSession = {
+        id: "pending-2",
+        activityId: "move-flow",
+        activityName: "Flow",
+        durationSeconds: 600,
+        completedAt: 1788601000000,
+        dateKey: "2026-10-24",
+        userId: testUserId,
+      };
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([pendingSession1, pendingSession2]);
+
+      const count = await syncPendingMoveSessionsToCloud(testUserId);
+      expect(count).toBe(2);
+      expect(uploadedIds).toEqual(["pending-1", "pending-2"]);
+
+      const stored = readAllMoveSessions();
+      expect(stored[0].syncedAt).toBeDefined();
+      expect(stored[1].syncedAt).toBeDefined();
+    });
+
+    function createQueryMock(resolveData: any, resolveError: any = null) {
+      const query: any = {
+        select: () => query,
+        eq: () => query,
+        gte: () => query,
+        order: () => query,
+        upsert: () => Promise.resolve({ error: null }),
+        then: (resolve: any, reject: any) =>
+          Promise.resolve({ data: resolveData, error: resolveError }).then(resolve, reject),
+      };
+      return query;
+    }
+
+    it("repeated hydration is idempotent and does not duplicate records", async () => {
+      const cloudRows = [
+        {
+          id: "cloud-uuid-1",
+          client_session_id: "client-sess-1",
+          user_id: testUserId,
+          activity_id: "move-core",
+          activity_name: "Core Activation",
+          category: "strength",
+          duration_seconds: 480,
+          completed_at: new Date("2026-10-24T10:00:00Z").toISOString(),
+          session_date: "2026-10-24",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: "cloud-uuid-2",
+          client_session_id: "client-sess-2",
+          user_id: testUserId,
+          activity_id: "move-breath",
+          activity_name: "Breathing Exercise",
+          category: "breathwork",
+          duration_seconds: 300,
+          completed_at: new Date("2026-10-24T12:00:00Z").toISOString(),
+          session_date: "2026-10-24",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ];
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => createQueryMock(cloudRows));
+
+      // Initial empty storage
+      storage[MOVE_SESSIONS_STORAGE_KEY] = "[]";
+
+      // Hydrate run 1
+      const res1 = await hydrateMoveSessionsFromCloud();
+      expect(res1.importedCount).toBe(2);
+      expect(readAllMoveSessions().length).toBe(2);
+
+      // Hydrate run 2 (should be idempotent)
+      const res2 = await hydrateMoveSessionsFromCloud();
+      expect(res2.importedCount).toBe(0);
+      expect(readAllMoveSessions().length).toBe(2);
+    });
+
+    it("existing local legacy sessions can be backfilled safely when no conflicting user exists", async () => {
+      let upsertedCount = 0;
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => {
+        const query = createQueryMock([]);
+        query.upsert = () => {
+          upsertedCount++;
+          return Promise.resolve({ error: null });
+        };
+        return query;
+      });
+
+      // Legacy session without userId
+      const legacySession: CompletedMoveSession = {
+        id: "legacy-session-phase5",
+        activityId: "move-stretch",
+        activityName: "Morning Stretch",
+        durationSeconds: 300,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-23",
+      };
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([legacySession]);
+
+      expect(canSafelyAttributeLegacySession(testUserId)).toBe(true);
+
+      const res = await hydrateMoveSessionsFromCloud();
+      expect(res.backfilledCount).toBe(1);
+
+      const stored = readAllMoveSessions();
+      expect(stored[0].userId).toBe(testUserId);
+      expect(stored[0].syncedAt).toBeDefined();
+    });
+
+    it("cloud sessions merge with local history without duplication", async () => {
+      const localSession: CompletedMoveSession = {
+        id: "sess-shared-1",
+        activityId: "move-yoga",
+        activityName: "Restorative Yoga",
+        durationSeconds: 900,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-24",
+        userId: testUserId,
+        syncedAt: new Date("2026-10-24T10:05:00Z").getTime(),
+      };
+
+      const cloudNewSession = {
+        id: "cloud-uuid-new",
+        client_session_id: "sess-remote-2",
+        user_id: testUserId,
+        activity_id: "move-walk",
+        activity_name: "Afternoon Walk",
+        category: "walking",
+        duration_seconds: 1200,
+        completed_at: new Date("2026-10-24T14:00:00Z").toISOString(),
+        session_date: "2026-10-24",
+      };
+
+      const cloudExistingSession = {
+        id: "cloud-uuid-shared",
+        client_session_id: "sess-shared-1",
+        user_id: testUserId,
+        activity_id: "move-yoga",
+        activity_name: "Restorative Yoga",
+        category: "yoga",
+        duration_seconds: 900,
+        completed_at: new Date("2026-10-24T10:00:00Z").toISOString(),
+        session_date: "2026-10-24",
+      };
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => createQueryMock([cloudExistingSession, cloudNewSession]));
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([localSession]);
+
+      const res = await hydrateMoveSessionsFromCloud();
+      expect(res.importedCount).toBe(1);
+
+      const stored = readAllMoveSessions();
+      expect(stored.length).toBe(2);
+      expect(stored.some((s) => s.id === "sess-shared-1")).toBe(true);
+      expect(stored.some((s) => s.id === "sess-remote-2")).toBe(true);
+    });
+
+    it("sessions outside the 90-day hydration window are preserved locally", async () => {
+      const oldSession: CompletedMoveSession = {
+        id: "sess-very-old",
+        activityId: "move-old-stretch",
+        activityName: "Ancient Stretch",
+        durationSeconds: 300,
+        completedAt: new Date("2026-05-01T10:00:00Z").getTime(),
+        dateKey: "2026-05-01", // ~170 days ago
+        userId: testUserId,
+        syncedAt: new Date("2026-05-01T10:05:00Z").getTime(),
+      };
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => createQueryMock([]));
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([oldSession]);
+
+      await hydrateMoveSessionsFromCloud();
+
+      const stored = readAllMoveSessions();
+      expect(stored.length).toBe(1);
+      expect(stored[0].id).toBe("sess-very-old");
+      expect(stored[0].dateKey).toBe("2026-05-01");
+    });
+
+    it("account switching cannot upload one user's pending records into another user's account", async () => {
+      let upsertAttempted = false;
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: () => {
+          upsertAttempted = true;
+          return Promise.resolve({ error: null });
+        },
+      }));
+
+      const userASession: CompletedMoveSession = {
+        id: "sess-user-a",
+        activityId: "move-pilates",
+        activityName: "Pilates Flow",
+        durationSeconds: 600,
+        completedAt: 1788600000000,
+        dateKey: "2026-10-24",
+        userId: "user-A",
+      };
+
+      // 1. Direct upsert attempt for user-B must be rejected
+      const result = await upsertMoveSessionToCloud(userASession, "user-B");
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toBe("auth");
+      }
+      expect(upsertAttempted).toBe(false);
+
+      // 2. Pending sync for user-B must NOT pick up user-A's pending session
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([userASession]);
+      const syncedCount = await syncPendingMoveSessionsToCloud("user-B");
+      expect(syncedCount).toBe(0);
+      expect(upsertAttempted).toBe(false);
+
+      // 3. canSafelyAttributeLegacySession returns false if another user already owns sessions
+      expect(canSafelyAttributeLegacySession("user-B")).toBe(false);
+    });
+
+    it("dispatches MOVE_SESSIONS_EVENT when new cloud sessions are hydrated", async () => {
+      let eventDispatched = false;
+      const origDispatch = globalThis.window.dispatchEvent;
+      globalThis.window.dispatchEvent = (evt: any) => {
+        if (evt?.type === MOVE_SESSIONS_EVENT) {
+          eventDispatched = true;
+        }
+        return true;
+      };
+
+      // @ts-expect-error test mock
+      supabase.from = mock(() =>
+        createQueryMock([
+          {
+            id: "cloud-dispatch-1",
+            client_session_id: "client-dispatch-1",
+            user_id: testUserId,
+            activity_id: "move-flow",
+            activity_name: "Flow for Event",
+            category: "yoga",
+            duration_seconds: 300,
+            completed_at: new Date().toISOString(),
+            session_date: "2026-10-24",
+          },
+        ]),
+      );
+
+      storage[MOVE_SESSIONS_STORAGE_KEY] = "[]";
+
+      await hydrateMoveSessionsFromCloud();
+      expect(eventDispatched).toBe(true);
+      globalThis.window.dispatchEvent = origDispatch;
     });
   });
 });

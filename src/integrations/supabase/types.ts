@@ -71,6 +71,48 @@ export type Database = {
         };
         Relationships: [];
       };
+      movement_sessions: {
+        Row: {
+          activity_id: string;
+          activity_name: string;
+          category: string | null;
+          client_session_id: string;
+          completed_at: string;
+          created_at: string;
+          duration_seconds: number;
+          id: string;
+          session_date: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          activity_id: string;
+          activity_name: string;
+          category?: string | null;
+          client_session_id: string;
+          completed_at: string;
+          created_at?: string;
+          duration_seconds: number;
+          id?: string;
+          session_date: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          activity_id?: string;
+          activity_name?: string;
+          category?: string | null;
+          client_session_id?: string;
+          completed_at?: string;
+          created_at?: string;
+          duration_seconds?: number;
+          id?: string;
+          session_date?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: {
           created_at: string;

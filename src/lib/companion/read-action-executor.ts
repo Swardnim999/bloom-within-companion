@@ -587,7 +587,7 @@ function readWellnessSummary(
   );
 
   let movement: CompanionTodayMovementContext | undefined;
-  let storageError: string | null = null;
+  let storageError: string | null = context.movementStorageError ?? null;
   let isOutsideHistoryWindow = false;
 
   let windowStartISO = "";
@@ -633,7 +633,9 @@ function readWellnessSummary(
       if (!movement) {
         try {
           const localSessions = getCompletedMoveSessions(targetDateISO);
-          storageError = getLastMoveStorageError();
+          if (!storageError) {
+            storageError = getLastMoveStorageError();
+          }
           if (localSessions.length > 0) {
             const completedCount = localSessions.length;
             const totalDurationMinutes = localSessions.reduce(
@@ -1381,6 +1383,9 @@ export function formatReadActionResponse(
         }
 
         if (w.storageError) {
+          if (w.storageError === "cloud_query_error") {
+            return "I ran into an issue retrieving your movement records from the cloud. Your history may be unavailable right now. 🌿";
+          }
           return "I ran into an issue reading your saved movement records from local storage. Your history may be unavailable right now. 🌿";
         }
 

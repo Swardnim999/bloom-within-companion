@@ -6,6 +6,7 @@ import type {
   CompanionHistoricalContext,
   CompanionHistoricalMoodFrequency,
   CompanionHistoricalSymptomFrequency,
+  CompanionTodayMovementContext,
 } from "./context";
 
 export type DailyRecordInput = {
@@ -104,6 +105,203 @@ export function mergeDailyRecords(options: {
 
   // Sort descending by date (newest first)
   return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export interface MergedMovementSession {
+  id: string;
+  activityId: string;
+  activityName: string;
+  category?: string;
+  durationSeconds: number;
+  completedAt: number;
+  dateKey: string;
+}
+
+/**
+ * Deterministically merges server-fetched movement sessions with client check-in movement.
+ *
+ * Precedence Rules:
+ * 1. Server records are authoritative for all historical dates (< todayISO).
+ * 2. Client records are accepted ONLY for todayISO to bridge unsynced or in-flight sessions.
+ * 3. Client historical records (< todayISO) are never accepted to prevent tampering or stale data.
+ * 4. Deduplicates today's sessions by client_session_id (or same activityId within 60s).
+ * 5. Returns sorted sessions (newest first).
+ */
+export function mergeMovementSessions(
+  serverSessionsOrOptions:
+    | {
+        serverSessions: MergedMovementSession[] | null;
+        clientTodayMovement?: {
+          completedCount?: number;
+          totalDurationMinutes?: number;
+          sessions?: Array<{
+            activityId: string;
+            activityName: string;
+            category?: string;
+            durationMinutes?: number;
+            completedAt?: number;
+            dateKey?: string;
+          }>;
+        } | null;
+        clientMovementHistory?: unknown[] | Record<string, unknown> | null;
+        todayISO: string;
+      }
+    | MergedMovementSession[]
+    | null
+    | undefined,
+  clientSessionsPositional?: unknown[] | null,
+  todayISOPositional?: string,
+): MergedMovementSession[] | null {
+  let serverSessions: MergedMovementSession[] | null | undefined;
+  let clientTodayMovement: any;
+  let clientMovementHistory: any;
+  let todayISO: string;
+
+  if (
+    serverSessionsOrOptions &&
+    typeof serverSessionsOrOptions === "object" &&
+    !Array.isArray(serverSessionsOrOptions) &&
+    "todayISO" in serverSessionsOrOptions
+  ) {
+    serverSessions = serverSessionsOrOptions.serverSessions;
+    clientTodayMovement = serverSessionsOrOptions.clientTodayMovement;
+    clientMovementHistory = serverSessionsOrOptions.clientMovementHistory;
+    todayISO = serverSessionsOrOptions.todayISO;
+  } else {
+    serverSessions = serverSessionsOrOptions as MergedMovementSession[] | null | undefined;
+    clientMovementHistory = clientSessionsPositional;
+    todayISO = todayISOPositional || "";
+  }
+
+  // If serverSessions is explicitly null (e.g. database query failed), return null to indicate error
+  if (serverSessions === null) {
+    return null;
+  }
+
+  const sessionList: MergedMovementSession[] = serverSessions ? [...serverSessions] : [];
+
+  // Helper to check if a session is duplicate against existing today sessions
+  const isDuplicateOfToday = (activityId: string, completedAt: number, id?: string) => {
+    return sessionList.some((s) => {
+      const sISO = s.dateKey.includes("T") ? s.dateKey.split("T")[0] : s.dateKey;
+      if (sISO !== todayISO) return false;
+      if (id && s.id === id) return true;
+      if (s.activityId === activityId && Math.abs(s.completedAt - completedAt) < 60_000) return true;
+      return false;
+    });
+  };
+
+  // Inspect client's todayMovement sessions
+  if (clientTodayMovement?.sessions && Array.isArray(clientTodayMovement.sessions)) {
+    for (const raw of clientTodayMovement.sessions) {
+      if (!raw || typeof raw !== "object") continue;
+      const activityId = typeof raw.activityId === "string" ? raw.activityId.trim() : "";
+      const activityName = typeof raw.activityName === "string" ? raw.activityName.trim() : "";
+      if (!activityId || !activityName) continue;
+      const completedAt =
+        typeof raw.completedAt === "number" && raw.completedAt > 0 ? raw.completedAt : Date.now();
+      const durationSeconds =
+        typeof raw.durationMinutes === "number" && raw.durationMinutes > 0
+          ? Math.round(raw.durationMinutes * 60)
+          : 300;
+      const clientSessionId = `client-${activityId}-${completedAt}`;
+
+      if (!isDuplicateOfToday(activityId, completedAt, clientSessionId)) {
+        sessionList.push({
+          id: clientSessionId,
+          activityId,
+          activityName,
+          category: typeof raw.category === "string" ? raw.category.trim() : undefined,
+          durationSeconds,
+          completedAt,
+          dateKey: todayISO,
+        });
+      }
+    }
+  }
+
+  // Also check if clientMovementHistory has any today sessions that were not in todayMovement
+  if (Array.isArray(clientMovementHistory)) {
+    for (const item of clientMovementHistory) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const rawDateKey = typeof rec.dateKey === "string" ? rec.dateKey : "";
+      const dateISO = rawDateKey.includes("T") ? rawDateKey.split("T")[0] : rawDateKey;
+      // ACCEPT ONLY TODAY'S SESSIONS FROM CLIENT
+      if (dateISO !== todayISO) continue;
+
+      const activityId = typeof rec.activityId === "string" ? rec.activityId.trim() : "";
+      const activityName = typeof rec.activityName === "string" ? rec.activityName.trim() : "";
+      if (!activityId || !activityName) continue;
+      const completedAt =
+        typeof rec.completedAt === "number" && rec.completedAt > 0 ? rec.completedAt : Date.now();
+      const rawDuration =
+        rec.durationSeconds ??
+        (typeof rec.durationMinutes === "number" ? rec.durationMinutes * 60 : 300);
+      const durationSeconds =
+        typeof rawDuration === "number" && rawDuration > 0 ? Math.round(rawDuration) : 300;
+      const id =
+        typeof rec.id === "string" && rec.id.trim()
+          ? rec.id.trim()
+          : `client-${activityId}-${completedAt}`;
+
+      if (!isDuplicateOfToday(activityId, completedAt, id)) {
+        sessionList.push({
+          id,
+          activityId,
+          activityName,
+          category: typeof rec.category === "string" ? rec.category.trim() : undefined,
+          durationSeconds,
+          completedAt,
+          dateKey: todayISO,
+        });
+      }
+    }
+  }
+
+  // Sort newest first
+  return sessionList.sort((a, b) => b.completedAt - a.completedAt);
+}
+
+/**
+ * Derives the CompanionTodayMovementContext snapshot for todayISO from merged sessions.
+ */
+export function deriveTodayMovement(
+  sessions: MergedMovementSession[] | null,
+  todayISO: string,
+): CompanionTodayMovementContext {
+  if (!sessions) {
+    return {
+      completedCount: 0,
+      totalDurationMinutes: 0,
+      sessions: [],
+    };
+  }
+
+  const todaySessions = sessions.filter((s) => {
+    const sISO = s.dateKey.includes("T") ? s.dateKey.split("T")[0] : s.dateKey;
+    return sISO === todayISO;
+  });
+
+  const completedCount = todaySessions.length;
+  const totalDurationMinutes = todaySessions.reduce(
+    (acc, s) => acc + Math.max(1, Math.round(s.durationSeconds / 60)),
+    0,
+  );
+  const sessionSummaries = todaySessions.slice(0, 3).map((s) => ({
+    activityId: s.activityId,
+    activityName: s.activityName,
+    category: s.category,
+    durationMinutes: Math.max(1, Math.round(s.durationSeconds / 60)),
+    completedAt: s.completedAt,
+    dateKey: s.dateKey,
+  }));
+
+  return {
+    completedCount,
+    totalDurationMinutes,
+    sessions: sessionSummaries,
+  };
 }
 
 /**

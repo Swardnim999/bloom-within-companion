@@ -200,6 +200,7 @@ export type CompanionContext = {
   historical?: CompanionHistoricalContext | null;
   nourish?: CompanionNourishContext | null;
   movementHistory?: Record<string, CompanionTodayMovementContext> | null;
+  movementStorageError?: string | null;
 };
 
 export type RawNourishSource = {
@@ -230,6 +231,7 @@ export type RawCompanionSources = {
   restfulDaysCountPastMonth?: number;
   todayMovement?: RawMovementSource;
   movementHistory?: Record<string, unknown> | unknown[] | null;
+  movementStorageError?: string | null;
   phaseInsight?: {
     phase: string;
     daysLogged: number;
@@ -848,6 +850,7 @@ export function buildCompanionContext(sources: RawCompanionSources = {}): Compan
     historical: sources.historical ?? null,
     nourish: buildCompanionNourishContext(sources.nourish),
     movementHistory: movementHistoryByDate,
+    movementStorageError: sources.movementStorageError ?? null,
   };
 }
 

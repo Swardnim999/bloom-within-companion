@@ -191,3 +191,60 @@ CREATE OR REPLACE TRIGGER update_journal_entries_updated_at
   BEFORE UPDATE ON public.journal_entries
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
+
+
+-- ----------------------------------------------------------------------------
+-- 5. Table: public.movement_sessions
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.movement_sessions (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  client_session_id TEXT NOT NULL,
+  activity_id TEXT NOT NULL,
+  activity_name TEXT NOT NULL,
+  category TEXT,
+  duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
+  completed_at TIMESTAMPTZ NOT NULL,
+  session_date DATE NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT uq_movement_sessions_user_client_id UNIQUE (user_id, client_session_id)
+);
+
+-- Permissions
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.movement_sessions TO authenticated;
+GRANT ALL ON public.movement_sessions TO service_role;
+
+-- Row Level Security
+ALTER TABLE public.movement_sessions ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own movement sessions"
+  ON public.movement_sessions FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own movement sessions"
+  ON public.movement_sessions FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own movement sessions"
+  ON public.movement_sessions FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can delete their own movement sessions"
+  ON public.movement_sessions FOR DELETE TO authenticated
+  USING (auth.uid() = user_id);
+
+-- Indexes for movement_sessions
+CREATE INDEX IF NOT EXISTS idx_movement_sessions_user_date
+  ON public.movement_sessions (user_id, session_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_movement_sessions_user_completed
+  ON public.movement_sessions (user_id, completed_at DESC);
+
+-- Triggers for movement_sessions
+CREATE OR REPLACE TRIGGER update_movement_sessions_updated_at
+  BEFORE UPDATE ON public.movement_sessions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
