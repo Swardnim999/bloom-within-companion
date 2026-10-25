@@ -1,4 +1,9 @@
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, afterAll } from "bun:test";
+
+declare module "bun:test" {
+  export function setSystemTime(date?: Date | number): void;
+}
+import { setSystemTime } from "bun:test";
 import {
   matchReadActionIntent,
   detectCyclePredictionSubtype,
@@ -298,28 +303,33 @@ describe("Milestone 1J-C — Read-Only Companion Actions", () => {
     });
 
     it("formats valid cycle phase response when cycle data exists", () => {
-      const today = new Date(2026, 8, 18);
-      const context: CompanionContext = buildCompanionContext({
-        profile: {
-          name: "Aria",
-          goals: [],
-          lastPeriod: new Date(2026, 8, 17), // Yesterday -> Day 2
-          cycleLength: "28",
-          periodLength: "4–5 days",
-        },
-        todayDate: today,
-      });
+      setSystemTime(new Date(2026, 8, 18, 12, 0, 0));
+      try {
+        const today = new Date(2026, 8, 18, 12, 0, 0);
+        const context: CompanionContext = buildCompanionContext({
+          profile: {
+            name: "Aria",
+            goals: [],
+            lastPeriod: new Date(2026, 8, 17, 12, 0, 0), // Yesterday -> Day 2
+            cycleLength: "28",
+            periodLength: "4–5 days",
+          },
+          todayDate: today,
+        });
 
-      const result = executeCompanionReadAction("get_cycle_phase", context);
-      expect(result.status).toBe("success");
-      if (result.status !== "success") throw new Error("Expected success");
-      const data = result.data as CyclePhaseReadData;
-      expect(data.hasCycleData).toBe(true);
-      expect(data.cycleDay).toBe(2);
-      expect(data.phase).toBe("period");
+        const result = executeCompanionReadAction("get_cycle_phase", context);
+        expect(result.status).toBe("success");
+        if (result.status !== "success") throw new Error("Expected success");
+        const data = result.data as CyclePhaseReadData;
+        expect(data.hasCycleData).toBe(true);
+        expect(data.cycleDay).toBe(2);
+        expect(data.phase).toBe("period");
 
-      const reply = formatReadActionResponse("get_cycle_phase", data);
-      expect(reply).toBe("You're on Day 2 of your cycle, in your menstrual phase. 🌸");
+        const reply = formatReadActionResponse("get_cycle_phase", data);
+        expect(reply).toBe("You're on Day 2 of your cycle, in your menstrual phase. 🌸");
+      } finally {
+        setSystemTime();
+      }
     });
 
     it("handles unlogged hydration honestly (never claims 0 glasses consumed)", () => {
@@ -1738,12 +1748,24 @@ describe("Milestone 1J-C — Read-Only Companion Actions", () => {
     });
 
     describe("Authoritative execution & semantic accuracy", () => {
-      const mockAnchorDate = new Date("2026-09-01T00:00:00Z");
-      const testToday = new Date("2026-09-10T00:00:00Z"); // Day 10 of cycle
+      beforeEach(() => {
+        setSystemTime(new Date(2026, 8, 10, 12, 0, 0));
+      });
+
+      afterEach(() => {
+        setSystemTime();
+      });
+
+      afterAll(() => {
+        setSystemTime();
+      });
+
+      const mockAnchorDate = new Date(2026, 8, 1, 12, 0, 0);
+      const testToday = new Date(2026, 8, 10, 12, 0, 0); // Day 10 of cycle
 
       const mockProfile = {
         name: "Clara",
-        lastPeriod: new Date("2026-09-01T00:00:00Z"),
+        lastPeriod: mockAnchorDate,
         cycleLengthDays: 28,
         periodLengthDays: 5,
         goals: ["Cycle tracking"],
@@ -1778,7 +1800,13 @@ describe("Milestone 1J-C — Read-Only Companion Actions", () => {
           symptoms: ["bloating"],
           waterGlasses: 7,
         },
-        { date: "2026-09-10", onPeriod: false, mood: "radiant", symptoms: [], waterGlasses: 5 },
+        {
+          date: "2026-09-10",
+          onPeriod: false,
+          mood: "radiant",
+          symptoms: [],
+          waterGlasses: 5,
+        },
       ];
 
       it("executes get_cycle_history and separates configured length from logged bleeding days", () => {
