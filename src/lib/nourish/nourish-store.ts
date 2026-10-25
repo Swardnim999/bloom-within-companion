@@ -1,14 +1,31 @@
 import { useEffect, useState, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  getCurrentUserId,
+  getCachedUserId,
+  getLastKnownUserId,
+  isNetworkError,
+} from "@/lib/session";
+import { saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import {
+  emitTelemetry,
+  bucketSupabaseLatency,
+  classifySupabaseFailure,
+} from "@/lib/telemetry";
+import { normalizeDateKeyToISO } from "@/lib/companion/context";
 
 /**
- * Milestone N1: Foundational Local-First Nourish Store & TypeScript Data Model
+ * Milestone N1 & N10: Foundational Local-First Nourish Store with Cloud Persistence
  *
  * Core Principles:
  * 1. LOCAL-FIRST: Operates completely offline via localStorage with versioned schema ("bloom.nourish.v1").
- * 2. PRIVACY-FIRST: Zero analytics, zero Gemini calls, zero Supabase writes, zero auth tokens stored.
- * 3. HARD CONSTRAINT ISOLATION: Allergies are hard safety constraints strictly kept separate from avoided/disliked foods.
- * 4. SAFE DEFAULTS: No assumed dietary preference, no assumed cuisine, no generated plan until user requests.
- * 5. RESILIENT: Gracefully parses and recovers from corrupted or malformed localStorage data.
+ * 2. CLOUD SYNCHRONIZED: Backed by authenticated Supabase tables `nourish_preferences` and `nourish_plans`.
+ * 3. PRIVACY-FIRST: Zero analytics, zero Gemini calls, zero auth tokens stored.
+ * 4. HARD CONSTRAINT ISOLATION: Allergies are hard safety constraints strictly kept separate from avoided/disliked foods.
+ * 5. SAFE DEFAULTS: No assumed dietary preference, no assumed cuisine, no generated plan until user requests.
+ * 6. RESILIENT: Gracefully parses and recovers from corrupted or malformed localStorage data.
+ * 7. NON-BLOCKING: All mutations return synchronously to the UI; cloud sync occurs in the background.
+ * 8. UNSYNCED INTEGRITY: In-flight local changes are protected and never overwritten by stale cloud reads.
  */
 
 /* ─── 1. Dietary Preference ──────────────────────────────────────────────── */
@@ -357,6 +374,24 @@ function createDefaultStoreData(): NourishStoreData {
 const inMemoryFallback: Record<string, string> = {};
 const memoryListeners = new Set<() => void>();
 
+let isHydrating = false;
+let pendingPreferenceSync = false;
+const pendingPlanSyncs = new Set<string>();
+
+export function isHydrationInProgress(): boolean {
+  return isHydrating;
+}
+
+/**
+ * Determines if an un-owned legacy Nourish cache (created before userId tracking)
+ * can be safely attributed to the current authenticated user.
+ */
+export function canSafelyAttributeLegacyNourish(targetUserId: string): boolean {
+  if (!targetUserId) return false;
+  const lastKnown = getLastKnownUserId();
+  return !lastKnown || lastKnown === targetUserId;
+}
+
 /* ─── LocalStorage Low-Level Read / Write ────────────────────────────────── */
 
 function readStoreData(userId?: string | null): NourishStoreData {
@@ -462,6 +497,7 @@ export function setPreferences(
   const normalized = normalizeNourishPreferences(preferences);
   current.preferences = normalized;
   writeStoreData(current, userId);
+  void upsertNourishPreferencesToCloud(normalized, userId);
   return normalized;
 }
 
@@ -477,6 +513,7 @@ export function updatePreferences(
   const normalized = normalizeNourishPreferences(merged);
   current.preferences = normalized;
   writeStoreData(current, userId);
+  void upsertNourishPreferencesToCloud(normalized, userId);
   return normalized;
 }
 
@@ -484,6 +521,7 @@ export function resetPreferences(userId?: string | null): void {
   const current = readStoreData(userId);
   current.preferences = { ...DEFAULT_NOURISH_PREFERENCES };
   writeStoreData(current, userId);
+  void upsertNourishPreferencesToCloud(current.preferences, userId);
 }
 
 /* ─── Today's Plan API ───────────────────────────────────────────────────── */
@@ -502,13 +540,22 @@ export function setTodayPlan(plan: TodayNourishPlan | null, userId?: string | nu
   if (!plan) {
     const today = todayKey();
     delete current.plansByDate[today];
+    writeStoreData(current, userId);
+    void deleteNourishPlanFromCloud(today, userId);
   } else {
     const normalized = normalizeTodayPlan(plan, plan.date);
     if (normalized) {
       current.plansByDate[normalized.date] = normalized;
+      writeStoreData(current, userId);
+      void upsertNourishPlanToCloud(
+        normalized,
+        current.swaps.filter((s) => s.date === normalized.date),
+        userId,
+      );
+    } else {
+      writeStoreData(current, userId);
     }
   }
-  writeStoreData(current, userId);
 }
 
 export function updateMeal(
@@ -535,6 +582,11 @@ export function updateMeal(
 
   current.plansByDate[dateKeyStr] = updatedPlan;
   writeStoreData(current, userId);
+  void upsertNourishPlanToCloud(
+    updatedPlan,
+    current.swaps.filter((s) => s.date === dateKeyStr),
+    userId,
+  );
   return updatedPlan;
 }
 
@@ -543,6 +595,7 @@ export function clearTodayPlan(dateKeyParam?: string, userId?: string | null): v
   const current = readStoreData(userId);
   delete current.plansByDate[dateKeyStr];
   writeStoreData(current, userId);
+  void deleteNourishPlanFromCloud(dateKeyStr, userId);
 }
 
 /* ─── Meal Swaps API ─────────────────────────────────────────────────────── */
@@ -579,12 +632,18 @@ export function recordMealSwap(
     dinner: null,
   };
 
-  current.plansByDate[dateKeyStr] = {
+  const updatedPlan: TodayNourishPlan = {
     ...existingPlan,
     [normalizedSwap.mealType]: normalizedSwap.replacedWith,
   };
+  current.plansByDate[dateKeyStr] = updatedPlan;
 
   writeStoreData(current, userId);
+  void upsertNourishPlanToCloud(
+    updatedPlan,
+    current.swaps.filter((s) => s.date === dateKeyStr),
+    userId,
+  );
   return normalizedSwap;
 }
 
@@ -604,11 +663,383 @@ export function clearMealSwaps(dateKeyParam?: string, userId?: string | null): v
     current.swaps = [];
   }
   writeStoreData(current, userId);
+  if (dateKeyParam && current.plansByDate[dateKeyParam]) {
+    void upsertNourishPlanToCloud(
+      current.plansByDate[dateKeyParam],
+      current.swaps.filter((s) => s.date === dateKeyParam),
+      userId,
+    );
+  }
+}
+
+/* ─── Cloud Persistence & Synchronization ────────────────────────────────── */
+
+export async function upsertNourishPreferencesToCloud(
+  preferences?: NourishPreferences,
+  targetUserId?: string | null,
+): Promise<SaveResult> {
+  const userId = targetUserId || (await getCurrentUserId()) || getCachedUserId();
+  if (!userId) {
+    return saveFailed("auth", "Authentication required");
+  }
+
+  const prefs = preferences ? normalizeNourishPreferences(preferences) : getPreferences(userId);
+  pendingPreferenceSync = true;
+  const startTime = Date.now();
+
+  try {
+    const { error } = await supabase.from("nourish_preferences").upsert(
+      {
+        user_id: userId,
+        dietary_preference: prefs.dietaryPreference,
+        cuisines: prefs.cuisines,
+        liked_foods: prefs.likedFoods,
+        avoided_foods: prefs.avoidedFoods,
+        allergies: prefs.allergies,
+        cooking_time: prefs.cookingTime,
+        wellness_goal: prefs.wellnessGoal,
+      },
+      { onConflict: "user_id" },
+    );
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "nourish_preferences",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOfflineStatus
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_preferences",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
+    return saveOk;
+  } catch (err) {
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(err);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_preferences",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(err),
+    });
+    return isOfflineStatus
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", err instanceof Error ? err.message : "Unknown error");
+  } finally {
+    pendingPreferenceSync = false;
+  }
+}
+
+export async function upsertNourishPlanToCloud(
+  plan: TodayNourishPlan,
+  swaps: MealSwap[] = [],
+  targetUserId?: string | null,
+): Promise<SaveResult> {
+  const userId = targetUserId || (await getCurrentUserId()) || getCachedUserId();
+  if (!userId) {
+    return saveFailed("auth", "Authentication required");
+  }
+
+  const normalizedPlan = normalizeTodayPlan(plan, plan.date);
+  if (!normalizedPlan) {
+    return saveFailed("error", "Invalid plan payload");
+  }
+
+  const dateISO = normalizeDateKeyToISO(normalizedPlan.date);
+  if (!dateISO) {
+    return saveFailed("error", "Invalid plan date");
+  }
+  pendingPlanSyncs.add(dateISO);
+  const startTime = Date.now();
+
+  try {
+    const { error } = await supabase.from("nourish_plans").upsert(
+      {
+        user_id: userId,
+        plan_date: dateISO,
+        breakfast: normalizedPlan.breakfast ? (normalizedPlan.breakfast as any) : null,
+        lunch: normalizedPlan.lunch ? (normalizedPlan.lunch as any) : null,
+        snack: normalizedPlan.snack ? (normalizedPlan.snack as any) : null,
+        dinner: normalizedPlan.dinner ? (normalizedPlan.dinner as any) : null,
+        swaps: swaps.map((s) => normalizeMealSwap(s)).filter(Boolean) as any,
+      },
+      { onConflict: "user_id,plan_date" },
+    );
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "nourish_plans",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOfflineStatus
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_plans",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
+    return saveOk;
+  } catch (err) {
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(err);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_plans",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(err),
+    });
+    return isOfflineStatus
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", err instanceof Error ? err.message : "Unknown error");
+  } finally {
+    pendingPlanSyncs.delete(dateISO);
+  }
+}
+
+export async function deleteNourishPlanFromCloud(
+  dateKeyParam?: string,
+  targetUserId?: string | null,
+): Promise<SaveResult> {
+  const userId = targetUserId || (await getCurrentUserId()) || getCachedUserId();
+  if (!userId) {
+    return saveFailed("auth", "Authentication required");
+  }
+
+  const rawDate = dateKeyParam ?? todayKey();
+  const dateISO = normalizeDateKeyToISO(rawDate);
+  if (!dateISO) {
+    return saveFailed("error", "Invalid plan date");
+  }
+  pendingPlanSyncs.add(dateISO);
+  const startTime = Date.now();
+
+  try {
+    const { error } = await supabase
+      .from("nourish_plans")
+      .delete()
+      .eq("user_id", userId)
+      .eq("plan_date", dateISO);
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      const isOfflineStatus = isNetworkError(error);
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "nourish_plans",
+        action: "write",
+        status: isOfflineStatus ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      return isOfflineStatus
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_plans",
+      action: "write",
+      status: "success",
+      latencyBucket,
+    });
+    return saveOk;
+  } catch (err) {
+    const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(err);
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_plans",
+      action: "write",
+      status: isOfflineStatus ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(err),
+    });
+    return isOfflineStatus
+      ? saveFailed("offline", "You're offline")
+      : saveFailed("error", err instanceof Error ? err.message : "Unknown error");
+  } finally {
+    pendingPlanSyncs.delete(dateISO);
+  }
+}
+
+export async function hydrateNourishFromCloud(): Promise<void> {
+  const userId = await getCurrentUserId();
+  if (!userId) return;
+  if (isHydrating) return;
+  isHydrating = true;
+  const startTime = Date.now();
+
+  try {
+    // 1. Fetch preferences
+    const { data: prefRow, error: prefError } = await supabase
+      .from("nourish_preferences")
+      .select(
+        "dietary_preference, cuisines, liked_foods, avoided_foods, allergies, cooking_time, wellness_goal",
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (prefError) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "nourish_preferences",
+        action: "read",
+        status: isNetworkError(prefError) ? "offline" : "failure",
+        latencyBucket: bucketSupabaseLatency(Date.now() - startTime),
+        failureCategory: classifySupabaseFailure(prefError),
+      });
+      return;
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_preferences",
+      action: "read",
+      status: "success",
+      latencyBucket: bucketSupabaseLatency(Date.now() - startTime),
+    });
+
+    // 2. Fetch plans (recent 14 days)
+    const now = new Date();
+    const fourteenDaysAgo = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - 14,
+      12,
+      0,
+      0,
+    );
+    const fourteenDaysAgoISO = `${fourteenDaysAgo.getFullYear()}-${String(fourteenDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(fourteenDaysAgo.getDate()).padStart(2, "0")}`;
+
+    const { data: planRows, error: planError } = await supabase
+      .from("nourish_plans")
+      .select("plan_date, breakfast, lunch, snack, dinner, swaps")
+      .eq("user_id", userId)
+      .gte("plan_date", fourteenDaysAgoISO)
+      .order("plan_date", { ascending: false });
+
+    if (planError) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "nourish_plans",
+        action: "read",
+        status: isNetworkError(planError) ? "offline" : "failure",
+        latencyBucket: bucketSupabaseLatency(Date.now() - startTime),
+        failureCategory: classifySupabaseFailure(planError),
+      });
+      return;
+    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "nourish_plans",
+      action: "read",
+      status: "success",
+      latencyBucket: bucketSupabaseLatency(Date.now() - startTime),
+    });
+
+    // In-flight race guard: ensure current user still matches the fetched user
+    const currentId = await getCurrentUserId();
+    if (currentId !== userId) return;
+
+    const currentStore = readStoreData(userId);
+
+    // Merge preferences:
+    if (!pendingPreferenceSync && prefRow) {
+      currentStore.preferences = normalizeNourishPreferences({
+        dietaryPreference: prefRow.dietary_preference,
+        cuisines: prefRow.cuisines,
+        likedFoods: prefRow.liked_foods,
+        avoidedFoods: prefRow.avoided_foods,
+        allergies: prefRow.allergies,
+        cookingTime: prefRow.cooking_time,
+        wellnessGoal: prefRow.wellness_goal,
+      });
+    }
+
+    // Merge plans:
+    if (planRows && Array.isArray(planRows)) {
+      for (const row of planRows) {
+        const rowDateISO = row.plan_date;
+        if (pendingPlanSyncs.has(rowDateISO)) continue;
+
+        const normalizedPlan = normalizeTodayPlan(
+          {
+            date: rowDateISO,
+            breakfast: row.breakfast,
+            lunch: row.lunch,
+            snack: row.snack,
+            dinner: row.dinner,
+          },
+          rowDateISO,
+        );
+
+        if (normalizedPlan) {
+          currentStore.plansByDate[rowDateISO] = normalizedPlan;
+        }
+
+        if (Array.isArray(row.swaps)) {
+          for (const s of row.swaps) {
+            const normalizedSwap = normalizeMealSwap(s);
+            if (
+              normalizedSwap &&
+              !currentStore.swaps.some((existing) => existing.id === normalizedSwap.id)
+            ) {
+              currentStore.swaps.push(normalizedSwap);
+            }
+          }
+        }
+      }
+    }
+
+    writeStoreData(currentStore, userId);
+  } catch (err) {
+    console.error("[Nourish] Failed cloud hydration:", err);
+  } finally {
+    isHydrating = false;
+  }
 }
 
 /* ─── Clear All Local Nourish Store Data ─────────────────────────────────── */
 
 export function clearLocalNourish(userId?: string | null): void {
+  pendingPreferenceSync = false;
+  pendingPlanSyncs.clear();
   const key = getNourishStorageKey(userId);
   delete inMemoryFallback[key];
 

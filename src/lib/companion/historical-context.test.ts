@@ -2,6 +2,7 @@ import { describe, it, expect } from "bun:test";
 import {
   deriveHistoricalContext,
   mergeDailyRecords,
+  mergeNourishContext,
   type DailyRecordInput,
 } from "./historical-context";
 import { analyzeRelevance } from "./context-relevance";
@@ -548,5 +549,139 @@ describe("Milestone 1D — Historical Context, Relevance, & Server Precedence", 
 
     // 3. Past dates cannot be fabricated by client
     expect(merged.length).toBe(3); // 2 server + 1 today client bridge
+  });
+
+  /* ── 14. Authoritative Nourish Server-Over-Client Merge Precedence ── */
+  describe("scenario 14: authoritative Nourish server merge precedence & safe fallback", () => {
+    it("enforces strict server preference precedence over client claims", () => {
+      const serverPreferences = {
+        dietaryPreference: "vegan",
+        cuisines: ["asian"],
+        cookingTime: "quick",
+        wellnessGoal: "balanced_eating",
+        allergies: ["peanuts"],
+        avoidedFoods: ["refined sugar"],
+        likedFoods: ["tofu"],
+      };
+
+      const clientNourish = {
+        preferencesConfigured: true,
+        dietaryPreference: "pescatarian", // Untrusted client override attempt
+        cuisines: ["continental"],
+        cookingTime: "any",
+        wellnessGoal: "more_energy",
+        todayPlan: null,
+        swapCountToday: 0,
+      };
+
+      const merged = mergeNourishContext({
+        serverPreferences,
+        serverPlan: null,
+        clientNourish,
+      });
+
+      expect(merged).not.toBeNull();
+      // Server values MUST prevail
+      expect(merged?.preferences?.dietaryPreference).toBe("vegan");
+      expect(merged?.preferences?.cuisines).toEqual(["asian"]);
+      expect(merged?.preferences?.cookingTime).toBe("quick");
+      expect(merged?.preferences?.wellnessGoal).toBe("balanced_eating");
+      expect(merged?.preferencesConfigured).toBe(true);
+      // Allergies must NOT be exposed in merged preferences
+      expect((merged?.preferences as any)?.allergies).toBeUndefined();
+    });
+
+    it("falls back to client preferences when server preferences are absent (offline / newly created)", () => {
+      const clientNourish = {
+        preferencesConfigured: true,
+        dietaryPreference: "vegetarian",
+        cuisines: ["south_indian"],
+        cookingTime: "quick",
+        wellnessGoal: "more_energy",
+        todayPlan: null,
+        swapCountToday: 0,
+      };
+
+      const merged = mergeNourishContext({
+        serverPreferences: null,
+        serverPlan: null,
+        clientNourish,
+      });
+
+      expect(merged).not.toBeNull();
+      expect(merged?.preferences?.dietaryPreference).toBe("vegetarian");
+      expect(merged?.preferences?.cuisines).toEqual(["south_indian"]);
+      expect(merged?.preferencesConfigured).toBe(true);
+    });
+
+    it("enforces server plan precedence when server record exists and falls back to client plan when absent", () => {
+      const serverPlan = {
+        breakfast: { name: "Server Quinoa Porridge", calories: 350 },
+        lunch: null,
+        snack: null,
+        dinner: null,
+        swaps: [{ id: "swap-1" }],
+      };
+
+      const clientNourish = {
+        preferencesConfigured: true,
+        dietaryPreference: "vegan",
+        todayPlan: {
+          breakfast: { name: "Client Avocado Toast", calories: 300 },
+        },
+        swapCountToday: 0,
+      };
+
+      // When serverPlan is present
+      const mergedWithServerPlan = mergeNourishContext({
+        serverPreferences: null,
+        serverPlan,
+        clientNourish,
+      });
+
+      expect((mergedWithServerPlan?.todayPlan?.breakfast as any)?.name).toBe("Server Quinoa Porridge");
+      expect(mergedWithServerPlan?.swapCountToday).toBe(1);
+
+      // When serverPlan is absent (offline / unsynced today's plan)
+      const mergedFallback = mergeNourishContext({
+        serverPreferences: null,
+        serverPlan: null,
+        clientNourish,
+      });
+
+      expect((mergedFallback?.todayPlan?.breakfast as any)?.name).toBe("Client Avocado Toast");
+      expect(mergedFallback?.swapCountToday).toBe(0);
+    });
+
+    it("treats allergy presence on server as preferencesConfigured = true while keeping allergies isolated", () => {
+      const serverPreferences = {
+        dietaryPreference: null,
+        cuisines: [],
+        cookingTime: null,
+        wellnessGoal: null,
+        allergies: ["tree nuts", "shellfish"], // Only allergies configured
+        avoidedFoods: [],
+        likedFoods: [],
+      };
+
+      const merged = mergeNourishContext({
+        serverPreferences,
+        serverPlan: null,
+        clientNourish: null,
+      });
+
+      expect(merged?.preferencesConfigured).toBe(true);
+      expect((merged?.preferences as any)?.allergies).toBeUndefined();
+    });
+
+    it("returns null cleanly for completely empty accounts without crashing", () => {
+      const merged = mergeNourishContext({
+        serverPreferences: null,
+        serverPlan: null,
+        clientNourish: null,
+      });
+
+      expect(merged).toBeNull();
+    });
   });
 });

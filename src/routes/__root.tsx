@@ -19,6 +19,7 @@ import { hydrateJournalFromCloud } from "@/lib/journal-store";
 import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
 import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
 import { hydrateMoveSessionsFromCloud } from "@/lib/move/move-session-store";
+import { hydrateNourishFromCloud } from "@/lib/nourish/nourish-store";
 import { handleAuthUserTransition } from "@/lib/auth-session-cleanup";
 import { getCachedUserId } from "@/lib/session";
 import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
@@ -168,6 +169,7 @@ function RootComponent() {
     void hydrateDailyLogsFromCloud();
     void hydrateSettingsFromCloud();
     void hydrateMoveSessionsFromCloud();
+    void hydrateNourishFromCloud();
 
     const onVisibilityChange = () => {
       document.documentElement.classList.toggle("bloom-hidden", document.hidden);
@@ -179,6 +181,7 @@ function RootComponent() {
       void hydrateProfileFromCloud();
       void hydrateDailyLogsFromCloud();
       void hydrateMoveSessionsFromCloud();
+      void hydrateNourishFromCloud();
     };
     window.addEventListener("online", onOnline);
 
@@ -192,6 +195,7 @@ function RootComponent() {
           void hydrateDailyLogsFromCloud();
           void hydrateSettingsFromCloud();
           void hydrateMoveSessionsFromCloud();
+          void hydrateNourishFromCloud();
         }
       } else if (event === "SIGNED_OUT") {
         handleAuthUserTransition(null);

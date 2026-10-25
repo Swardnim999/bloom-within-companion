@@ -248,3 +248,103 @@ CREATE OR REPLACE TRIGGER update_movement_sessions_updated_at
   BEFORE UPDATE ON public.movement_sessions
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
+
+
+-- ----------------------------------------------------------------------------
+-- 6. Table: public.nourish_preferences
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.nourish_preferences (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  dietary_preference TEXT,
+  cuisines TEXT[] NOT NULL DEFAULT '{}',
+  liked_foods TEXT[] NOT NULL DEFAULT '{}',
+  avoided_foods TEXT[] NOT NULL DEFAULT '{}',
+  allergies TEXT[] NOT NULL DEFAULT '{}',
+  cooking_time TEXT,
+  wellness_goal TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Permissions
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.nourish_preferences TO authenticated;
+GRANT ALL ON public.nourish_preferences TO service_role;
+
+-- Row Level Security
+ALTER TABLE public.nourish_preferences ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own nourish preferences"
+  ON public.nourish_preferences FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own nourish preferences"
+  ON public.nourish_preferences FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own nourish preferences"
+  ON public.nourish_preferences FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can delete their own nourish preferences"
+  ON public.nourish_preferences FOR DELETE TO authenticated
+  USING (auth.uid() = user_id);
+
+-- Triggers for nourish_preferences
+CREATE OR REPLACE TRIGGER update_nourish_preferences_updated_at
+  BEFORE UPDATE ON public.nourish_preferences
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+
+-- ----------------------------------------------------------------------------
+-- 7. Table: public.nourish_plans
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.nourish_plans (
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  plan_date DATE NOT NULL,
+  breakfast JSONB,
+  lunch JSONB,
+  snack JSONB,
+  dinner JSONB,
+  swaps JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, plan_date)
+);
+
+-- Permissions
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.nourish_plans TO authenticated;
+GRANT ALL ON public.nourish_plans TO service_role;
+
+-- Row Level Security
+ALTER TABLE public.nourish_plans ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own nourish plans"
+  ON public.nourish_plans FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own nourish plans"
+  ON public.nourish_plans FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own nourish plans"
+  ON public.nourish_plans FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can delete their own nourish plans"
+  ON public.nourish_plans FOR DELETE TO authenticated
+  USING (auth.uid() = user_id);
+
+-- Indexes for nourish_plans
+CREATE INDEX IF NOT EXISTS idx_nourish_plans_user_date
+  ON public.nourish_plans (user_id, plan_date DESC);
+
+-- Triggers for nourish_plans
+CREATE OR REPLACE TRIGGER update_nourish_plans_updated_at
+  BEFORE UPDATE ON public.nourish_plans
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
 import {
   BASE_NOURISH_STORAGE_KEY,
   DEFAULT_NOURISH_PREFERENCES,
@@ -20,11 +20,20 @@ import {
   normalizeMealPlanItem,
   normalizeMealNutrition,
   getNourishStorageKey,
+  upsertNourishPreferencesToCloud,
+  upsertNourishPlanToCloud,
+  deleteNourishPlanFromCloud,
+  hydrateNourishFromCloud,
+  isHydrationInProgress,
+  canSafelyAttributeLegacyNourish,
   type NourishPreferences,
   type TodayNourishPlan,
   type MealPlanItem,
   type MealNutrition,
+  type MealSwap,
 } from "./nourish-store";
+import { supabase } from "@/integrations/supabase/client";
+import { setCachedUserId } from "@/lib/session";
 
 describe("Milestone N1 — Foundational Local-First Nourish Store", () => {
   let storage: Record<string, string> = {};
@@ -34,19 +43,30 @@ describe("Milestone N1 — Foundational Local-First Nourish Store", () => {
     storage = {};
     origWindow = globalThis.window;
 
-    globalThis.window = {
-      localStorage: {
-        getItem: (key: string) => storage[key] ?? null,
-        setItem: (key: string, val: string) => {
-          storage[key] = String(val);
-        },
-        removeItem: (key: string) => {
-          delete storage[key];
-        },
-        clear: () => {
-          storage = {};
-        },
+    const mockStorage = {
+      getItem: (key: string) => storage[key] ?? null,
+      setItem: (key: string, val: string) => {
+        storage[key] = String(val);
       },
+      removeItem: (key: string) => {
+        delete storage[key];
+      },
+      clear: () => {
+        storage = {};
+      },
+      key: (i: number) => Object.keys(storage)[i] ?? null,
+      get length() {
+        return Object.keys(storage).length;
+      },
+    };
+
+    // @ts-expect-error test mock
+    globalThis.location = { hostname: "localhost" };
+    (globalThis as unknown as { localStorage: unknown }).localStorage = mockStorage;
+
+    globalThis.window = {
+      location: { hostname: "localhost" },
+      localStorage: mockStorage,
       dispatchEvent: () => true,
       addEventListener: () => {},
       removeEventListener: () => {},
@@ -763,6 +783,413 @@ describe("Milestone N1 — Foundational Local-First Nourish Store", () => {
       const userC = "user-new-session";
       expect(getPreferences(userC).dietaryPreference).toBeNull();
       expect(getTodayPlan(date, userC)).toBeNull();
+    });
+  });
+
+  /* ─── 7. Milestone N10: Nourish Cloud Persistence & Supabase Integration ─── */
+  describe("Milestone N10 — Nourish Cloud Persistence & Supabase Integration", () => {
+    const testUserId = "user-nourish-n10-uuid";
+    let origSupabaseFrom: typeof supabase.from;
+    let origGetSession: typeof supabase.auth.getSession;
+
+    beforeEach(() => {
+      setCachedUserId(testUserId);
+      origSupabaseFrom = supabase.from;
+      origGetSession = supabase.auth.getSession;
+
+      // Default mock for supabase.auth.getSession
+      // @ts-expect-error test mock
+      supabase.auth.getSession = async () => ({
+        data: {
+          session: {
+            user: { id: testUserId },
+          },
+        },
+        error: null,
+      });
+    });
+
+    afterEach(() => {
+      supabase.from = origSupabaseFrom;
+      supabase.auth.getSession = origGetSession;
+      setCachedUserId(null);
+    });
+
+    /* ── 1. Preferences Cloud Upsert & Allergy Separation ── */
+    describe("1. Preferences Cloud Upsert & Allergy Separation", () => {
+      it("upserts preferences to Supabase with onConflict user_id and strictly separated allergies", async () => {
+        let capturedTable = "";
+        let capturedPayload: any = null;
+        let capturedOptions: any = null;
+
+        // @ts-expect-error test mock
+        supabase.from = mock((table: string) => {
+          capturedTable = table;
+          return {
+            upsert: (payload: any, options: any) => {
+              capturedPayload = payload;
+              capturedOptions = options;
+              return Promise.resolve({ data: null, error: null });
+            },
+          };
+        });
+
+        const prefs: NourishPreferences = {
+          dietaryPreference: "vegetarian",
+          cuisines: ["asian", "south_indian"],
+          likedFoods: ["tofu", "spinach"],
+          avoidedFoods: ["refined sugar"],
+          allergies: ["peanuts", "tree nuts"],
+          cookingTime: "quick",
+          wellnessGoal: "more_energy",
+        };
+
+        const result = await upsertNourishPreferencesToCloud(prefs, testUserId);
+
+        expect(result.ok).toBe(true);
+        expect(capturedTable).toBe("nourish_preferences");
+        expect(capturedOptions).toEqual({ onConflict: "user_id" });
+        expect(capturedPayload.user_id).toBe(testUserId);
+        expect(capturedPayload.dietary_preference).toBe("vegetarian");
+        expect(capturedPayload.cuisines).toEqual(["asian", "south_indian"]);
+        expect(capturedPayload.liked_foods).toEqual(["tofu", "spinach"]);
+        expect(capturedPayload.avoided_foods).toEqual(["refined sugar"]);
+        // Crucial: allergies must be isolated as their own text[] column
+        expect(capturedPayload.allergies).toEqual(["peanuts", "tree nuts"]);
+        expect(capturedPayload.cooking_time).toBe("quick");
+        expect(capturedPayload.wellness_goal).toBe("more_energy");
+      });
+
+      it("handles network error gracefully and returns offline status", async () => {
+        // @ts-expect-error test mock
+        supabase.from = mock(() => ({
+          upsert: () => {
+            return Promise.reject(new TypeError("Failed to fetch"));
+          },
+        }));
+
+        const prefs: NourishPreferences = {
+          ...DEFAULT_NOURISH_PREFERENCES,
+          dietaryPreference: "vegan",
+        };
+
+        const result = await upsertNourishPreferencesToCloud(prefs, testUserId);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.reason).toBe("offline");
+          expect(result.message).toBe("You're offline");
+        }
+      });
+
+      it("handles cloud error gracefully without throwing", async () => {
+        // @ts-expect-error test mock
+        supabase.from = mock(() => ({
+          upsert: () => {
+            return Promise.resolve({
+              data: null,
+              error: { message: "Database connection timeout", status: 500 },
+            });
+          },
+        }));
+
+        const prefs: NourishPreferences = {
+          ...DEFAULT_NOURISH_PREFERENCES,
+          dietaryPreference: "eggetarian",
+        };
+
+        const result = await upsertNourishPreferencesToCloud(prefs, testUserId);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.reason).toBe("error");
+          expect(result.message).toBe("Database connection timeout");
+        }
+      });
+    });
+
+    /* ── 2. Meal Plan Cloud Upsert & Deletion ── */
+    describe("2. Meal Plan Cloud Upsert & Deletion", () => {
+      it("upserts plan with onConflict user_id,plan_date and serialized slots and swaps", async () => {
+        let capturedTable = "";
+        let capturedPayload: any = null;
+        let capturedOptions: any = null;
+
+        // @ts-expect-error test mock
+        supabase.from = mock((table: string) => {
+          capturedTable = table;
+          return {
+            upsert: (payload: any, options: any) => {
+              capturedPayload = payload;
+              capturedOptions = options;
+              return Promise.resolve({ data: null, error: null });
+            },
+          };
+        });
+
+        const date = "2026-10-25";
+        const plan: TodayNourishPlan = {
+          date,
+          breakfast: {
+            id: "bf-1",
+            mealType: "breakfast",
+            name: "Berry Chia Bowl",
+            description: "Fresh berries and chia pudding",
+            ingredients: ["berries", "chia seeds", "almond milk"],
+            nutrition: {
+              calories: 340,
+              proteinGrams: 10,
+              carbohydratesGrams: 45,
+              fatGrams: 12,
+              fiberGrams: 6,
+            },
+            createdAt: new Date().toISOString(),
+          },
+          lunch: null,
+          snack: null,
+          dinner: null,
+        };
+
+        const swaps: any[] = [
+          {
+            id: "swap-1",
+            date,
+            mealType: "breakfast",
+            originalMeal: null,
+            replacedWith: {
+              id: "bf-1",
+              mealType: "breakfast",
+              name: "Berry Chia Bowl",
+              description: "Fresh berries and chia pudding",
+              ingredients: ["berries", "chia seeds", "almond milk"],
+              createdAt: new Date().toISOString(),
+            },
+            swappedAt: new Date().toISOString(),
+            reason: "taste",
+          },
+        ];
+
+        const result = await upsertNourishPlanToCloud(plan, swaps, testUserId);
+
+        expect(result.ok).toBe(true);
+        expect(capturedTable).toBe("nourish_plans");
+        expect(capturedOptions).toEqual({ onConflict: "user_id,plan_date" });
+        expect(capturedPayload.user_id).toBe(testUserId);
+        expect(capturedPayload.plan_date).toBe("2026-10-25");
+        expect(capturedPayload.breakfast.name).toBe("Berry Chia Bowl");
+        expect(capturedPayload.breakfast.nutrition.calories).toBe(340);
+        expect(capturedPayload.lunch).toBeNull();
+        expect(capturedPayload.swaps.length).toBe(1);
+        expect(capturedPayload.swaps[0].reason).toBe("taste");
+      });
+
+      it("deletes meal plan from cloud for specific date", async () => {
+        let capturedTable = "";
+        let eqCalls: Array<[string, any]> = [];
+
+        // @ts-expect-error test mock
+        supabase.from = mock((table: string) => {
+          capturedTable = table;
+          return {
+            delete: () => ({
+              eq: (col: string, val: any) => {
+                eqCalls.push([col, val]);
+                return {
+                  eq: (col2: string, val2: any) => {
+                    eqCalls.push([col2, val2]);
+                    return Promise.resolve({ data: null, error: null });
+                  },
+                };
+              },
+            }),
+          };
+        });
+
+        const result = await deleteNourishPlanFromCloud("2026-10-25", testUserId);
+
+        expect(result.ok).toBe(true);
+        expect(capturedTable).toBe("nourish_plans");
+        expect(eqCalls).toEqual([
+          ["user_id", testUserId],
+          ["plan_date", "2026-10-25"],
+        ]);
+      });
+    });
+
+    /* ── 3. Cloud Hydration & In-Flight Protection ── */
+    describe("3. Cloud Hydration & In-Flight Protection", () => {
+      it("hydrates preferences and recent plans from cloud into local store", async () => {
+        const cloudPrefRow = {
+          dietary_preference: "vegan",
+          cuisines: ["asian"],
+          liked_foods: ["tofu"],
+          avoided_foods: ["dairy"],
+          allergies: ["gluten"],
+          cooking_time: "quick",
+          wellness_goal: "balanced_eating",
+        };
+
+        const cloudPlanRows = [
+          {
+            plan_date: "2026-10-25",
+            breakfast: {
+              id: "cloud-bf",
+              mealType: "breakfast",
+              name: "Cloud Avocado Toast",
+              description: "Toasted sourdough with crushed avocado",
+              ingredients: ["sourdough", "avocado"],
+              nutrition: {
+                calories: 320,
+                proteinGrams: 8,
+                carbohydratesGrams: 30,
+                fatGrams: 15,
+                fiberGrams: 5,
+              },
+              createdAt: new Date().toISOString(),
+            },
+            lunch: null,
+            snack: null,
+            dinner: null,
+            swaps: [],
+          },
+        ];
+
+        // @ts-expect-error test mock
+        supabase.from = mock((table: string) => {
+          if (table === "nourish_preferences") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: () => Promise.resolve({ data: cloudPrefRow, error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === "nourish_plans") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  gte: () => ({
+                    order: () => Promise.resolve({ data: cloudPlanRows, error: null }),
+                  }),
+                }),
+              }),
+            };
+          }
+          return {};
+        });
+
+        await hydrateNourishFromCloud();
+
+        // Verify local store received cloud preferences
+        const prefs = getPreferences(testUserId);
+        expect(prefs.dietaryPreference).toBe("vegan");
+        expect(prefs.cuisines).toEqual(["asian"]);
+        expect(prefs.allergies).toEqual(["gluten"]);
+
+        // Verify local store received cloud plan
+        const plan = getTodayPlan("2026-10-25", testUserId);
+        expect(plan?.breakfast?.name).toBe("Cloud Avocado Toast");
+        expect(plan?.breakfast?.nutrition?.calories).toBe(320);
+      });
+
+      it("prevents stale cloud preferences from overwriting unsynced local changes (in-flight guard)", async () => {
+        // Set local preferences first
+        setPreferences(
+          {
+            ...DEFAULT_NOURISH_PREFERENCES,
+            dietaryPreference: "non_vegetarian",
+          },
+          testUserId,
+        );
+
+        // Simulate cloud having older preference
+        const cloudPrefRow = {
+          dietary_preference: "vegetarian",
+          cuisines: [],
+          liked_foods: [],
+          avoided_foods: [],
+          allergies: [],
+          cooking_time: null,
+          wellness_goal: null,
+        };
+
+        let resolveUpsert: (val: any) => void;
+        const upsertPromise = new Promise((res) => {
+          resolveUpsert = res;
+        });
+
+        // @ts-expect-error test mock
+        supabase.from = mock((table: string) => {
+          if (table === "nourish_preferences") {
+            return {
+              upsert: () => upsertPromise,
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: () => Promise.resolve({ data: cloudPrefRow, error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === "nourish_plans") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  gte: () => ({
+                    order: () => Promise.resolve({ data: [], error: null }),
+                  }),
+                }),
+              }),
+            };
+          }
+          return {};
+        });
+
+        // Start cloud upsert in background (sets pendingPreferenceSync = true)
+        const saveTask = upsertNourishPreferencesToCloud(getPreferences(testUserId), testUserId);
+
+        // Concurrently run cloud hydration
+        await hydrateNourishFromCloud();
+
+        // Local preference must STILL be "non_vegetarian", NOT overwritten by cloud's "vegetarian"!
+        expect(getPreferences(testUserId).dietaryPreference).toBe("non_vegetarian");
+
+        // Complete save task
+        resolveUpsert!({ data: null, error: null });
+        await saveTask;
+      });
+
+      it("safely handles empty account with null cloud records", async () => {
+        // @ts-expect-error test mock
+        supabase.from = mock((table: string) => {
+          if (table === "nourish_preferences") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: () => Promise.resolve({ data: null, error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === "nourish_plans") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  gte: () => ({
+                    order: () => Promise.resolve({ data: [], error: null }),
+                  }),
+                }),
+              }),
+            };
+          }
+          return {};
+        });
+
+        await hydrateNourishFromCloud();
+
+        const prefs = getPreferences(testUserId);
+        expect(prefs.dietaryPreference).toBeNull();
+        const plan = getTodayPlan("2026-10-25", testUserId);
+        expect(plan).toBeNull();
+      });
     });
   });
 });

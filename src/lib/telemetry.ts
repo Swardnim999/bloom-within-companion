@@ -69,7 +69,14 @@ export type CompanionTelemetryEvent = {
 
 export type SupabaseTelemetryEvent = {
   event: "supabase_sync";
-  operation: "profile" | "journal" | "daily_log" | "settings" | "movement_sessions";
+  operation:
+    | "profile"
+    | "journal"
+    | "daily_log"
+    | "settings"
+    | "movement_sessions"
+    | "nourish_preferences"
+    | "nourish_plans";
   action: "read" | "write";
   status: "success" | "failure" | "offline";
   latencyBucket?: SupabaseLatencyBucket;
@@ -354,7 +361,15 @@ export function sanitizeTelemetryEvent(event: TelemetryEvent): TelemetryEvent | 
     }
 
     case "supabase_sync": {
-      const validOps = ["profile", "journal", "daily_log", "settings", "movement_sessions"] as const;
+      const validOps = [
+        "profile",
+        "journal",
+        "daily_log",
+        "settings",
+        "movement_sessions",
+        "nourish_preferences",
+        "nourish_plans",
+      ] as const;
       const validActions = ["read", "write"] as const;
       const validStatuses = ["success", "failure", "offline"] as const;
 

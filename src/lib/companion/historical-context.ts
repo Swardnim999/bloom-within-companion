@@ -666,3 +666,132 @@ export function deriveHistoricalContext(
     cycle: cycleContext,
   };
 }
+
+export type ServerNourishPreferences = {
+  dietaryPreference?: string | null;
+  cuisines?: string[] | null;
+  cookingTime?: string | null;
+  wellnessGoal?: string | null;
+  allergies?: string[] | null;
+  avoidedFoods?: string[] | null;
+  likedFoods?: string[] | null;
+} | null;
+
+export type ServerNourishPlan = {
+  breakfast?: unknown | null;
+  lunch?: unknown | null;
+  snack?: unknown | null;
+  dinner?: unknown | null;
+  swaps?: unknown[] | null;
+} | null;
+
+/**
+ * Merges server-authoritative Nourish records with client check-in context.
+ *
+ * Precedence Rules:
+ * 1. Server preferences from Supabase are strictly authoritative when available.
+ * 2. Client preferences are accepted ONLY as a fallback when server record is missing (offline / newly created).
+ * 3. Client cannot forge dietary preferences or override server preferences.
+ * 4. Allergies are checked strictly for preferencesConfigured existence flag and NEVER leaked to LLM context.
+ * 5. Server today plan is authoritative when present; unsynced client plan is accepted as fallback.
+ */
+export function mergeNourishContext(options: {
+  serverPreferences: ServerNourishPreferences;
+  serverPlan: ServerNourishPlan;
+  clientNourish?: {
+    preferencesConfigured?: boolean;
+    dietaryPreference?: string | null;
+    cuisines?: string[];
+    cookingTime?: string | null;
+    wellnessGoal?: string | null;
+    todayPlan?: unknown;
+    swapCountToday?: number;
+  } | null;
+}): {
+  preferences: {
+    dietaryPreference: string | null;
+    cuisines: string[];
+    cookingTime: string | null;
+    wellnessGoal: string | null;
+  } | null;
+  preferencesConfigured: boolean;
+  todayPlan: Record<string, unknown> | null;
+  swapCountToday: number;
+} | null {
+  const { serverPreferences, serverPlan, clientNourish } = options;
+
+  // 1. Authoritative preferences resolution
+  let preferencesConfigured = false;
+  let dietaryPreference: string | null = null;
+  let cuisines: string[] = [];
+  let cookingTime: string | null = null;
+  let wellnessGoal: string | null = null;
+
+  if (serverPreferences) {
+    // Server preferences are strictly authoritative
+    dietaryPreference = serverPreferences.dietaryPreference ?? null;
+    cuisines = Array.isArray(serverPreferences.cuisines) ? serverPreferences.cuisines : [];
+    cookingTime = serverPreferences.cookingTime ?? null;
+    wellnessGoal = serverPreferences.wellnessGoal ?? null;
+
+    const hasOtherConfiguredField =
+      (Array.isArray(serverPreferences.allergies) && serverPreferences.allergies.length > 0) ||
+      (Array.isArray(serverPreferences.avoidedFoods) && serverPreferences.avoidedFoods.length > 0) ||
+      (Array.isArray(serverPreferences.likedFoods) && serverPreferences.likedFoods.length > 0);
+
+    preferencesConfigured = Boolean(
+      dietaryPreference ||
+      cuisines.length > 0 ||
+      cookingTime ||
+      wellnessGoal ||
+      hasOtherConfiguredField,
+    );
+  } else if (clientNourish) {
+    // Fallback to client preferences only when server record is absent (offline or newly created)
+    dietaryPreference = clientNourish.dietaryPreference ?? null;
+    cuisines = Array.isArray(clientNourish.cuisines) ? clientNourish.cuisines : [];
+    cookingTime = clientNourish.cookingTime ?? null;
+    wellnessGoal = clientNourish.wellnessGoal ?? null;
+    preferencesConfigured = Boolean(
+      clientNourish.preferencesConfigured ||
+      dietaryPreference ||
+      cuisines.length > 0 ||
+      cookingTime ||
+      wellnessGoal,
+    );
+  }
+
+  // 2. Authoritative plan resolution
+  let todayPlan: Record<string, unknown> | null = null;
+  let swapCountToday = 0;
+
+  if (serverPlan) {
+    todayPlan = {
+      breakfast: serverPlan.breakfast ?? null,
+      lunch: serverPlan.lunch ?? null,
+      snack: serverPlan.snack ?? null,
+      dinner: serverPlan.dinner ?? null,
+    };
+    swapCountToday = Array.isArray(serverPlan.swaps) ? serverPlan.swaps.length : 0;
+  } else if (clientNourish?.todayPlan && typeof clientNourish.todayPlan === "object") {
+    // Fallback to client todayPlan when server record is absent (unsynced today's plan)
+    todayPlan = clientNourish.todayPlan as Record<string, unknown>;
+    swapCountToday = typeof clientNourish.swapCountToday === "number" ? clientNourish.swapCountToday : 0;
+  }
+
+  if (!preferencesConfigured && !todayPlan && cuisines.length === 0 && !clientNourish) {
+    return null;
+  }
+
+  return {
+    preferences: {
+      dietaryPreference,
+      cuisines,
+      cookingTime,
+      wellnessGoal,
+    },
+    preferencesConfigured,
+    todayPlan,
+    swapCountToday,
+  };
+}

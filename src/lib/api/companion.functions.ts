@@ -10,10 +10,13 @@ import {
 import {
   mergeDailyRecords,
   mergeMovementSessions,
+  mergeNourishContext,
   deriveTodayMovement,
   deriveHistoricalContext,
   type DailyRecordInput,
   type MergedMovementSession,
+  type ServerNourishPreferences,
+  type ServerNourishPlan,
 } from "@/lib/companion/historical-context";
 import { analyzeRelevance } from "@/lib/companion/context-relevance";
 import { getCompanionProvider } from "@/lib/companion/provider";
@@ -255,6 +258,8 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       const serverDailyRecords: DailyRecordInput[] = [];
       let serverMovementSessions: MergedMovementSession[] | null = null;
       let movementStorageError: string | null = null;
+      let serverNourishPreferences: ServerNourishPreferences = null;
+      let serverNourishPlan: ServerNourishPlan = null;
 
       if (supabase && userId) {
         const { data: dbLogs } = await supabase
@@ -303,6 +308,51 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
             dateKey: row.session_date,
           }));
         }
+
+        const { data: dbNourishPrefs, error: nourishPrefsError } = await supabase
+          .from("nourish_preferences")
+          .select("dietary_preference, cuisines, cooking_time, wellness_goal, allergies, avoided_foods, liked_foods")
+          .eq("user_id", userId)
+          .maybeSingle();
+
+        if (nourishPrefsError) {
+          console.error(
+            "[Companion] Failed to fetch nourish preferences from Supabase:",
+            nourishPrefsError.message,
+          );
+        } else if (dbNourishPrefs) {
+          serverNourishPreferences = {
+            dietaryPreference: dbNourishPrefs.dietary_preference,
+            cuisines: dbNourishPrefs.cuisines,
+            cookingTime: dbNourishPrefs.cooking_time,
+            wellnessGoal: dbNourishPrefs.wellness_goal,
+            allergies: dbNourishPrefs.allergies,
+            avoidedFoods: dbNourishPrefs.avoided_foods,
+            likedFoods: dbNourishPrefs.liked_foods,
+          };
+        }
+
+        const { data: dbNourishPlan, error: nourishPlanError } = await supabase
+          .from("nourish_plans")
+          .select("breakfast, lunch, snack, dinner, swaps")
+          .eq("user_id", userId)
+          .eq("plan_date", todayISO)
+          .maybeSingle();
+
+        if (nourishPlanError) {
+          console.error(
+            "[Companion] Failed to fetch nourish plan from Supabase:",
+            nourishPlanError.message,
+          );
+        } else if (dbNourishPlan) {
+          serverNourishPlan = {
+            breakfast: dbNourishPlan.breakfast,
+            lunch: dbNourishPlan.lunch,
+            snack: dbNourishPlan.snack,
+            dinner: dbNourishPlan.dinner,
+            swaps: Array.isArray(dbNourishPlan.swaps) ? dbNourishPlan.swaps : [],
+          };
+        }
       }
 
       /* 3. Deterministic Merge of Server & Unsynced Client Data */
@@ -325,6 +375,12 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         mergedMoveSessions !== null
           ? deriveTodayMovement(mergedMoveSessions, todayISO)
           : (data.clientCheckIn?.todayMovement ?? null);
+
+      const mergedNourish = mergeNourishContext({
+        serverPreferences: serverNourishPreferences,
+        serverPlan: serverNourishPlan,
+        clientNourish: data.clientNourish,
+      });
 
       /* 4. Derive Recent Patterns & Summaries */
       const derivedHistorical = deriveHistoricalContext(mergedDailyRecords, {
@@ -350,7 +406,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
         movementHistory: mergedMoveSessions,
         movementStorageError,
         historical: derivedHistorical,
-        nourish: data.clientNourish ?? null,
+        nourish: mergedNourish,
       });
 
       /* 6. Validate & Authorize Client-Proposed or Inferred Read Action */

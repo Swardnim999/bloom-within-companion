@@ -113,6 +113,81 @@ export type Database = {
         };
         Relationships: [];
       };
+      nourish_plans: {
+        Row: {
+          breakfast: Json | null;
+          created_at: string;
+          dinner: Json | null;
+          lunch: Json | null;
+          plan_date: string;
+          snack: Json | null;
+          swaps: Json;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          breakfast?: Json | null;
+          created_at?: string;
+          dinner?: Json | null;
+          lunch?: Json | null;
+          plan_date: string;
+          snack?: Json | null;
+          swaps?: Json;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          breakfast?: Json | null;
+          created_at?: string;
+          dinner?: Json | null;
+          lunch?: Json | null;
+          plan_date?: string;
+          snack?: Json | null;
+          swaps?: Json;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      nourish_preferences: {
+        Row: {
+          allergies: string[];
+          avoided_foods: string[];
+          cooking_time: string | null;
+          created_at: string;
+          cuisines: string[];
+          dietary_preference: string | null;
+          liked_foods: string[];
+          updated_at: string;
+          user_id: string;
+          wellness_goal: string | null;
+        };
+        Insert: {
+          allergies?: string[];
+          avoided_foods?: string[];
+          cooking_time?: string | null;
+          created_at?: string;
+          cuisines?: string[];
+          dietary_preference?: string | null;
+          liked_foods?: string[];
+          updated_at?: string;
+          user_id: string;
+          wellness_goal?: string | null;
+        };
+        Update: {
+          allergies?: string[];
+          avoided_foods?: string[];
+          cooking_time?: string | null;
+          created_at?: string;
+          cuisines?: string[];
+          dietary_preference?: string | null;
+          liked_foods?: string[];
+          updated_at?: string;
+          user_id?: string;
+          wellness_goal?: string | null;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: {
           created_at: string;
