@@ -3,6 +3,7 @@ import {
   createBloomArchive,
   downloadBloomArchive,
   getDailyLogsForExport,
+  normalizeExportDateKey,
   resolveActiveUserId,
   type BloomArchiveData,
 } from "./data-export";
@@ -536,5 +537,159 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     // Cleaned state
     setActiveStorageUserId(null);
     expect(resolveActiveUserId()).toBeNull();
+  });
+
+  /* ─── 10. Date Key Normalization & Collision Handling ───────────────── */
+
+  it("11. normalizes unpadded month and day keys to canonical YYYY-MM-DD in dailyLogs.byDate while matching entry.dateKey", () => {
+    // 1. Unpadded month: 2026-9-27 -> 2026-09-27
+    setMoodFor("2026-9-27", "tender", false);
+    setWaterFor("2026-9-27", 6, false);
+
+    // 2. Unpadded day: 2026-10-5 -> 2026-10-05
+    setNotesFor("2026-10-5", "Crisp morning walk", false);
+    setOnPeriodFor("2026-10-5", true, false);
+
+    // 3. Unpadded month and day: 2026-4-8 -> 2026-04-08
+    setSymptomsFor("2026-4-8", ["calm energy"], false);
+
+    const archive = createBloomArchive();
+
+    // Verify canonical keys in byDate
+    expect(archive.dailyLogs.byDate["2026-09-27"]).toBeDefined();
+    expect(archive.dailyLogs.byDate["2026-09-27"].dateKey).toBe("2026-09-27");
+    expect(archive.dailyLogs.byDate["2026-09-27"].mood).toBe("tender");
+    expect(archive.dailyLogs.byDate["2026-09-27"].waterGlasses).toBe(6);
+
+    expect(archive.dailyLogs.byDate["2026-10-05"]).toBeDefined();
+    expect(archive.dailyLogs.byDate["2026-10-05"].dateKey).toBe("2026-10-05");
+    expect(archive.dailyLogs.byDate["2026-10-05"].notes).toBe("Crisp morning walk");
+    expect(archive.dailyLogs.byDate["2026-10-05"].onPeriod).toBe(true);
+
+    expect(archive.dailyLogs.byDate["2026-04-08"]).toBeDefined();
+    expect(archive.dailyLogs.byDate["2026-04-08"].dateKey).toBe("2026-04-08");
+    expect(archive.dailyLogs.byDate["2026-04-08"].symptoms).toEqual(["calm energy"]);
+
+    // Verify unpadded keys are not present as top-level keys in byDate
+    expect(archive.dailyLogs.byDate["2026-9-27"]).toBeUndefined();
+    expect(archive.dailyLogs.byDate["2026-10-5"]).toBeUndefined();
+    expect(archive.dailyLogs.byDate["2026-4-8"]).toBeUndefined();
+  });
+
+  it("12. retains nonconflicting data from both entries when unpadded and canonical keys coexist", () => {
+    // Populate unpadded entry: mood and symptoms
+    setMoodFor("2026-9-27", "radiant", false);
+    setSymptomsFor("2026-9-27", ["tender breasts"], false);
+
+    // Populate canonical entry: notes, onPeriod, water, and complementary symptoms
+    setNotesFor("2026-09-27", "Evening cup of chamomile tea", false);
+    setOnPeriodFor("2026-09-27", true, false);
+    setWaterFor("2026-09-27", 8, false);
+    setSymptomsFor("2026-09-27", ["gentle energy"], false);
+
+    const exportLogs = getDailyLogsForExport();
+    const entry = exportLogs.byDate["2026-09-27"];
+
+    expect(entry).toBeDefined();
+    expect(entry.dateKey).toBe("2026-09-27");
+    // Nonconflicting fields retained from both
+    expect(entry.mood).toBe("radiant");
+    expect(entry.notes).toBe("Evening cup of chamomile tea");
+    expect(entry.onPeriod).toBe(true);
+    expect(entry.waterGlasses).toBe(8);
+    // Symptoms merged from both without duplicates
+    expect(entry.symptoms).toContain("tender breasts");
+    expect(entry.symptoms).toContain("gentle energy");
+    expect(entry.symptoms.length).toBe(2);
+  });
+
+  it("13. resolves conflicting values deterministically without data loss", () => {
+    // Canonical entry: defined mood, notes, water, onPeriod=false, symptoms
+    setMoodFor("2026-09-27", "calm", false);
+    setNotesFor("2026-09-27", "Morning meditation session", false);
+    setWaterFor("2026-09-27", 8, false);
+    setOnPeriodFor("2026-09-27", false, false);
+    setSymptomsFor("2026-09-27", ["cramps", "fatigue"], false);
+
+    // Unpadded entry with conflicting values: different mood, distinct notes, lower water, onPeriod=true, overlapping symptoms
+    setMoodFor("2026-9-27", "reflective", false);
+    setNotesFor("2026-9-27", "Evening quiet reflection", false);
+    setWaterFor("2026-9-27", 5, false);
+    setOnPeriodFor("2026-9-27", true, false);
+    setSymptomsFor("2026-9-27", ["fatigue", "bloating"], false);
+
+    const exportLogs = getDailyLogsForExport();
+    const entry = exportLogs.byDate["2026-09-27"];
+
+    expect(entry).toBeDefined();
+    expect(entry.dateKey).toBe("2026-09-27");
+
+    // 1. Mood: canonical ISO key prioritized when both defined
+    expect(entry.mood).toBe("calm");
+
+    // 2. Notes: both nonempty notes preserved and joined deterministically
+    expect(entry.notes).toBe("Morning meditation session\n\nEvening quiet reflection");
+
+    // 3. Symptoms: deduplicated union preserving order
+    expect(entry.symptoms).toEqual(["cramps", "fatigue", "bloating"]);
+
+    // 4. Period: true if either entry logged a period
+    expect(entry.onPeriod).toBe(true);
+
+    // 5. Water: maximum glasses recorded across the day
+    expect(entry.waterGlasses).toBe(8);
+  });
+
+  it("14. strictly preserves legacy raw dictionaries and bloom.*.byDay.v1 fields unchanged", () => {
+    setMoodFor("2026-9-27", "reflective", false);
+    setNotesFor("2026-10-5", "Gentle breathing", false);
+    setWaterFor("2026-9-27", 6, false);
+
+    const exportLogs = getDailyLogsForExport();
+
+    // Raw dictionaries must retain original storage keys verbatim
+    expect(exportLogs.mood["2026-9-27"]).toBe("reflective");
+    expect(exportLogs.mood["2026-09-27"]).toBeUndefined();
+
+    expect(exportLogs.notes["2026-10-5"]).toBe("Gentle breathing");
+    expect(exportLogs.notes["2026-10-05"]).toBeUndefined();
+
+    expect(exportLogs.water["2026-9-27"]).toBe(6);
+    expect(exportLogs.water["2026-09-27"]).toBeUndefined();
+
+    // Legacy v1 keys must match raw dictionaries identically
+    expect(exportLogs["bloom.mood.byDay.v1"]["2026-9-27"]).toBe("reflective");
+    expect(exportLogs["bloom.notes.byDay.v1"]["2026-10-5"]).toBe("Gentle breathing");
+    expect(exportLogs["bloom.water.byDay.v1"]["2026-9-27"]).toBe(6);
+  });
+
+  it("15. strictly validates calendar dates and does not convert invalid keys into incorrect dates", () => {
+    // Direct validation helper testing
+    expect(normalizeExportDateKey("2026-9-27")).toBe("2026-09-27");
+    expect(normalizeExportDateKey("2026-09-27")).toBe("2026-09-27");
+    expect(normalizeExportDateKey("2026-10-5")).toBe("2026-10-05");
+    expect(normalizeExportDateKey("2026-02-29")).toBeNull(); // 2026 is not a leap year
+    expect(normalizeExportDateKey("2024-02-29")).toBe("2024-02-29"); // 2024 is a leap year
+    expect(normalizeExportDateKey("2026-04-31")).toBeNull(); // April has 30 days
+    expect(normalizeExportDateKey("2026-13-10")).toBeNull(); // Month 13 is invalid
+    expect(normalizeExportDateKey("not-a-date")).toBeNull();
+    expect(normalizeExportDateKey("")).toBeNull();
+    expect(normalizeExportDateKey(12345)).toBeNull();
+
+    // Export aggregation with unparseable non-calendar key
+    // Manually inject a corrupted/custom date key into localStorage
+    window.localStorage.setItem(
+      "bloom.notes.byDay.v1",
+      JSON.stringify({ "corrupted-date-key": "Important health note" }),
+    );
+
+    const exportLogs = getDailyLogsForExport();
+
+    // Must be preserved under raw key and NOT converted to NaN-NaN-NaN, 1970-01-01, etc.
+    expect(exportLogs.byDate["corrupted-date-key"]).toBeDefined();
+    expect(exportLogs.byDate["corrupted-date-key"].dateKey).toBe("corrupted-date-key");
+    expect(exportLogs.byDate["corrupted-date-key"].notes).toBe("Important health note");
+    expect(exportLogs.byDate["NaN-NaN-NaN"]).toBeUndefined();
+    expect(exportLogs.byDate["1970-01-01"]).toBeUndefined();
   });
 });

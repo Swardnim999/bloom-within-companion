@@ -88,8 +88,60 @@ export function resolveActiveUserId(explicitUserId?: string | null): string | nu
 }
 
 /**
+ * Normalizes a date key string into canonical ISO-8601 YYYY-MM-DD format.
+ * Returns null if the input is not a valid calendar date string.
+ *
+ * Strict validation:
+ * - Must match ^(\d{4})-(\d{1,2})-(\d{1,2})$
+ * - Year between 1000 and 9999
+ * - Month between 1 and 12
+ * - Day valid for the specific month/year (leap years, 28-31 day limits)
+ */
+export function normalizeExportDateKey(key: unknown): string | null {
+  if (typeof key !== "string") return null;
+  const trimmed = key.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!match) return null;
+
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  // Noon local time avoids any daylight saving time transitions
+  const d = new Date(year, month - 1, day, 12, 0, 0);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+    return null;
+  }
+
+  const mStr = String(month).padStart(2, "0");
+  const dStr = String(day).padStart(2, "0");
+  return `${year}-${mStr}-${dStr}`;
+}
+
+/**
  * Reads all daily log dimensions through supported store getters and combines
  * them into a structured, unified dictionary by date.
+ *
+ * DATE NORMALIZATION & COLLISION RESOLUTION INVARIANTS:
+ * 1. Normalized byDate keys: All valid date keys in `byDate` and `entry.dateKey`
+ *    are normalized to canonical ISO-8601 `YYYY-MM-DD` (e.g. `2026-9-27` -> `2026-09-27`).
+ * 2. Strict Date Validation: Corrupted or unparseable non-calendar keys are NOT
+ *    converted into incorrect dates; they are retained under their raw key so
+ *    no data is lost or invented.
+ * 3. Nonconflicting Data Retention: When multiple raw keys (e.g. `2026-9-27` and `2026-09-27`)
+ *    map to the same calendar date, defined nonconflicting fields from both are merged.
+ * 4. Deterministic Collision Rules:
+ *    - canonical ISO key is prioritized over unpadded keys when both specify conflicting values.
+ *    - symptoms: merged into a deduplicated union preserving order (`Set`).
+ *    - notes: nonempty notes are preserved; if both distinct and nonempty, combined with `\n\n`.
+ *    - onPeriod: `true` if either entry logged a period (`a || b`).
+ *    - waterGlasses: `Math.max(a, b)` (highest hydration count logged for that day).
+ * 5. Legacy Raw Dictionaries: `mood`, `symptoms`, `notes`, `onPeriod`, `water`, and
+ *    `bloom.*.byDay.v1` retain their exact, unmodified raw storage keys for 100% v1 backward compatibility.
  */
 export function getDailyLogsForExport(): ExportedDailyLogs {
   const mood = getAllMoods();
@@ -106,16 +158,75 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
     ...Object.keys(water),
   ]);
 
+  // Sort raw keys deterministically so that canonical ISO keys (YYYY-MM-DD)
+  // are processed first, followed by alphabetical order for other keys.
+  const sortedRawKeys = Array.from(allDateKeys).sort((a, b) => {
+    const normA = normalizeExportDateKey(a);
+    const normB = normalizeExportDateKey(b);
+    const isCanonA = normA !== null && normA === a;
+    const isCanonB = normB !== null && normB === b;
+    if (isCanonA && !isCanonB) return -1;
+    if (!isCanonA && isCanonB) return 1;
+    return a.localeCompare(b);
+  });
+
+  const mergedByDate: Record<string, DailyLogExportEntry> = {};
+
+  for (const rawKey of sortedRawKeys) {
+    const targetKey = normalizeExportDateKey(rawKey) ?? rawKey;
+    const rawMood = mood[rawKey] ?? null;
+    const rawSymptoms = Array.isArray(symptoms[rawKey]) ? symptoms[rawKey] : [];
+    const rawNotes = notes[rawKey] ?? "";
+    const rawOnPeriod = Boolean(onPeriod[rawKey]);
+    const rawWater = Number(water[rawKey] ?? 0);
+
+    const existing = mergedByDate[targetKey];
+    if (!existing) {
+      mergedByDate[targetKey] = {
+        dateKey: targetKey,
+        mood: rawMood,
+        symptoms: [...rawSymptoms],
+        notes: rawNotes,
+        onPeriod: rawOnPeriod,
+        waterGlasses: rawWater,
+      };
+    } else {
+      // 1. Mood: canonical/first defined takes precedence; if existing is null, use rawMood
+      const resolvedMood = existing.mood ?? rawMood;
+
+      // 2. Symptoms: deduplicated union
+      const symptomSet = new Set<string>([...existing.symptoms, ...rawSymptoms]);
+      const resolvedSymptoms = Array.from(symptomSet);
+
+      // 3. Notes: preserve nonempty notes; if both are nonempty and distinct, combine deterministically
+      let resolvedNotes = existing.notes;
+      if (!resolvedNotes) {
+        resolvedNotes = rawNotes;
+      } else if (rawNotes && rawNotes !== existing.notes && !existing.notes.includes(rawNotes)) {
+        resolvedNotes = `${existing.notes}\n\n${rawNotes}`;
+      }
+
+      // 4. Period: true if either entry indicates period
+      const resolvedOnPeriod = existing.onPeriod || rawOnPeriod;
+
+      // 5. Water: maximum glasses recorded
+      const resolvedWater = Math.max(existing.waterGlasses, rawWater);
+
+      mergedByDate[targetKey] = {
+        dateKey: targetKey,
+        mood: resolvedMood,
+        symptoms: resolvedSymptoms,
+        notes: resolvedNotes,
+        onPeriod: resolvedOnPeriod,
+        waterGlasses: resolvedWater,
+      };
+    }
+  }
+
+  // Ensure keys in byDate are sorted chronologically
   const byDate: Record<string, DailyLogExportEntry> = {};
-  for (const dateKey of allDateKeys) {
-    byDate[dateKey] = {
-      dateKey,
-      mood: mood[dateKey] ?? null,
-      symptoms: Array.isArray(symptoms[dateKey]) ? [...symptoms[dateKey]] : [],
-      notes: notes[dateKey] ?? "",
-      onPeriod: Boolean(onPeriod[dateKey]),
-      waterGlasses: Number(water[dateKey] ?? 0),
-    };
+  for (const key of Object.keys(mergedByDate).sort()) {
+    byDate[key] = mergedByDate[key];
   }
 
   return {
