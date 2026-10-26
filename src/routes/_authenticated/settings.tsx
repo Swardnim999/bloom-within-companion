@@ -353,8 +353,8 @@ function SettingsScreen() {
             type="button"
             whileTap={{ scale: 0.97 }}
             whileHover={{ y: -1 }}
-            onClick={() => {
-              if (downloadBloomArchive()) {
+            onClick={async () => {
+              if (await downloadBloomArchive()) {
                 toast.success("Your Bloom archive is ready to download.");
               } else {
                 toast.error("Unable to prepare your archive. Please try again.");

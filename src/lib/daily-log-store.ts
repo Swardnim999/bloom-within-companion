@@ -277,9 +277,80 @@ type DailyLogRow = {
   water_glasses: number | null;
 };
 
+export const DAILY_LOG_HYDRATION_WINDOW_DAYS = 90;
+
+export function getDailyLogHydrationCutoffISO(
+  days: number = DAILY_LOG_HYDRATION_WINDOW_DAYS,
+  referenceDate: Date = new Date(),
+): string {
+  const d = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() - days,
+    12,
+    0,
+    0,
+  );
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function mergeCloudDailyLogRows(data: DailyLogRow[]): void {
+  if (typeof window === "undefined") return;
+
+  // Start from the current local state and add cloud-only dates.
+  const moods = readJsonRecord<string>(MOOD_KEY);
+  const symptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);
+  const notes = readJsonRecord<string>(NOTES_KEY);
+  const periods = readJsonRecord<boolean>(PERIOD_KEY);
+  const waters = readJsonRecord<number>(WATER_KEY);
+
+  for (const row of data) {
+    const key = isoToDateKey(row.log_date);
+    if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
+    if (moods[key] === undefined && row.mood) moods[key] = row.mood;
+    if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
+      symptoms[key] = row.symptoms;
+    if (notes[key] === undefined && row.notes) notes[key] = row.notes;
+    if (periods[key] === undefined && row.on_period) periods[key] = true;
+    if (waters[key] === undefined && row.water_glasses && row.water_glasses > 0)
+      waters[key] = row.water_glasses;
+  }
+  window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
+  window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
+  window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+  window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
+  window.localStorage.setItem(WATER_KEY, JSON.stringify(waters));
+
+  // Nudge listeners in the existing hooks.
+  window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
+  window.dispatchEvent(
+    new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }),
+  );
+  window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
+  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
+  window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
+
+  // Storage events so per-key listeners refresh from cache.
+  try {
+    window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
+  } catch {
+    /* ignore */
+  }
+}
+
+let inFlightDailyLogHydration: Promise<void> | null = null;
+
 /**
  * Merge cloud rows into the local caches instead of replacing them.
  *
+ * Bounded automatic hydration: retrieves the latest 90 days of daily logs.
  * Local storage holds no per-entry timestamps, so there is no reliable way to
  * compare a local value against the cloud's `updated_at`. The merge is
  * therefore local-first: an existing local value for a date always wins over
@@ -288,14 +359,26 @@ type DailyLogRow = {
  * dates are preserved. A failed fetch leaves local data completely intact.
  */
 export async function hydrateDailyLogsFromCloud(): Promise<void> {
+  if (inFlightDailyLogHydration) return inFlightDailyLogHydration;
+  inFlightDailyLogHydration = doHydrateDailyLogsFromCloud().finally(() => {
+    inFlightDailyLogHydration = null;
+  });
+  return inFlightDailyLogHydration;
+}
+
+async function doHydrateDailyLogsFromCloud(): Promise<void> {
   const userId = await getUserId();
   if (!userId) return;
   const startTime = Date.now();
+  const cutoffISO = getDailyLogHydrationCutoffISO();
+
   try {
     const { data, error } = await supabase
       .from("daily_logs")
       .select("log_date, mood, symptoms, notes, on_period, water_glasses")
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .gte("log_date", cutoffISO)
+      .order("log_date", { ascending: false });
 
     const durationMs = Date.now() - startTime;
     const latencyBucket = bucketSupabaseLatency(durationMs);
@@ -327,47 +410,98 @@ export async function hydrateDailyLogsFromCloud(): Promise<void> {
     const currentId = await getUserId();
     if (currentId !== userId) return;
 
-    // Start from the current local state and add cloud-only dates.
-    const moods = readJsonRecord<string>(MOOD_KEY);
-    const symptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);
-    const notes = readJsonRecord<string>(NOTES_KEY);
-    const periods = readJsonRecord<boolean>(PERIOD_KEY);
-    const waters = readJsonRecord<number>(WATER_KEY);
+    mergeCloudDailyLogRows(data as DailyLogRow[]);
+  } catch (e) {
+    const durationMs = Date.now() - startTime;
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "read",
+      status: isNetworkError(e) ? "offline" : "failure",
+      latencyBucket: bucketSupabaseLatency(durationMs),
+      failureCategory: classifySupabaseFailure(e),
+    });
+  }
+}
 
-    for (const row of data as DailyLogRow[]) {
-      const key = isoToDateKey(row.log_date);
-      if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
-      if (moods[key] === undefined && row.mood) moods[key] = row.mood;
-      if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
-        symptoms[key] = row.symptoms;
-      if (notes[key] === undefined && row.notes) notes[key] = row.notes;
-      if (periods[key] === undefined && row.on_period) periods[key] = true;
-      if (waters[key] === undefined && row.water_glasses && row.water_glasses > 0)
-        waters[key] = row.water_glasses;
+/**
+ * In-memory set of hydrated month keys per user to prevent redundant network fetches.
+ * Key format: `${userId}:${year}-${month}`
+ */
+const hydratedDailyLogMonths = new Set<string>();
+
+export function resetHydratedDailyLogMonths(): void {
+  hydratedDailyLogMonths.clear();
+}
+
+/**
+ * On-demand historical month hydration.
+ *
+ * Follows standard 0-indexed month conventions (0 = January, 11 = December),
+ * matching JavaScript Date constructor and cycle viewMonth.
+ *
+ * Query interval: half-open [monthStart, nextMonthStart).
+ * Correctly handles variable month lengths, leap years, and year-end transitions.
+ *
+ * @param year - Full 4-digit calendar year (e.g. 2026)
+ * @param month - 0-indexed calendar month (0 = January, 11 = December)
+ */
+export async function fetchDailyLogsForMonth(year: number, month: number): Promise<void> {
+  const userId = await getUserId();
+  if (!userId) return;
+
+  const cacheKey = `${userId}:${year}-${month}`;
+  if (hydratedDailyLogMonths.has(cacheKey)) return;
+
+  const startDate = new Date(year, month, 1, 12, 0, 0);
+  const nextMonthStartDate = new Date(year, month + 1, 1, 12, 0, 0);
+
+  const startISO = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, "0")}-01`;
+  const nextMonthStartISO = `${nextMonthStartDate.getFullYear()}-${String(nextMonthStartDate.getMonth() + 1).padStart(2, "0")}-01`;
+
+  const startTime = Date.now();
+  try {
+    const { data, error } = await supabase
+      .from("daily_logs")
+      .select("log_date, mood, symptoms, notes, on_period, water_glasses")
+      .eq("user_id", userId)
+      .gte("log_date", startISO)
+      .lt("log_date", nextMonthStartISO)
+      .order("log_date", { ascending: false });
+
+    const durationMs = Date.now() - startTime;
+    const latencyBucket = bucketSupabaseLatency(durationMs);
+
+    if (error) {
+      emitTelemetry({
+        event: "supabase_sync",
+        operation: "daily_log",
+        action: "read",
+        status: isNetworkError(error) ? "offline" : "failure",
+        latencyBucket,
+        failureCategory: classifySupabaseFailure(error),
+      });
+      // Do not mark as hydrated on error to allow user retry
+      return;
     }
-    window.localStorage.setItem(MOOD_KEY, JSON.stringify(moods));
-    window.localStorage.setItem(SYMPTOMS_KEY, JSON.stringify(symptoms));
-    window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
-    window.localStorage.setItem(PERIOD_KEY, JSON.stringify(periods));
-    window.localStorage.setItem(WATER_KEY, JSON.stringify(waters));
-    // Nudge listeners in the existing hooks.
-    window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
-    window.dispatchEvent(
-      new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }),
-    );
-    window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
-    window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
-    window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
-    // Storage events so per-key listeners refresh from cache.
-    try {
-      window.dispatchEvent(new StorageEvent("storage", { key: MOOD_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: SYMPTOMS_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: NOTES_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: PERIOD_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
-    } catch {
-      /* ignore */
-    }
+
+    emitTelemetry({
+      event: "supabase_sync",
+      operation: "daily_log",
+      action: "read",
+      status: "success",
+      latencyBucket,
+    });
+
+    if (!data) return;
+    if (typeof window === "undefined") return;
+
+    // In-flight race guard: ensure current user still matches the fetched user
+    const currentId = await getUserId();
+    if (currentId !== userId) return;
+
+    mergeCloudDailyLogRows(data as DailyLogRow[]);
+    hydratedDailyLogMonths.add(cacheKey);
   } catch (e) {
     const durationMs = Date.now() - startTime;
     emitTelemetry({
@@ -382,6 +516,7 @@ export async function hydrateDailyLogsFromCloud(): Promise<void> {
 }
 
 export function clearLocalDailyLogs() {
+  resetHydratedDailyLogMonths();
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(MOOD_KEY);
   window.localStorage.removeItem(SYMPTOMS_KEY);

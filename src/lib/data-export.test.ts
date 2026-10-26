@@ -33,18 +33,44 @@ import {
 } from "@/lib/nourish/nourish-store";
 import { setCachedUserId, clearLastKnownUserId } from "@/lib/session";
 import { setActiveStorageUserId } from "@/lib/auth-session-cleanup";
+import { supabase } from "@/integrations/supabase/client";
 
 describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization", () => {
   let storage: Record<string, string> = {};
   let origWindow: typeof globalThis.window;
   let origDocument: typeof globalThis.document;
+  let origFrom: typeof supabase.from;
 
   beforeEach(() => {
     storage = {};
     origWindow = globalThis.window;
     origDocument = globalThis.document;
+    origFrom = supabase.from;
     setCachedUserId(null);
     clearLastKnownUserId();
+
+    // Default mock returning empty journal entries for export calls
+    // @ts-expect-error mock
+    supabase.from = mock(() => ({
+      select: () => ({
+        eq: () => ({
+          or: () => ({
+            order: () => ({
+              order: () => ({
+                limit: async () => ({ data: [], error: null }),
+              }),
+              limit: async () => ({ data: [], error: null }),
+            }),
+          }),
+          order: () => ({
+            order: () => ({
+              limit: async () => ({ data: [], error: null }),
+            }),
+            limit: async () => ({ data: [], error: null }),
+          }),
+        }),
+      }),
+    }));
 
     const mockStorage = {
       getItem: (key: string) => storage[key] ?? null,
@@ -86,6 +112,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
   });
 
   afterEach(() => {
+    supabase.from = origFrom;
     globalThis.window = origWindow;
     globalThis.document = origDocument;
     setCachedUserId(null);
@@ -94,8 +121,8 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   /* ─── 1. Empty / New Account Behavior ────────────────────────────────── */
 
-  it("1. exports a safe, predictable empty archive for a brand new account", () => {
-    const archive = createBloomArchive();
+  it("1. exports a safe, predictable empty archive for a brand new account", async () => {
+    const archive = await createBloomArchive();
 
     expect(archive.schemaVersion).toBe("2.0");
     expect(archive.exportedAt).toBeDefined();
@@ -233,7 +260,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     });
 
     // Build archive
-    const archive = createBloomArchive();
+    const archive = await createBloomArchive();
 
     // Verify root metadata
     expect(archive.schemaVersion).toBe("2.0");
@@ -302,7 +329,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   /* ─── 3. User-Scoped Data Retrieval ──────────────────────────────────── */
 
-  it("3. respects the active user session and isolates user-scoped records", () => {
+  it("3. respects the active user session and isolates user-scoped records", async () => {
     const userId1 = "user-bloom-aria";
     const userId2 = "user-bloom-clara";
 
@@ -336,24 +363,24 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
     // User 1 active
     setCachedUserId(userId1);
-    const archiveUser1 = createBloomArchive();
+    const archiveUser1 = await createBloomArchive();
     expect(archiveUser1.nourish.preferences.dietaryPreference).toBe("vegan");
     expect(archiveUser1.nourish.preferences.allergies).toEqual(["sesame"]);
 
     // User 2 active
     setCachedUserId(userId2);
-    const archiveUser2 = createBloomArchive();
+    const archiveUser2 = await createBloomArchive();
     expect(archiveUser2.nourish.preferences.dietaryPreference).toBe("non_vegetarian");
     expect(archiveUser2.nourish.preferences.likedFoods).toEqual(["salmon"]);
 
     // Explicit userId parameter overrides cache
-    const explicitArchive = createBloomArchive(userId1);
+    const explicitArchive = await createBloomArchive(userId1);
     expect(explicitArchive.nourish.preferences.dietaryPreference).toBe("vegan");
   });
 
   /* ─── 4. Movement Session Cross-Account Filtering ─────────────────────── */
 
-  it("4. excludes movement sessions belonging to other users", () => {
+  it("4. excludes movement sessions belonging to other users", async () => {
     const activeUserId = "user-alpha";
 
     recordMoveSession({
@@ -385,13 +412,13 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     expect(sessions.some((s) => s.activityName === "Unowned Flow")).toBe(true);
     expect(sessions.some((s) => s.activityName === "Beta Flow")).toBe(false);
 
-    const archive = createBloomArchive(activeUserId);
+    const archive = await createBloomArchive(activeUserId);
     expect(archive.movementSessions.some((s) => s.activityName === "Beta Flow")).toBe(false);
   });
 
   /* ─── 5. Secret and Token Exclusion ──────────────────────────────────── */
 
-  it("5. strictly excludes auth tokens, secrets, and credentials from the archive", () => {
+  it("5. strictly excludes auth tokens, secrets, and credentials from the archive", async () => {
     // Inject auth tokens into localStorage
     storage["sb-project-ref-auth-token"] = JSON.stringify({
       access_token: "secret-access-token-xyz",
@@ -401,7 +428,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     storage["supabase.auth.token"] = "raw-supabase-secret";
     storage["gemini_api_key"] = "AIzaSySecretApiKey";
 
-    const archive = createBloomArchive();
+    const archive = await createBloomArchive();
     const serialized = JSON.stringify(archive);
 
     expect(serialized).not.toContain("secret-access-token-xyz");
@@ -412,11 +439,11 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   /* ─── 6. JSON Roundtrip and Schema Integrity ─────────────────────────── */
 
-  it("6. cleanly serializes to valid JSON and parses back with complete integrity", () => {
+  it("6. cleanly serializes to valid JSON and parses back with complete integrity", async () => {
     setMoodFor("2026-10-26", "tender", false);
     setWaterFor("2026-10-26", 6, false);
 
-    const archive = createBloomArchive();
+    const archive = await createBloomArchive();
     const serialized = JSON.stringify(archive);
     const parsed = JSON.parse(serialized) as BloomArchiveData;
 
@@ -429,7 +456,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   /* ─── 7. Browser Download Invocation & URL Revocation ─────────────────── */
 
-  it("7. creates a Blob, triggers download, and revokes object URL cleanly", () => {
+  it("7. creates a Blob, triggers download, and revokes object URL cleanly", async () => {
     let createdBlob: Blob | null = null;
     let createdUrl: string | null = null;
     let revokedUrl: string | null = null;
@@ -472,7 +499,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
       },
     } as unknown as Document;
 
-    const result = downloadBloomArchive();
+    const result = await downloadBloomArchive();
 
     expect(result).toBe(true);
     expect(createdBlob).not.toBeNull();
@@ -491,17 +518,17 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   /* ─── 8. Graceful Error Handling ─────────────────────────────────────── */
 
-  it("8. handles SSR / missing window gracefully without throwing", () => {
+  it("8. handles SSR / missing window gracefully without throwing", async () => {
     // @ts-expect-error simulate SSR
     globalThis.window = undefined;
     // @ts-expect-error simulate SSR
     globalThis.document = undefined;
 
-    const result = downloadBloomArchive();
+    const result = await downloadBloomArchive();
     expect(result).toBe(false);
   });
 
-  it("9. catches DOM / Blob errors and returns false instead of crashing", () => {
+  it("9. catches DOM / Blob errors and returns false instead of crashing", async () => {
     const origCreateObjectURL = globalThis.URL.createObjectURL;
     globalThis.URL.createObjectURL = (() => {
       throw new Error("QuotaExceededError or security policy violation");
@@ -512,7 +539,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
       body: { appendChild: (() => {}) as unknown as typeof document.body.appendChild },
     } as unknown as Document;
 
-    const result = downloadBloomArchive();
+    const result = await downloadBloomArchive();
     expect(result).toBe(false);
 
     globalThis.URL.createObjectURL = origCreateObjectURL;
@@ -541,7 +568,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   /* ─── 10. Date Key Normalization & Collision Handling ───────────────── */
 
-  it("11. normalizes unpadded month and day keys to canonical YYYY-MM-DD in dailyLogs.byDate while matching entry.dateKey", () => {
+  it("11. normalizes unpadded month and day keys to canonical YYYY-MM-DD in dailyLogs.byDate while matching entry.dateKey", async () => {
     // 1. Unpadded month: 2026-9-27 -> 2026-09-27
     setMoodFor("2026-9-27", "tender", false);
     setWaterFor("2026-9-27", 6, false);
@@ -553,7 +580,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     // 3. Unpadded month and day: 2026-4-8 -> 2026-04-08
     setSymptomsFor("2026-4-8", ["calm energy"], false);
 
-    const archive = createBloomArchive();
+    const archive = await createBloomArchive();
 
     // Verify canonical keys in byDate
     expect(archive.dailyLogs.byDate["2026-09-27"]).toBeDefined();
@@ -691,5 +718,210 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     expect(exportLogs.byDate["corrupted-date-key"].notes).toBe("Important health note");
     expect(exportLogs.byDate["NaN-NaN-NaN"]).toBeUndefined();
     expect(exportLogs.byDate["1970-01-01"]).toBeUndefined();
+  });
+
+  /* ─── 11. Milestone B1: Resilient Complete Export ────────────────────── */
+
+  it("16. archives contain older cloud journal entries even when normal UI hydration was bounded to 50", async () => {
+    const testUserId = "user-deep-journal";
+    setCachedUserId(testUserId);
+
+    // Mock 75 cloud entries returned across two pages of 100 limit (page 1 has 75 rows < 100)
+    const mockCloudEntries = Array.from({ length: 75 }).map((_, i) => ({
+      id: `cloud-entry-${i}`,
+      mood: i % 2 === 0 ? "blooming" : "calm",
+      text: `Reflection ${i}`,
+      created_at: new Date(Date.now() - i * 3600000).toISOString(),
+    }));
+
+    // @ts-expect-error mock
+    supabase.from = mock(() => ({
+      select: () => ({
+        eq: () => ({
+          or: () => ({
+            order: () => ({
+              order: () => ({
+                limit: async () => ({ data: [], error: null }),
+              }),
+              limit: async () => ({ data: [], error: null }),
+            }),
+          }),
+          order: () => ({
+            order: () => ({
+              limit: async () => ({ data: mockCloudEntries, error: null }),
+            }),
+            limit: async () => ({ data: mockCloudEntries, error: null }),
+          }),
+        }),
+      }),
+    }));
+
+    const archive = await createBloomArchive(testUserId);
+
+    // Complete cloud history of 75 entries is included in export archive
+    expect(archive.journalEntries.length).toBe(75);
+    expect(archive.journalEntries[0].id).toBe("cloud-entry-0");
+    expect(archive.journalEntries[74].id).toBe("cloud-entry-74");
+  });
+
+  it("17. deduplicates local and cloud journal entries by stable ID in export archive", async () => {
+    const testUserId = "user-dedup";
+    setCachedUserId(testUserId);
+
+    // Add a local entry that already exists in cloud
+    await addJournalEntry({
+      text: "Local unsynced reflection",
+      mood: "tender",
+    });
+
+    const mockCloudEntries = [
+      {
+        id: "duplicate-id-1",
+        mood: "tender",
+        text: "Cloud version of same entry",
+        created_at: new Date(Date.now() - 1000).toISOString(),
+      },
+      {
+        id: "unique-cloud-2",
+        mood: "calm",
+        text: "Cloud only entry",
+        created_at: new Date(Date.now() - 5000).toISOString(),
+      },
+    ];
+
+    // Simulate duplicate in local storage
+    const current = JSON.parse(storage["bloom.journal.entries.v1"] || "[]");
+    current.push({
+      id: "duplicate-id-1",
+      createdAt: Date.now() - 1000,
+      dateLabel: "Today",
+      mood: "tender",
+      text: "Local version of same entry",
+    });
+    storage["bloom.journal.entries.v1"] = JSON.stringify(current);
+
+    // @ts-expect-error mock
+    supabase.from = mock(() => ({
+      select: () => ({
+        eq: () => ({
+          or: () => ({
+            order: () => ({
+              order: () => ({
+                limit: async () => ({ data: [], error: null }),
+              }),
+              limit: async () => ({ data: [], error: null }),
+            }),
+          }),
+          order: () => ({
+            order: () => ({
+              limit: async () => ({ data: mockCloudEntries, error: null }),
+            }),
+            limit: async () => ({ data: mockCloudEntries, error: null }),
+          }),
+        }),
+      }),
+    }));
+
+    const archive = await createBloomArchive(testUserId);
+
+    // Count occurrences of duplicate-id-1
+    const matching = archive.journalEntries.filter((e) => e.id === "duplicate-id-1");
+    expect(matching.length).toBe(1);
+    expect(archive.journalEntries.some((e) => e.id === "unique-cloud-2")).toBe(true);
+  });
+
+  it("18. export fails visibly rather than claiming success when complete retrieval fails", async () => {
+    const testUserId = "user-network-error";
+    setCachedUserId(testUserId);
+
+    // @ts-expect-error mock
+    supabase.from = mock(() => ({
+      select: () => ({
+        eq: () => ({
+          or: () => ({
+            order: () => ({
+              order: () => ({
+                limit: async () => ({ data: null, error: { message: "Network connection lost" } }),
+              }),
+              limit: async () => ({ data: null, error: { message: "Network connection lost" } }),
+            }),
+          }),
+          order: () => ({
+            order: () => ({
+              limit: async () => ({ data: null, error: { message: "Network connection lost" } }),
+            }),
+            limit: async () => ({ data: null, error: { message: "Network connection lost" } }),
+          }),
+        }),
+      }),
+    }));
+
+    // createBloomArchive throws so partial archive is never accepted
+    let threw = false;
+    try {
+      await createBloomArchive(testUserId);
+    } catch (e) {
+      threw = true;
+      expect((e as Error).message).toContain("Failed to retrieve cloud journal entries for export");
+    }
+    expect(threw).toBe(true);
+
+    // downloadBloomArchive returns false cleanly
+    const result = await downloadBloomArchive(testUserId);
+    expect(result).toBe(false);
+  });
+
+  it("19. aborts export if user switches accounts during export retrieval", async () => {
+    const initialUser = "user-alice";
+    setCachedUserId(initialUser);
+
+    let callCount = 0;
+    // @ts-expect-error mock
+    supabase.from = mock(() => ({
+      select: () => ({
+        eq: () => ({
+          or: () => ({
+            order: () => ({
+              order: () => ({
+                limit: async () => ({ data: [], error: null }),
+              }),
+              limit: async () => ({ data: [], error: null }),
+            }),
+          }),
+          order: () => ({
+            order: () => ({
+              limit: async () => {
+                callCount++;
+                if (callCount === 1) {
+                  // Switch user mid-export!
+                  setCachedUserId("user-bob");
+                  return {
+                    data: Array.from({ length: 100 }).map((_, i) => ({
+                      id: `page-1-entry-${i}`,
+                      mood: "calm",
+                      text: `Page 1 item ${i}`,
+                      created_at: new Date(Date.now() - i * 1000).toISOString(),
+                    })),
+                    error: null,
+                  };
+                }
+                return { data: [], error: null };
+              },
+            }),
+            limit: async () => ({ data: [], error: null }),
+          }),
+        }),
+      }),
+    }));
+
+    // When session switches from alice to bob, paging aborts to prevent mixing
+    let threwSwitch = false;
+    try {
+      await createBloomArchive(initialUser);
+    } catch (e) {
+      threwSwitch = true;
+      expect((e as Error).message).toContain("Active user session changed during export journal retrieval.");
+    }
+    expect(threwSwitch).toBe(true);
   });
 });

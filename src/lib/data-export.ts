@@ -1,6 +1,10 @@
 import { getSettings, type BloomSettings } from "@/lib/settings-store";
 import { readProfile, type Profile } from "@/lib/profile-store";
-import { getEntries, type JournalEntry } from "@/lib/journal-store";
+import {
+  getEntries,
+  fetchAllJournalEntriesForExport,
+  type JournalEntry,
+} from "@/lib/journal-store";
 import {
   getAllDailyNotes,
   getAllDailyOnPeriod,
@@ -246,8 +250,44 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
 
 /**
  * Creates the complete in-memory versioned Bloom archive data structure.
+ *
+ * For authenticated users, retrieves complete journal history from cloud
+ * without unbounded UI hydration, ensuring older moments are not omitted from backup.
+ *
+ * Throws an error if complete cloud retrieval fails to prevent silent partial archives.
  */
-export function createBloomArchive(explicitUserId?: string | null): BloomArchiveData {
+export async function createBloomArchive(
+  explicitUserId?: string | null,
+): Promise<BloomArchiveData> {
+  const activeUserId = resolveActiveUserId(explicitUserId);
+  let journalEntries: JournalEntry[];
+
+  if (activeUserId) {
+    journalEntries = await fetchAllJournalEntriesForExport(activeUserId);
+  } else {
+    // Unauthenticated / guest session: export local-first journal entries
+    journalEntries = getEntries();
+  }
+
+  return {
+    schemaVersion: "2.0",
+    exportedAt: new Date().toISOString(),
+    profile: readProfile(),
+    settings: getSettings(),
+    journalEntries,
+    dailyLogs: getDailyLogsForExport(),
+    movementSessions: getMovementSessionsForExport(activeUserId),
+    nourish: getNourishExportData(activeUserId),
+  };
+}
+
+/**
+ * Synchronous variant for callers that already have assembled entries or purely local data.
+ */
+export function createBloomArchiveSync(
+  explicitUserId?: string | null,
+  journalEntriesOverride?: JournalEntry[],
+): BloomArchiveData {
   const activeUserId = resolveActiveUserId(explicitUserId);
 
   return {
@@ -255,7 +295,7 @@ export function createBloomArchive(explicitUserId?: string | null): BloomArchive
     exportedAt: new Date().toISOString(),
     profile: readProfile(),
     settings: getSettings(),
-    journalEntries: getEntries(),
+    journalEntries: journalEntriesOverride ?? getEntries(),
     dailyLogs: getDailyLogsForExport(),
     movementSessions: getMovementSessionsForExport(activeUserId),
     nourish: getNourishExportData(activeUserId),
@@ -267,13 +307,15 @@ export function createBloomArchive(explicitUserId?: string | null): BloomArchive
  * Creates one JSON Blob, triggers the download, and cleans up the object URL.
  * Returns true if the download was initiated, false otherwise.
  */
-export function downloadBloomArchive(explicitUserId?: string | null): boolean {
+export async function downloadBloomArchive(
+  explicitUserId?: string | null,
+): Promise<boolean> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
 
   try {
-    const archive = createBloomArchive(explicitUserId);
+    const archive = await createBloomArchive(explicitUserId);
     const jsonString = JSON.stringify(archive, null, 2);
     const blob = new Blob([jsonString], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -286,7 +328,8 @@ export function downloadBloomArchive(explicitUserId?: string | null): boolean {
     anchor.remove();
     URL.revokeObjectURL(url);
     return true;
-  } catch {
+  } catch (err) {
+    console.error("Export archive creation failed:", err);
     return false;
   }
 }

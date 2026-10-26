@@ -113,8 +113,16 @@ function EntryCard({
   );
 }
 
-function MomentsKeptScreen() {
-  const { entries, hydrated, remove } = useJournalEntries();
+export function MomentsKeptScreen() {
+  const {
+    entries,
+    hydrated,
+    remove,
+    hasMore,
+    loadingMore,
+    loadMoreError,
+    loadOlder,
+  } = useJournalEntries();
   const profile = useProfile();
   const groups = useMemo(() => groupByMonth(entries), [entries]);
   const currentKey = useMemo(() => {
@@ -229,6 +237,33 @@ function MomentsKeptScreen() {
             );
           })}
         </div>
+
+        {loadMoreError && (
+          <p className="mt-4 text-center text-xs text-rose-500/90 dark:text-rose-400/90">
+            {loadMoreError}
+          </p>
+        )}
+
+        {hasMore && (
+          <div className="mt-6 flex justify-center pb-6">
+            <button
+              type="button"
+              onClick={() => void loadOlder()}
+              disabled={loadingMore}
+              aria-label="Load older moments"
+              className="glass inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-medium text-foreground/80 shadow-soft transition hover:bg-white/40 hover:text-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/10"
+            >
+              {loadingMore ? (
+                <>
+                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                  <span>Gathering past moments...</span>
+                </>
+              ) : (
+                <span>Load older moments</span>
+              )}
+            </button>
+          </div>
+        )}
       </main>
 
       {/* Read entry modal */}

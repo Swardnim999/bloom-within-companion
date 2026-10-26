@@ -48,6 +48,7 @@ import {
   getOnPeriodFor,
   setOnPeriodFor,
   syncDailyLog,
+  fetchDailyLogsForMonth,
 } from "@/lib/daily-log-store";
 import { getMoodFor } from "@/lib/mood-store";
 import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
@@ -142,6 +143,11 @@ function CycleScreen() {
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const isViewingCurrentMonth = viewYear === today.getFullYear() && viewMonth === today.getMonth();
+
+  // On-demand hydration for the visible calendar month (safe deduplication in store)
+  useEffect(() => {
+    void fetchDailyLogsForMonth(viewYear, viewMonth);
+  }, [viewYear, viewMonth]);
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstWeekday = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun
