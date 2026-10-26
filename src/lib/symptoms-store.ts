@@ -39,6 +39,10 @@ function readAll(): Record<string, string[]> {
   }
 }
 
+export function getAllSymptoms(): Record<string, string[]> {
+  return readAll();
+}
+
 export function getSymptomsFor(dateKey: string): string[] {
   return readAll()[dateKey] ?? [];
 }

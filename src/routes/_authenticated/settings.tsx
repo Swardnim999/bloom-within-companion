@@ -354,7 +354,11 @@ function SettingsScreen() {
             whileTap={{ scale: 0.97 }}
             whileHover={{ y: -1 }}
             onClick={() => {
-              if (downloadBloomArchive()) toast.success("Your Bloom archive is ready to download.");
+              if (downloadBloomArchive()) {
+                toast.success("Your Bloom archive is ready to download.");
+              } else {
+                toast.error("Unable to prepare your archive. Please try again.");
+              }
             }}
             className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/40 px-4 py-2 text-[12px] font-medium text-secondary-foreground shadow-soft backdrop-blur-md ring-1 ring-white/40 dark:bg-white/10 dark:ring-white/10"
           >

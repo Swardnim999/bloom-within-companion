@@ -59,6 +59,10 @@ function readNotesAll(): Record<string, string> {
   }
 }
 
+export function getAllDailyNotes(): Record<string, string> {
+  return readNotesAll();
+}
+
 export function getNotesFor(dateKey: string): string {
   return readNotesAll()[dateKey] ?? "";
 }
@@ -82,6 +86,10 @@ function readPeriodAll(): Record<string, boolean> {
   } catch {
     return {};
   }
+}
+
+export function getAllDailyOnPeriod(): Record<string, boolean> {
+  return readPeriodAll();
 }
 
 export function getOnPeriodFor(dateKey: string): boolean {
@@ -112,6 +120,10 @@ function readWaterAll(): Record<string, number> {
   } catch {
     return {};
   }
+}
+
+export function getAllDailyWater(): Record<string, number> {
+  return readWaterAll();
 }
 
 export function getWaterFor(dateKey: string): number {

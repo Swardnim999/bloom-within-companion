@@ -572,6 +572,15 @@ export function getCompletedSessionsToday(): CompletedMoveSession[] {
 }
 
 /**
+ * Returns all completed move sessions for export, filtered to the active user when authenticated.
+ */
+export function getMovementSessionsForExport(userId?: string | null): CompletedMoveSession[] {
+  const all = readAllMoveSessions();
+  if (!userId) return all;
+  return all.filter((s) => !s.userId || s.userId === userId);
+}
+
+/**
  * Clears all local move session records (e.g. on logout or account switch).
  */
 export function clearLocalMoveSessions(): void {

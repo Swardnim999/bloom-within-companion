@@ -41,6 +41,10 @@ function readAll(): Record<string, string> {
   }
 }
 
+export function getAllMoods(): Record<string, string> {
+  return readAll();
+}
+
 export function getMoodFor(dateKey: string): string | null {
   const all = readAll();
   return all[dateKey] ?? null;

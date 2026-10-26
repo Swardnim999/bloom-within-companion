@@ -672,6 +672,64 @@ export function clearMealSwaps(dateKeyParam?: string, userId?: string | null): v
   }
 }
 
+/* ─── Export & Archival API ──────────────────────────────────────────────── */
+
+export type NourishPlanExport = TodayNourishPlan & {
+  swaps: MealSwap[];
+};
+
+export type NourishExportData = {
+  preferences: NourishPreferences;
+  plans: {
+    byDate: Record<string, NourishPlanExport>;
+    history: NourishPlanExport[];
+    swaps: MealSwap[];
+  };
+  swaps: MealSwap[];
+};
+
+/**
+ * Returns all stored meal plans keyed by date for the given user.
+ */
+export function getAllStoredPlans(userId?: string | null): Record<string, TodayNourishPlan> {
+  const current = readStoreData(userId);
+  return { ...current.plansByDate };
+}
+
+/**
+ * Returns complete, structured Nourish export data including preferences,
+ * all saved meal plans across dates, and complete swap history.
+ */
+export function getNourishExportData(userId?: string | null): NourishExportData {
+  const current = readStoreData(userId);
+  const swaps = [...current.swaps];
+  const byDate: Record<string, NourishPlanExport> = {};
+  const history: NourishPlanExport[] = [];
+
+  for (const [date, plan] of Object.entries(current.plansByDate)) {
+    const daySwaps = swaps.filter((s) => s.date === date);
+    const enrichedPlan: NourishPlanExport = {
+      ...plan,
+      swaps: daySwaps,
+    };
+    byDate[date] = enrichedPlan;
+    history.push(enrichedPlan);
+  }
+
+  // Sort history by date descending
+  history.sort((a, b) => b.date.localeCompare(a.date));
+
+  return {
+    preferences: { ...current.preferences },
+    plans: {
+      byDate,
+      history,
+      swaps,
+    },
+    swaps,
+  };
+}
+
 /* ─── Cloud Persistence & Synchronization ────────────────────────────────── */
 
 export async function upsertNourishPreferencesToCloud(
