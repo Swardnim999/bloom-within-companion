@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
 import {
   handleAuthUserTransition,
   clearAllLocalUserData,
+  purgeAllUnsyncedAccountData,
   getActiveStorageUserId,
   setActiveStorageUserId,
   ACTIVE_USER_STORAGE_KEY,
@@ -10,12 +11,32 @@ import {
   getEntries,
   clearLocalJournal,
   hydrateJournalFromCloud,
+  recordPendingJournalEntry,
+  getPendingJournalEntries,
+  recordJournalTombstone,
+  getJournalTombstones,
   type JournalEntry,
 } from "@/lib/journal-store";
 import { getMoodFor, clearLocalMoods } from "@/lib/mood-store";
 import { getSymptomsFor, clearLocalSymptoms } from "@/lib/symptoms-store";
-import { readProfile, clearProfile, isOnboardingComplete } from "@/lib/profile-store";
-import { clearLocalNourish, getNourishStorageKey } from "@/lib/nourish/nourish-store";
+import {
+  readProfile,
+  clearProfile,
+  isOnboardingComplete,
+  setPendingProfile,
+  getPendingProfile,
+  setPendingOnboarding,
+  getPendingOnboarding,
+} from "@/lib/profile-store";
+import {
+  clearLocalNourish,
+  getNourishStorageKey,
+  recordPendingNourishPreferences,
+  getPendingNourishRecord,
+  DEFAULT_NOURISH_PREFERENCES,
+} from "@/lib/nourish/nourish-store";
+import { setPendingSettings, getPendingSettings, DEFAULT_SETTINGS } from "@/lib/settings-store";
+import { recordPendingDailyLog, getPendingDailyLogs } from "@/lib/daily-log-store";
 import { supabase } from "@/integrations/supabase/client";
 import { setCachedUserId } from "@/lib/session";
 
@@ -450,5 +471,125 @@ describe("Milestone N9 Step 6 — Multi-Session / Cross-User Privacy Isolation",
     expect(getActiveStorageUserId()).toBe("user-alpha");
     expect(getEntries().length).toBe(1);
     expect(getEntries()[0].id).toBe("entry-a");
+  });
+
+  describe("Milestone B3 Task A — purgeAllUnsyncedAccountData & Outbox Lifecycle", () => {
+    it("purges pending Nourish outbox along with all other stores for the specified account", () => {
+      const userAlpha = "user-alpha-b3";
+
+      // Populate pending entries across all stores for User Alpha
+      setPendingProfile(userAlpha, { name: "Alpha", goals: ["calm"] });
+      setPendingOnboarding(userAlpha, true);
+      setPendingSettings(userAlpha, {
+        ...DEFAULT_SETTINGS,
+        privateMode: true,
+      });
+      recordPendingJournalEntry(userAlpha, {
+        localId: "local-j1",
+        clientEntryId: "client-c1",
+        mood: "calm",
+        text: "Unsynced moment",
+        createdAt: Date.now(),
+      });
+      recordJournalTombstone(userAlpha, {
+        id: "tombstone-j2",
+        clientEntryId: "client-c2",
+        deletedAt: Date.now(),
+      });
+      recordPendingDailyLog(userAlpha, "2026-10-27", { mood: "peaceful", water_glasses: 4 });
+      recordPendingNourishPreferences(userAlpha, {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        dietaryPreference: "vegetarian",
+        cuisines: ["continental"],
+        likedFoods: ["berries"],
+        avoidedFoods: ["peanuts"],
+        allergies: ["peanuts"],
+      });
+
+      // Verify all pending records exist before purge
+      expect(getPendingProfile(userAlpha)).not.toBeNull();
+      expect(getPendingOnboarding(userAlpha)).not.toBeNull();
+      expect(getPendingSettings(userAlpha)).not.toBeNull();
+      expect(getPendingJournalEntries(userAlpha).length).toBe(1);
+      expect(getJournalTombstones(userAlpha).length).toBe(1);
+      expect(getPendingDailyLogs(userAlpha)["2026-10-27"]).toBeDefined();
+      expect(getPendingNourishRecord(userAlpha)).not.toBeNull();
+
+      // Execute purge for User Alpha
+      purgeAllUnsyncedAccountData(userAlpha);
+
+      // Verify all pending records, including Nourish, are completely wiped
+      expect(getPendingProfile(userAlpha)).toBeNull();
+      expect(getPendingOnboarding(userAlpha)).toBeNull();
+      expect(getPendingSettings(userAlpha)).toBeNull();
+      expect(getPendingJournalEntries(userAlpha).length).toBe(0);
+      expect(getJournalTombstones(userAlpha).length).toBe(0);
+      expect(getPendingDailyLogs(userAlpha)).toEqual({});
+      expect(getPendingNourishRecord(userAlpha)).toBeNull();
+      expect(storage[`bloom.nourish.pending_sync.${userAlpha}.v1`]).toBeUndefined();
+    });
+
+    it("strictly preserves User B pending outbox data when User A is purged (account-scoped isolation)", () => {
+      const userA = "user-a-isolated";
+      const userB = "user-b-isolated";
+
+      // Populate pending Nourish and journal for both users
+      recordPendingNourishPreferences(userA, {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        dietaryPreference: "vegan",
+      });
+      recordPendingJournalEntry(userA, {
+        localId: "ja",
+        clientEntryId: "ca",
+        mood: "peaceful",
+        text: "A's entry",
+        createdAt: 100,
+      });
+
+      recordPendingNourishPreferences(userB, {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        dietaryPreference: "vegetarian",
+        cuisines: ["continental"],
+        likedFoods: ["olives"],
+      });
+      recordPendingJournalEntry(userB, {
+        localId: "jb",
+        clientEntryId: "cb",
+        mood: "calm",
+        text: "B's entry",
+        createdAt: 200,
+      });
+
+      // Purge User A
+      purgeAllUnsyncedAccountData(userA);
+
+      // User A's outbox is cleared
+      expect(getPendingNourishRecord(userA)).toBeNull();
+      expect(getPendingJournalEntries(userA).length).toBe(0);
+
+      // User B's outbox is completely preserved
+      const bNourish = getPendingNourishRecord(userB);
+      expect(bNourish).not.toBeNull();
+      expect(bNourish?.preferences?.dietaryPreference).toBe("vegetarian");
+      const bJournal = getPendingJournalEntries(userB);
+      expect(bJournal.length).toBe(1);
+      expect(bJournal[0].text).toBe("B's entry");
+    });
+
+    it("clearAllLocalUserData (logout) intentionally preserves pending outbox for subsequent sync", () => {
+      const userA = "user-a-logout";
+
+      recordPendingNourishPreferences(userA, {
+        ...DEFAULT_NOURISH_PREFERENCES,
+        dietaryPreference: "vegetarian",
+      });
+
+      // User logs out (calls clearAllLocalUserData)
+      clearAllLocalUserData(userA);
+
+      // Pending Nourish outbox is durably preserved for when User A logs back in
+      expect(getPendingNourishRecord(userA)).not.toBeNull();
+      expect(getPendingNourishRecord(userA)?.preferences?.dietaryPreference).toBe("vegetarian");
+    });
   });
 });

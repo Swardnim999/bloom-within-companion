@@ -30,7 +30,11 @@ import { clearLocalDailyLogs, clearPendingDailyLogs } from "@/lib/daily-log-stor
 import { clearLocalMoods } from "@/lib/mood-store";
 import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { clearConversationStore } from "@/lib/companion/conversation-store";
-import { clearLocalNourish, getNourishStorageKey } from "@/lib/nourish/nourish-store";
+import {
+  clearLocalNourish,
+  clearPendingNourish,
+  getNourishStorageKey,
+} from "@/lib/nourish/nourish-store";
 import { clearLocalMoveSessions, MOVE_SESSIONS_STORAGE_KEY } from "@/lib/move/move-session-store";
 import { getLastKnownUserId, clearLastKnownUserId, setCachedUserId } from "@/lib/session";
 
@@ -96,7 +100,11 @@ export function hasUnscopedProtectedUserData(currentUserId?: string | null): boo
     const validNourishKey = currentUserId ? getNourishStorageKey(currentUserId) : null;
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key && (key === "bloom.nourish.v1" || key.startsWith("bloom.nourish."))) {
+      if (
+        key &&
+        (key === "bloom.nourish.v1" ||
+          (key.startsWith("bloom.nourish.") && !key.includes(".pending_sync.")))
+      ) {
         if (key !== validNourishKey) {
           const val = window.localStorage.getItem(key);
           if (val && val.trim() && val.trim() !== "{}" && val.trim() !== "null") {
@@ -127,6 +135,7 @@ export function purgeAllUnsyncedAccountData(userId: string): void {
   clearPendingJournal(userId);
   clearJournalTombstones(userId);
   clearPendingDailyLogs(userId);
+  clearPendingNourish(userId);
 }
 
 /**
@@ -167,7 +176,11 @@ export function clearAllLocalUserData(targetUserId?: string | null): void {
       const keysToRemove: string[] = [];
       for (let i = 0; i < window.localStorage.length; i++) {
         const key = window.localStorage.key(i);
-        if (key && (key === "bloom.nourish.v1" || key.startsWith("bloom.nourish."))) {
+        if (
+          key &&
+          (key === "bloom.nourish.v1" ||
+            (key.startsWith("bloom.nourish.") && !key.includes(".pending_sync.")))
+        ) {
           keysToRemove.push(key);
         }
       }
