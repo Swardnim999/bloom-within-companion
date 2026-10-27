@@ -152,10 +152,12 @@ CREATE OR REPLACE TRIGGER update_daily_logs_updated_at
 CREATE TABLE IF NOT EXISTS public.journal_entries (
   id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  client_entry_id TEXT,
   mood TEXT,
   text TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT uq_journal_entries_user_client_entry_id UNIQUE (user_id, client_entry_id)
 );
 
 -- Permissions
@@ -185,6 +187,9 @@ CREATE POLICY "Users can delete their own journal entries"
 -- Indexes for journal_entries
 CREATE INDEX IF NOT EXISTS journal_entries_user_created_idx
   ON public.journal_entries (user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_journal_entries_user_created_id
+  ON public.journal_entries (user_id, created_at DESC, id DESC);
 
 -- Triggers for journal_entries
 CREATE OR REPLACE TRIGGER update_journal_entries_updated_at

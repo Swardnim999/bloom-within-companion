@@ -14,10 +14,19 @@
  * 4. RACE RESILIENT: Guards against rapid auth transitions or out-of-order cleanup events.
  */
 
-import { clearProfile, isOnboardingComplete } from "@/lib/profile-store";
-import { clearLocalSettings } from "@/lib/settings-store";
-import { clearLocalJournal } from "@/lib/journal-store";
-import { clearLocalDailyLogs } from "@/lib/daily-log-store";
+import {
+  clearProfile,
+  isOnboardingComplete,
+  clearPendingProfile,
+  clearPendingOnboarding,
+} from "@/lib/profile-store";
+import { clearLocalSettings, clearPendingSettings } from "@/lib/settings-store";
+import {
+  clearLocalJournal,
+  clearPendingJournal,
+  clearJournalTombstones,
+} from "@/lib/journal-store";
+import { clearLocalDailyLogs, clearPendingDailyLogs } from "@/lib/daily-log-store";
 import { clearLocalMoods } from "@/lib/mood-store";
 import { clearLocalSymptoms } from "@/lib/symptoms-store";
 import { clearConversationStore } from "@/lib/companion/conversation-store";
@@ -108,8 +117,24 @@ export function hasUnscopedProtectedUserData(currentUserId?: string | null): boo
 }
 
 /**
- * Centralized cleaner that resets all user-scoped and local-first data stores.
+ * Explicitly purges all durable pending outboxes and tombstones for an account.
+ * Intended for permanent account deletion, GDPR right-to-be-forgotten, and unit test cleanup.
+ */
+export function purgeAllUnsyncedAccountData(userId: string): void {
+  clearPendingProfile(userId);
+  clearPendingOnboarding(userId);
+  clearPendingSettings(userId);
+  clearPendingJournal(userId);
+  clearJournalTombstones(userId);
+  clearPendingDailyLogs(userId);
+}
+
+/**
+ * Centralized cleaner that resets all shared local-first data caches.
  * Protects against race conditions if targetUserId is specified and a new user session is already active.
+ *
+ * NOTE: Account-scoped pending outboxes (bloom.*.pending_sync.*) are intentionally preserved
+ * so that offline / unsynchronized edits are never destroyed on logout or session transition.
  */
 export function clearAllLocalUserData(targetUserId?: string | null): void {
   const activeUserId = getActiveStorageUserId();
@@ -121,16 +146,18 @@ export function clearAllLocalUserData(targetUserId?: string | null): void {
     return;
   }
 
+  const userToClear = targetUserId || activeUserId;
+
   // Clear all per-user stores using their existing clear functions
-  clearProfile();
-  clearLocalSettings();
-  clearLocalJournal();
-  clearLocalDailyLogs();
+  clearProfile(userToClear);
+  clearLocalSettings(userToClear);
+  clearLocalJournal(userToClear);
+  clearLocalDailyLogs(userToClear);
   clearLocalMoods();
   clearLocalSymptoms();
   clearLocalMoveSessions();
   clearConversationStore();
-  clearLocalNourish(targetUserId || activeUserId);
+  clearLocalNourish(userToClear);
   clearLastKnownUserId();
   setActiveStorageUserId(null);
 

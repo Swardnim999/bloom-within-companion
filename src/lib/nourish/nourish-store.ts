@@ -6,13 +6,10 @@ import {
   getLastKnownUserId,
   isNetworkError,
 } from "@/lib/session";
-import { saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
-import {
-  emitTelemetry,
-  bucketSupabaseLatency,
-  classifySupabaseFailure,
-} from "@/lib/telemetry";
+import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
+import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 import { normalizeDateKeyToISO } from "@/lib/companion/context";
+import type { Json } from "@/integrations/supabase/types";
 
 /**
  * Milestone N1 & N10: Foundational Local-First Nourish Store with Cloud Persistence
@@ -378,6 +375,149 @@ let isHydrating = false;
 let pendingPreferenceSync = false;
 const pendingPlanSyncs = new Set<string>();
 
+export const PENDING_NOURISH_KEY = (userId: string) => `bloom.nourish.pending_sync.${userId}.v1`;
+
+export type PendingNourishRecord = {
+  preferences?: NourishPreferences;
+  preferencesUpdatedAt?: number;
+  plansByDate?: Record<string, TodayNourishPlan>;
+  plansUpdatedAt?: Record<string, number>;
+  updatedAt: number;
+};
+
+export function getPendingNourishRecord(userId: string): PendingNourishRecord | null {
+  if (!userId) return null;
+  let raw: string | null = null;
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      raw = window.localStorage.getItem(PENDING_NOURISH_KEY(userId));
+    } catch {
+      raw = inMemoryFallback[PENDING_NOURISH_KEY(userId)] ?? null;
+    }
+  } else {
+    raw = inMemoryFallback[PENDING_NOURISH_KEY(userId)] ?? null;
+  }
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as PendingNourishRecord;
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingNourishRecord(userId: string, record: PendingNourishRecord): boolean {
+  if (!userId) return false;
+  const key = PENDING_NOURISH_KEY(userId);
+  const serialized = JSON.stringify(record);
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      window.localStorage.setItem(key, serialized);
+      inMemoryFallback[key] = serialized;
+      return true;
+    } catch (err) {
+      console.error("Failed to persist pending nourish record to localStorage:", err);
+      return false;
+    }
+  } else {
+    inMemoryFallback[key] = serialized;
+    return true;
+  }
+}
+
+export function clearPendingNourish(userId: string): void {
+  if (!userId) return;
+  const key = PENDING_NOURISH_KEY(userId);
+  delete inMemoryFallback[key];
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {}
+  }
+}
+
+export function recordPendingNourishPreferences(
+  userId: string,
+  prefs: NourishPreferences,
+  timestamp = Date.now(),
+): boolean {
+  const current = getPendingNourishRecord(userId) ?? { updatedAt: timestamp };
+  current.preferences = prefs;
+  current.preferencesUpdatedAt = timestamp;
+  current.updatedAt = timestamp;
+  return setPendingNourishRecord(userId, current);
+}
+
+export function clearPendingNourishPreferences(userId: string, maxTimestamp?: number): void {
+  const current = getPendingNourishRecord(userId);
+  if (!current) return;
+  if (
+    maxTimestamp !== undefined &&
+    current.preferencesUpdatedAt &&
+    current.preferencesUpdatedAt > maxTimestamp
+  ) {
+    // A newer preference edit occurred while save was in flight — keep it pending!
+    return;
+  }
+  delete current.preferences;
+  delete current.preferencesUpdatedAt;
+  if (!current.plansByDate || Object.keys(current.plansByDate).length === 0) {
+    clearPendingNourish(userId);
+  } else {
+    current.updatedAt = Date.now();
+    setPendingNourishRecord(userId, current);
+  }
+}
+
+export function hasPendingNourishPreferences(userId: string): boolean {
+  const rec = getPendingNourishRecord(userId);
+  return Boolean(rec?.preferences);
+}
+
+export function recordPendingNourishPlan(
+  userId: string,
+  dateISO: string,
+  plan: TodayNourishPlan,
+  timestamp = Date.now(),
+): boolean {
+  const current = getPendingNourishRecord(userId) ?? { updatedAt: timestamp };
+  if (!current.plansByDate) current.plansByDate = {};
+  if (!current.plansUpdatedAt) current.plansUpdatedAt = {};
+  current.plansByDate[dateISO] = plan;
+  current.plansUpdatedAt[dateISO] = timestamp;
+  current.updatedAt = timestamp;
+  return setPendingNourishRecord(userId, current);
+}
+
+export function clearPendingNourishPlan(
+  userId: string,
+  dateISO: string,
+  maxTimestamp?: number,
+): void {
+  const current = getPendingNourishRecord(userId);
+  if (!current || !current.plansByDate) return;
+  if (
+    maxTimestamp !== undefined &&
+    current.plansUpdatedAt?.[dateISO] &&
+    current.plansUpdatedAt[dateISO] > maxTimestamp
+  ) {
+    // A newer plan edit occurred while save was in flight — keep it pending!
+    return;
+  }
+  delete current.plansByDate[dateISO];
+  if (current.plansUpdatedAt) delete current.plansUpdatedAt[dateISO];
+  if (!current.preferences && Object.keys(current.plansByDate).length === 0) {
+    clearPendingNourish(userId);
+  } else {
+    current.updatedAt = Date.now();
+    setPendingNourishRecord(userId, current);
+  }
+}
+
+export function hasPendingNourishPlan(userId: string, dateISO: string): boolean {
+  const rec = getPendingNourishRecord(userId);
+  return Boolean(rec?.plansByDate?.[dateISO]);
+}
+
 export function isHydrationInProgress(): boolean {
   return isHydrating;
 }
@@ -402,7 +542,7 @@ function readStoreData(userId?: string | null): NourishStoreData {
     try {
       raw = window.localStorage.getItem(key);
     } catch {
-      raw = null;
+      raw = inMemoryFallback[key] ?? null;
     }
   } else {
     raw = inMemoryFallback[key] ?? null;
@@ -455,23 +595,26 @@ function readStoreData(userId?: string | null): NourishStoreData {
   }
 }
 
-function writeStoreData(data: NourishStoreData, userId?: string | null): void {
+function writeStoreData(data: NourishStoreData, userId?: string | null): boolean {
   const key = getNourishStorageKey(userId);
   const serialized = JSON.stringify(data);
-  inMemoryFallback[key] = serialized;
 
   if (typeof window !== "undefined" && window.localStorage) {
     try {
       window.localStorage.setItem(key, serialized);
+      inMemoryFallback[key] = serialized;
       window.dispatchEvent(new CustomEvent(NOURISH_EVENT, { detail: { key, userId } }));
       try {
         window.dispatchEvent(new StorageEvent("storage", { key }));
       } catch {
         /* ignore */
       }
-    } catch {
-      /* ignore storage quota errors */
+    } catch (err) {
+      console.error("Failed to write nourish data to localStorage:", err);
+      return false;
     }
+  } else {
+    inMemoryFallback[key] = serialized;
   }
 
   for (const listener of memoryListeners) {
@@ -481,6 +624,7 @@ function writeStoreData(data: NourishStoreData, userId?: string | null): void {
       /* ignore */
     }
   }
+  return true;
 }
 
 /* ─── Preferences API ────────────────────────────────────────────────────── */
@@ -493,10 +637,33 @@ export function setPreferences(
   preferences: NourishPreferences,
   userId?: string | null,
 ): NourishPreferences {
+  const previousStore = readStoreData(userId);
+  const previousPreferences = previousStore.preferences;
   const current = readStoreData(userId);
   const normalized = normalizeNourishPreferences(preferences);
   current.preferences = normalized;
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed(
+      "error",
+      "Storage quota exceeded. Unable to save nourish preferences.",
+    );
+    reportSaveFailure("nourish preferences", failure);
+    return previousPreferences;
+  }
+  const resolvedUserId = userId || getCachedUserId() || getLastKnownUserId();
+  if (resolvedUserId) {
+    const recorded = recordPendingNourishPreferences(resolvedUserId, normalized);
+    if (!recorded) {
+      writeStoreData(previousStore, userId);
+      const failure = saveFailed(
+        "error",
+        "Storage quota exceeded. Unable to queue nourish preferences.",
+      );
+      reportSaveFailure("nourish preferences", failure);
+      return previousPreferences;
+    }
+  }
   void upsertNourishPreferencesToCloud(normalized, userId);
   return normalized;
 }
@@ -505,6 +672,8 @@ export function updatePreferences(
   partial: Partial<NourishPreferences>,
   userId?: string | null,
 ): NourishPreferences {
+  const previousStore = readStoreData(userId);
+  const previousPreferences = previousStore.preferences;
   const current = readStoreData(userId);
   const merged: NourishPreferences = {
     ...current.preferences,
@@ -512,7 +681,28 @@ export function updatePreferences(
   };
   const normalized = normalizeNourishPreferences(merged);
   current.preferences = normalized;
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed(
+      "error",
+      "Storage quota exceeded. Unable to save nourish preferences.",
+    );
+    reportSaveFailure("nourish preferences", failure);
+    return previousPreferences;
+  }
+  const resolvedUserId = userId || getCachedUserId() || getLastKnownUserId();
+  if (resolvedUserId) {
+    const recorded = recordPendingNourishPreferences(resolvedUserId, normalized);
+    if (!recorded) {
+      writeStoreData(previousStore, userId);
+      const failure = saveFailed(
+        "error",
+        "Storage quota exceeded. Unable to queue nourish preferences.",
+      );
+      reportSaveFailure("nourish preferences", failure);
+      return previousPreferences;
+    }
+  }
   void upsertNourishPreferencesToCloud(normalized, userId);
   return normalized;
 }
@@ -520,7 +710,19 @@ export function updatePreferences(
 export function resetPreferences(userId?: string | null): void {
   const current = readStoreData(userId);
   current.preferences = { ...DEFAULT_NOURISH_PREFERENCES };
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed(
+      "error",
+      "Storage quota exceeded. Unable to reset nourish preferences.",
+    );
+    reportSaveFailure("nourish preferences", failure);
+    return;
+  }
+  const resolvedUserId = userId || getCachedUserId() || getLastKnownUserId();
+  if (resolvedUserId) {
+    recordPendingNourishPreferences(resolvedUserId, current.preferences);
+  }
   void upsertNourishPreferencesToCloud(current.preferences, userId);
 }
 
@@ -540,13 +742,23 @@ export function setTodayPlan(plan: TodayNourishPlan | null, userId?: string | nu
   if (!plan) {
     const today = todayKey();
     delete current.plansByDate[today];
-    writeStoreData(current, userId);
+    const written = writeStoreData(current, userId);
+    if (!written) {
+      const failure = saveFailed("error", "Storage quota exceeded. Unable to clear nourish plan.");
+      reportSaveFailure("nourish plan", failure);
+      return;
+    }
     void deleteNourishPlanFromCloud(today, userId);
   } else {
     const normalized = normalizeTodayPlan(plan, plan.date);
     if (normalized) {
       current.plansByDate[normalized.date] = normalized;
-      writeStoreData(current, userId);
+      const written = writeStoreData(current, userId);
+      if (!written) {
+        const failure = saveFailed("error", "Storage quota exceeded. Unable to save nourish plan.");
+        reportSaveFailure("nourish plan", failure);
+        return;
+      }
       void upsertNourishPlanToCloud(
         normalized,
         current.swaps.filter((s) => s.date === normalized.date),
@@ -581,7 +793,12 @@ export function updateMeal(
   };
 
   current.plansByDate[dateKeyStr] = updatedPlan;
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to update meal.");
+    reportSaveFailure("nourish meal", failure);
+    return existingPlan;
+  }
   void upsertNourishPlanToCloud(
     updatedPlan,
     current.swaps.filter((s) => s.date === dateKeyStr),
@@ -594,7 +811,12 @@ export function clearTodayPlan(dateKeyParam?: string, userId?: string | null): v
   const dateKeyStr = dateKeyParam ?? todayKey();
   const current = readStoreData(userId);
   delete current.plansByDate[dateKeyStr];
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to clear nourish plan.");
+    reportSaveFailure("nourish plan", failure);
+    return;
+  }
   void deleteNourishPlanFromCloud(dateKeyStr, userId);
 }
 
@@ -638,7 +860,12 @@ export function recordMealSwap(
   };
   current.plansByDate[dateKeyStr] = updatedPlan;
 
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to record meal swap.");
+    reportSaveFailure("meal swap", failure);
+    throw new Error("Storage quota exceeded. Unable to record meal swap.");
+  }
   void upsertNourishPlanToCloud(
     updatedPlan,
     current.swaps.filter((s) => s.date === dateKeyStr),
@@ -662,7 +889,12 @@ export function clearMealSwaps(dateKeyParam?: string, userId?: string | null): v
   } else {
     current.swaps = [];
   }
-  writeStoreData(current, userId);
+  const written = writeStoreData(current, userId);
+  if (!written) {
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to clear meal swaps.");
+    reportSaveFailure("meal swap", failure);
+    return;
+  }
   if (dateKeyParam && current.plansByDate[dateKeyParam]) {
     void upsertNourishPlanToCloud(
       current.plansByDate[dateKeyParam],
@@ -736,13 +968,23 @@ export async function upsertNourishPreferencesToCloud(
   preferences?: NourishPreferences,
   targetUserId?: string | null,
 ): Promise<SaveResult> {
-  const userId = targetUserId || (await getCurrentUserId()) || getCachedUserId();
-  if (!userId) {
+  const activeUserId = (await getCurrentUserId()) || getCachedUserId();
+  if (!activeUserId) {
     return saveFailed("auth", "Authentication required");
   }
+  if (targetUserId && targetUserId !== activeUserId) {
+    return saveFailed("auth", "User session changed during sync");
+  }
+  const userId = targetUserId || activeUserId;
 
   const prefs = preferences ? normalizeNourishPreferences(preferences) : getPreferences(userId);
   pendingPreferenceSync = true;
+  const timestamp = Date.now();
+  const recorded = recordPendingNourishPreferences(userId, prefs, timestamp);
+  if (!recorded) {
+    pendingPreferenceSync = false;
+    return saveFailed("error", "Storage quota exceeded. Unable to save nourish preferences.");
+  }
   const startTime = Date.now();
 
   try {
@@ -778,6 +1020,8 @@ export async function upsertNourishPreferencesToCloud(
         : saveFailed("error", error.message);
     }
 
+    clearPendingNourishPreferences(userId, timestamp);
+
     emitTelemetry({
       event: "supabase_sync",
       operation: "nourish_preferences",
@@ -810,10 +1054,14 @@ export async function upsertNourishPlanToCloud(
   swaps: MealSwap[] = [],
   targetUserId?: string | null,
 ): Promise<SaveResult> {
-  const userId = targetUserId || (await getCurrentUserId()) || getCachedUserId();
-  if (!userId) {
+  const activeUserId = (await getCurrentUserId()) || getCachedUserId();
+  if (!activeUserId) {
     return saveFailed("auth", "Authentication required");
   }
+  if (targetUserId && targetUserId !== activeUserId) {
+    return saveFailed("auth", "User session changed during sync");
+  }
+  const userId = targetUserId || activeUserId;
 
   const normalizedPlan = normalizeTodayPlan(plan, plan.date);
   if (!normalizedPlan) {
@@ -825,6 +1073,12 @@ export async function upsertNourishPlanToCloud(
     return saveFailed("error", "Invalid plan date");
   }
   pendingPlanSyncs.add(dateISO);
+  const timestamp = Date.now();
+  const recorded = recordPendingNourishPlan(userId, dateISO, normalizedPlan, timestamp);
+  if (!recorded) {
+    pendingPlanSyncs.delete(dateISO);
+    return saveFailed("error", "Storage quota exceeded. Unable to save meal plan.");
+  }
   const startTime = Date.now();
 
   try {
@@ -832,11 +1086,11 @@ export async function upsertNourishPlanToCloud(
       {
         user_id: userId,
         plan_date: dateISO,
-        breakfast: normalizedPlan.breakfast ? (normalizedPlan.breakfast as any) : null,
-        lunch: normalizedPlan.lunch ? (normalizedPlan.lunch as any) : null,
-        snack: normalizedPlan.snack ? (normalizedPlan.snack as any) : null,
-        dinner: normalizedPlan.dinner ? (normalizedPlan.dinner as any) : null,
-        swaps: swaps.map((s) => normalizeMealSwap(s)).filter(Boolean) as any,
+        breakfast: (normalizedPlan.breakfast as unknown as Json) ?? null,
+        lunch: (normalizedPlan.lunch as unknown as Json) ?? null,
+        snack: (normalizedPlan.snack as unknown as Json) ?? null,
+        dinner: (normalizedPlan.dinner as unknown as Json) ?? null,
+        swaps: swaps.map((s) => normalizeMealSwap(s)).filter(Boolean) as unknown as Json,
       },
       { onConflict: "user_id,plan_date" },
     );
@@ -858,6 +1112,8 @@ export async function upsertNourishPlanToCloud(
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", error.message);
     }
+
+    clearPendingNourishPlan(userId, dateISO, timestamp);
 
     emitTelemetry({
       event: "supabase_sync",
@@ -901,6 +1157,7 @@ export async function deleteNourishPlanFromCloud(
     return saveFailed("error", "Invalid plan date");
   }
   pendingPlanSyncs.add(dateISO);
+  clearPendingNourishPlan(userId, dateISO);
   const startTime = Date.now();
 
   try {
@@ -952,6 +1209,54 @@ export async function deleteNourishPlanFromCloud(
       : saveFailed("error", err instanceof Error ? err.message : "Unknown error");
   } finally {
     pendingPlanSyncs.delete(dateISO);
+  }
+}
+
+let isSyncingNourish = false;
+
+/**
+ * Asynchronously synchronizes any pending local Nourish preferences or plans to Supabase.
+ * Single-flight protected and race-safe.
+ */
+export async function syncPendingNourishToCloud(targetUserId?: string): Promise<SaveResult> {
+  if (isSyncingNourish) return saveOk;
+  isSyncingNourish = true;
+  try {
+    const userId = targetUserId || (await getCurrentUserId()) || getCachedUserId();
+    if (!userId) return saveOk;
+
+    // In-flight race guard
+    const activeId = await getCurrentUserId();
+    if (activeId !== userId) return saveOk;
+
+    const pending = getPendingNourishRecord(userId);
+    if (!pending) return saveOk;
+
+    let lastResult: SaveResult = saveOk;
+
+    // Sync preferences
+    if (pending.preferences) {
+      lastResult = await upsertNourishPreferencesToCloud(pending.preferences, userId);
+    }
+
+    // Sync pending plans
+    if (pending.plansByDate) {
+      for (const [dateISO, plan] of Object.entries(pending.plansByDate)) {
+        const currentActive = await getCurrentUserId();
+        if (currentActive !== userId) break;
+
+        const store = readStoreData(userId);
+        const swapsForDate = store.swaps.filter((s) => s.date === dateISO);
+        const planResult = await upsertNourishPlanToCloud(plan, swapsForDate, userId);
+        if (!planResult.ok) {
+          lastResult = planResult;
+        }
+      }
+    }
+
+    return lastResult;
+  } finally {
+    isSyncingNourish = false;
   }
 }
 
@@ -1038,7 +1343,10 @@ export async function hydrateNourishFromCloud(): Promise<void> {
     const currentStore = readStoreData(userId);
 
     // Merge preferences:
-    if (!pendingPreferenceSync && prefRow) {
+    const isPrefPending = pendingPreferenceSync || hasPendingNourishPreferences(userId);
+    if (isPrefPending) {
+      void syncPendingNourishToCloud(userId);
+    } else if (prefRow) {
       currentStore.preferences = normalizeNourishPreferences({
         dietaryPreference: prefRow.dietary_preference,
         cuisines: prefRow.cuisines,
@@ -1054,7 +1362,10 @@ export async function hydrateNourishFromCloud(): Promise<void> {
     if (planRows && Array.isArray(planRows)) {
       for (const row of planRows) {
         const rowDateISO = row.plan_date;
-        if (pendingPlanSyncs.has(rowDateISO)) continue;
+        if (pendingPlanSyncs.has(rowDateISO) || hasPendingNourishPlan(userId, rowDateISO)) {
+          void syncPendingNourishToCloud(userId);
+          continue;
+        }
 
         const normalizedPlan = normalizeTodayPlan(
           {
@@ -1098,6 +1409,8 @@ export async function hydrateNourishFromCloud(): Promise<void> {
 export function clearLocalNourish(userId?: string | null): void {
   pendingPreferenceSync = false;
   pendingPlanSyncs.clear();
+  // Note: Account-scoped pending outbox (bloom.nourish.pending_sync.*) is preserved
+  // so unsynced preferences/plans synchronize when the user logs back in.
   const key = getNourishStorageKey(userId);
   delete inMemoryFallback[key];
 

@@ -20,6 +20,142 @@ const KEY = "bloom-onboarding";
 const DONE_KEY = "bloom-onboarding-complete";
 const EVENT = "bloom-profile-updated";
 
+export const PENDING_PROFILE_KEY = (userId: string) => `bloom.profile.pending_sync.${userId}.v1`;
+export const PENDING_ONBOARDING_KEY = (userId: string) =>
+  `bloom.profile.pending_onboarding.${userId}.v1`;
+
+type SerializedProfile = {
+  name: string;
+  dob?: string;
+  lastPeriod?: string;
+  cycleLength?: string;
+  periodLength?: string;
+  goals: string[];
+  reminders?: "yes" | "not-now";
+};
+
+type PendingProfileRecord = {
+  profile: SerializedProfile;
+  updatedAt: number;
+};
+
+export function getPendingProfile(userId: string): Profile | null {
+  if (typeof window === "undefined" || !userId) return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_PROFILE_KEY(userId));
+    if (!raw) return null;
+    const rec = JSON.parse(raw) as PendingProfileRecord;
+    if (!rec || !rec.profile) return null;
+    const p = rec.profile;
+    return {
+      name: p.name ?? "",
+      dob: p.dob ? new Date(p.dob) : undefined,
+      lastPeriod: p.lastPeriod ? new Date(p.lastPeriod) : undefined,
+      cycleLength: p.cycleLength,
+      periodLength: p.periodLength,
+      goals: p.goals ?? [],
+      reminders: p.reminders,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingProfile(userId: string, p: Profile, timestamp = Date.now()): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    const serialized: SerializedProfile = {
+      name: p.name ?? "",
+      dob: p.dob ? p.dob.toISOString() : undefined,
+      lastPeriod: p.lastPeriod ? p.lastPeriod.toISOString() : undefined,
+      cycleLength: p.cycleLength,
+      periodLength: p.periodLength,
+      goals: p.goals ?? [],
+      reminders: p.reminders,
+    };
+    const rec: PendingProfileRecord = {
+      profile: serialized,
+      updatedAt: timestamp,
+    };
+    window.localStorage.setItem(PENDING_PROFILE_KEY(userId), JSON.stringify(rec));
+    return true;
+  } catch (err) {
+    console.error("Failed to persist pending profile to localStorage:", err);
+    return false;
+  }
+}
+
+export function clearPendingProfile(userId: string, maxTimestamp?: number): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    if (maxTimestamp !== undefined) {
+      const raw = window.localStorage.getItem(PENDING_PROFILE_KEY(userId));
+      if (raw) {
+        const rec = JSON.parse(raw) as PendingProfileRecord;
+        if (rec && rec.updatedAt > maxTimestamp) {
+          // A newer edit occurred while this save was in flight — keep it pending!
+          return;
+        }
+      }
+    }
+    window.localStorage.removeItem(PENDING_PROFILE_KEY(userId));
+  } catch {}
+}
+
+export function hasPendingProfile(userId: string): boolean {
+  return getPendingProfile(userId) !== null;
+}
+
+export function getPendingOnboarding(userId: string): boolean | null {
+  if (typeof window === "undefined" || !userId) return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_ONBOARDING_KEY(userId));
+    if (!raw) return null;
+    const rec = JSON.parse(raw);
+    return typeof rec.value === "boolean" ? rec.value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingOnboarding(
+  userId: string,
+  value: boolean,
+  timestamp = Date.now(),
+): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    window.localStorage.setItem(
+      PENDING_ONBOARDING_KEY(userId),
+      JSON.stringify({ value, updatedAt: timestamp }),
+    );
+    return true;
+  } catch (err) {
+    console.error("Failed to persist pending onboarding to localStorage:", err);
+    return false;
+  }
+}
+
+export function clearPendingOnboarding(userId: string, maxTimestamp?: number): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    if (maxTimestamp !== undefined) {
+      const raw = window.localStorage.getItem(PENDING_ONBOARDING_KEY(userId));
+      if (raw) {
+        const rec = JSON.parse(raw);
+        if (rec && rec.updatedAt > maxTimestamp) {
+          return;
+        }
+      }
+    }
+    window.localStorage.removeItem(PENDING_ONBOARDING_KEY(userId));
+  } catch {}
+}
+
+export function hasPendingOnboarding(userId: string): boolean {
+  return getPendingOnboarding(userId) !== null;
+}
+
 export function isOnboardingComplete(): boolean {
   if (typeof window === "undefined") return false;
   try {
@@ -31,11 +167,36 @@ export function isOnboardingComplete(): boolean {
 
 export async function markOnboardingComplete(): Promise<SaveResult> {
   if (typeof window === "undefined") return saveOk;
+  const userId = await currentUserId();
+  const timestamp = Date.now();
+  if (userId) {
+    const pendingRecorded = setPendingOnboarding(userId, true, timestamp);
+    if (!pendingRecorded) {
+      const failure = saveFailed(
+        "error",
+        "Storage quota exceeded. Unable to save onboarding state.",
+      );
+      reportSaveFailure("onboarding", failure);
+      return failure;
+    }
+  }
   try {
     window.localStorage.setItem(DONE_KEY, "1");
     window.dispatchEvent(new Event(EVENT));
-  } catch {}
-  return pushOnboardingCompleteToCloud(true);
+  } catch (err) {
+    console.error("Failed to persist onboarding complete to localStorage:", err);
+    if (userId) clearPendingOnboarding(userId, timestamp);
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to save onboarding state.");
+    reportSaveFailure("onboarding", failure);
+    return failure;
+  }
+  const result = await pushOnboardingCompleteToCloud(true, userId ?? undefined);
+  if (result.ok && userId) {
+    clearPendingOnboarding(userId, timestamp);
+  } else if (!result.ok) {
+    reportSaveFailure("onboarding", result);
+  }
+  return result;
 }
 
 export function clearOnboardingComplete() {
@@ -145,8 +306,8 @@ export function readProfile(): Profile {
   return readRaw() ?? { name: "", goals: [] };
 }
 
-function writeLocal(p: Profile) {
-  if (typeof window === "undefined") return;
+function writeLocal(p: Profile): boolean {
+  if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(
       KEY,
@@ -157,7 +318,11 @@ function writeLocal(p: Profile) {
       }),
     );
     window.dispatchEvent(new Event(EVENT));
-  } catch {}
+    return true;
+  } catch (err) {
+    console.error("Failed to write profile to localStorage:", err);
+    return false;
+  }
 }
 
 /**
@@ -166,14 +331,36 @@ function writeLocal(p: Profile) {
  * away when the returned result is ok.
  */
 export async function saveProfile(p: Profile): Promise<SaveResult> {
-  writeLocal(p);
-  const result = await pushProfileToCloud(p);
-  if (!result.ok) reportSaveFailure("profile", result);
+  const previous = readProfile();
+  const written = writeLocal(p);
+  if (!written) {
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to save profile.");
+    reportSaveFailure("profile", failure);
+    return failure;
+  }
+
+  const userId = await currentUserId();
+  const timestamp = Date.now();
+  if (userId) {
+    const pendingRecorded = setPendingProfile(userId, p, timestamp);
+    if (!pendingRecorded) {
+      writeLocal(previous);
+      const failure = saveFailed("error", "Storage quota exceeded. Unable to queue profile.");
+      reportSaveFailure("profile", failure);
+      return failure;
+    }
+  }
+  const result = await pushProfileToCloud(p, userId ?? undefined);
+  if (result.ok) {
+    if (userId) clearPendingProfile(userId, timestamp);
+  } else {
+    reportSaveFailure("profile", result);
+  }
   return result;
 }
 
-export function clearProfile() {
-  // Local cache only — cloud profile persists across sessions.
+export function clearProfile(userId?: string | null) {
+  // Local cache only — cloud profile and account-scoped pending outboxes persist across sessions.
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(KEY);
@@ -198,11 +385,11 @@ function fromDateOnly(s: string | null): Date | undefined {
   return new Date(y, m - 1, d);
 }
 
-export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
+export async function pushProfileToCloud(p: Profile, targetUserId?: string): Promise<SaveResult> {
   const startTime = Date.now();
   try {
-    const userId = await currentUserId();
-    if (!userId) {
+    const activeUserId = await currentUserId();
+    if (!activeUserId) {
       emitTelemetry({
         event: "supabase_sync",
         operation: "profile",
@@ -213,6 +400,10 @@ export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
       });
       return noUserFailure();
     }
+    if (targetUserId && targetUserId !== activeUserId) {
+      return saveFailed("auth", "User session changed during sync");
+    }
+    const userId = targetUserId || activeUserId;
     const { error } = await supabase.from("profiles").upsert(
       {
         user_id: userId,
@@ -269,11 +460,14 @@ export async function pushProfileToCloud(p: Profile): Promise<SaveResult> {
   }
 }
 
-export async function pushOnboardingCompleteToCloud(value: boolean): Promise<SaveResult> {
+export async function pushOnboardingCompleteToCloud(
+  value: boolean,
+  targetUserId?: string,
+): Promise<SaveResult> {
   const startTime = Date.now();
   try {
-    const userId = await currentUserId();
-    if (!userId) {
+    const activeUserId = await currentUserId();
+    if (!activeUserId) {
       emitTelemetry({
         event: "supabase_sync",
         operation: "profile",
@@ -284,6 +478,10 @@ export async function pushOnboardingCompleteToCloud(value: boolean): Promise<Sav
       });
       return noUserFailure();
     }
+    if (targetUserId && targetUserId !== activeUserId) {
+      return saveFailed("auth", "User session changed during sync");
+    }
+    const userId = targetUserId || activeUserId;
     const { error } = await supabase
       .from("profiles")
       .upsert({ user_id: userId, onboarding_complete: value }, { onConflict: "user_id" });
@@ -330,9 +528,62 @@ export async function pushOnboardingCompleteToCloud(value: boolean): Promise<Sav
   }
 }
 
+let isSyncingProfile = false;
+
+/**
+ * Asynchronously synchronizes any pending local profile or onboarding changes to Supabase.
+ * Single-flight protected and race-safe.
+ */
+export async function syncPendingProfileToCloud(targetUserId?: string): Promise<SaveResult> {
+  if (isSyncingProfile) return saveOk;
+  isSyncingProfile = true;
+  try {
+    const userId = targetUserId || (await currentUserId());
+    if (!userId) return saveOk;
+
+    // In-flight race guard
+    const activeId = await currentUserId();
+    if (activeId !== userId) return saveOk;
+
+    const pending = getPendingProfile(userId);
+    let profileResult: SaveResult = saveOk;
+    if (pending) {
+      const pendingRaw = window.localStorage.getItem(PENDING_PROFILE_KEY(userId));
+      const recordTimestamp = pendingRaw
+        ? (JSON.parse(pendingRaw) as PendingProfileRecord)?.updatedAt
+        : undefined;
+      profileResult = await pushProfileToCloud(pending, userId);
+      if (profileResult.ok) {
+        clearPendingProfile(userId, recordTimestamp);
+      }
+    }
+
+    const pendingOnboarding = getPendingOnboarding(userId);
+    if (pendingOnboarding !== null) {
+      const pendingOnboardingRaw = window.localStorage.getItem(PENDING_ONBOARDING_KEY(userId));
+      const onboardingTimestamp = pendingOnboardingRaw
+        ? JSON.parse(pendingOnboardingRaw)?.updatedAt
+        : undefined;
+      const onboardingResult = await pushOnboardingCompleteToCloud(pendingOnboarding, userId);
+      if (onboardingResult.ok) {
+        clearPendingOnboarding(userId, onboardingTimestamp);
+      }
+    }
+
+    return profileResult;
+  } finally {
+    isSyncingProfile = false;
+  }
+}
+
 /**
  * Pull the signed-in user's profile from Supabase, hydrate localStorage,
  * and return whether onboarding has been completed in the cloud.
+ *
+ * Conflict-Safe Guarantees:
+ * - If local pending changes exist for this user, cloud data will NEVER overwrite them.
+ * - Triggers an asynchronous push of pending changes instead of clobbering.
+ * - Failed reads never wipe or corrupt existing valid local state.
  */
 export async function hydrateProfileFromCloud(): Promise<{
   found: boolean;
@@ -380,23 +631,39 @@ export async function hydrateProfileFromCloud(): Promise<{
     const currentId = await currentUserId();
     if (currentId !== userId) return { found: false, onboardingComplete: false };
 
-    const profile: Profile = {
-      name: data.name ?? "",
-      dob: fromDateOnly(data.dob),
-      lastPeriod: fromDateOnly(data.last_period),
-      cycleLength: data.cycle_length ?? undefined,
-      periodLength: data.period_length ?? undefined,
-      goals: data.goals ?? [],
-      reminders: (data.reminders as "yes" | "not-now" | null) ?? undefined,
-    };
-    writeLocal(profile);
-    if (data.onboarding_complete) {
-      window.localStorage.setItem(DONE_KEY, "1");
+    // Conflict-safe reconciliation:
+    // If user has pending local edits, DO NOT replace them with stale cloud data.
+    const isProfilePending = hasPendingProfile(userId);
+    if (isProfilePending) {
+      void syncPendingProfileToCloud(userId);
     } else {
-      window.localStorage.removeItem(DONE_KEY);
+      const profile: Profile = {
+        name: data.name ?? "",
+        dob: fromDateOnly(data.dob),
+        lastPeriod: fromDateOnly(data.last_period),
+        cycleLength: data.cycle_length ?? undefined,
+        periodLength: data.period_length ?? undefined,
+        goals: data.goals ?? [],
+        reminders: (data.reminders as "yes" | "not-now" | null) ?? undefined,
+      };
+      writeLocal(profile);
+    }
+
+    const isOnboardingPending = hasPendingOnboarding(userId);
+    if (isOnboardingPending) {
+      void syncPendingProfileToCloud(userId);
+    } else {
+      if (data.onboarding_complete) {
+        window.localStorage.setItem(DONE_KEY, "1");
+      } else {
+        window.localStorage.removeItem(DONE_KEY);
+      }
     }
     window.dispatchEvent(new Event(EVENT));
-    return { found: true, onboardingComplete: !!data.onboarding_complete };
+    return {
+      found: true,
+      onboardingComplete: isOnboardingPending ? isOnboardingComplete() : !!data.onboarding_complete,
+    };
   } catch (e) {
     const durationMs = Date.now() - startTime;
     emitTelemetry({

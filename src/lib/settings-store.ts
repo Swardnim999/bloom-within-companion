@@ -72,10 +72,16 @@ function readLocal(): BloomSettings {
   }
 }
 
-function writeLocal(settings: BloomSettings) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: settings }));
+function writeLocal(settings: BloomSettings): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    window.dispatchEvent(new CustomEvent(EVENT, { detail: settings }));
+    return true;
+  } catch (err) {
+    console.error("Failed to write settings to localStorage:", err);
+    return false;
+  }
 }
 
 export function getSettings(): BloomSettings {
@@ -101,9 +107,75 @@ async function noUserFailure(): Promise<SaveResult> {
     : saveFailed("auth", "Not signed in");
 }
 
+export const PENDING_SETTINGS_KEY = (userId: string) => `bloom.settings.pending_sync.${userId}.v1`;
+
+type PendingSettingsRecord = {
+  settings: BloomSettings;
+  updatedAt: number;
+};
+
+export function getPendingSettings(userId: string): BloomSettings | null {
+  if (typeof window === "undefined" || !userId) return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_SETTINGS_KEY(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingSettingsRecord;
+    return parsed?.settings ? normalizeSettings(parsed.settings) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingSettings(
+  userId: string,
+  settings: BloomSettings,
+  timestamp = Date.now(),
+): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    const record: PendingSettingsRecord = {
+      settings: normalizeSettings(settings),
+      updatedAt: timestamp,
+    };
+    window.localStorage.setItem(PENDING_SETTINGS_KEY(userId), JSON.stringify(record));
+    return true;
+  } catch (err) {
+    console.error("Failed to persist pending settings to localStorage:", err);
+    return false;
+  }
+}
+
+export function clearPendingSettings(userId: string, maxTimestamp?: number): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    if (maxTimestamp !== undefined) {
+      const raw = window.localStorage.getItem(PENDING_SETTINGS_KEY(userId));
+      if (raw) {
+        const parsed = JSON.parse(raw) as PendingSettingsRecord;
+        if (parsed && parsed.updatedAt > maxTimestamp) {
+          // A newer edit occurred while save was in flight — keep it pending!
+          return;
+        }
+      }
+    }
+    window.localStorage.removeItem(PENDING_SETTINGS_KEY(userId));
+  } catch {}
+}
+
+export function hasPendingSettings(userId: string): boolean {
+  return getPendingSettings(userId) !== null;
+}
+
 export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
+  const previous = readLocal();
   const normalized = normalizeSettings(next);
-  writeLocal(normalized);
+  const written = writeLocal(normalized);
+  if (!written) {
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to save settings.");
+    reportSaveFailure("settings", failure);
+    return failure;
+  }
+
   const userId = await currentUserId();
   if (!userId) {
     emitTelemetry({
@@ -118,8 +190,24 @@ export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
     if (!result.ok) reportSaveFailure("settings", result);
     return result;
   }
+
+  // Persist pending settings durably so it survives offline/reload
+  const timestamp = Date.now();
+  const recorded = setPendingSettings(userId, normalized, timestamp);
+  if (!recorded) {
+    writeLocal(previous);
+    const failure = saveFailed("error", "Storage quota exceeded. Unable to queue settings.");
+    reportSaveFailure("settings", failure);
+    return failure;
+  }
+
   const startTime = Date.now();
   try {
+    const activeUserId = await currentUserId();
+    if (activeUserId !== userId) {
+      return saveFailed("auth", "User session changed during sync");
+    }
+
     const { error } = await supabase
       .from("profiles")
       .update({ settings: normalized })
@@ -143,6 +231,9 @@ export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
       reportSaveFailure("settings", result);
       return result;
     }
+
+    // Success: clear pending settings if not overwritten by newer edit
+    clearPendingSettings(userId, timestamp);
 
     emitTelemetry({
       event: "supabase_sync",
@@ -171,6 +262,54 @@ export async function saveSettings(next: BloomSettings): Promise<SaveResult> {
   }
 }
 
+let isSyncingSettings = false;
+
+/**
+ * Asynchronously synchronizes any pending local settings changes to Supabase.
+ * Single-flight protected and race-safe.
+ */
+export async function syncPendingSettingsToCloud(targetUserId?: string): Promise<SaveResult> {
+  if (isSyncingSettings) return saveOk;
+  isSyncingSettings = true;
+  try {
+    const userId = targetUserId || (await currentUserId());
+    if (!userId) return saveOk;
+
+    // In-flight race guard
+    const activeId = await currentUserId();
+    if (activeId !== userId) return saveOk;
+
+    const pending = getPendingSettings(userId);
+    if (!pending) return saveOk;
+
+    const raw = window.localStorage.getItem(PENDING_SETTINGS_KEY(userId));
+    const timestamp = raw ? (JSON.parse(raw) as PendingSettingsRecord)?.updatedAt : undefined;
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({ settings: pending })
+      .eq("user_id", userId);
+
+    if (error) {
+      return isNetworkError(error)
+        ? saveFailed("offline", "You're offline")
+        : saveFailed("error", error.message);
+    }
+
+    clearPendingSettings(userId, timestamp);
+    return saveOk;
+  } finally {
+    isSyncingSettings = false;
+  }
+}
+
+/**
+ * Hydrates settings from Supabase into local storage.
+ *
+ * Conflict-Safe Guarantees:
+ * - If local pending settings exist, cloud settings will NEVER overwrite them.
+ * - Triggers an asynchronous push of pending settings instead of clobbering.
+ */
 export async function hydrateSettingsFromCloud(): Promise<void> {
   const userId = await currentUserId();
   if (!userId) return;
@@ -211,6 +350,13 @@ export async function hydrateSettingsFromCloud(): Promise<void> {
     const currentId = await currentUserId();
     if (currentId !== userId) return;
 
+    // Conflict-safe reconciliation:
+    // If pending local settings exist, do NOT overwrite with stale cloud settings.
+    if (hasPendingSettings(userId)) {
+      void syncPendingSettingsToCloud(userId);
+      return;
+    }
+
     writeLocal(normalizeSettings(data.settings));
   } catch (error) {
     const durationMs = Date.now() - startTime;
@@ -225,7 +371,7 @@ export async function hydrateSettingsFromCloud(): Promise<void> {
   }
 }
 
-export function clearLocalSettings() {
+export function clearLocalSettings(userId?: string | null) {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(STORAGE_KEY);
   window.dispatchEvent(new CustomEvent(EVENT, { detail: DEFAULT_SETTINGS }));

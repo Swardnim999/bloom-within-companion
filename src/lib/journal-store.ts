@@ -7,25 +7,150 @@ import {
   type SaveFailure,
   type SaveResult,
 } from "@/lib/save-feedback";
-import {
-  getCurrentUserId,
-  getCachedUserId,
-  getSessionState,
-  isNetworkError,
-} from "@/lib/session";
+import { getCurrentUserId, getCachedUserId, getSessionState, isNetworkError } from "@/lib/session";
 import { emitJournalSaved } from "@/lib/companion/events";
 import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 export type JournalEntry = {
   id: string;
+  clientEntryId?: string;
   createdAt: number;
   dateLabel: string;
   mood: string | null;
   text: string;
+  syncedAt?: number;
 };
 
 const STORAGE_KEY = "bloom.journal.entries.v1";
 const EVENT = "bloom-journal-change";
+
+export const PENDING_JOURNAL_KEY = (userId: string) => `bloom.journal.pending_sync.${userId}.v1`;
+export const JOURNAL_TOMBSTONES_KEY = (userId: string) => `bloom.journal.tombstones.${userId}.v1`;
+
+export type PendingJournalEntry = {
+  clientEntryId: string;
+  localId: string;
+  mood: string | null;
+  text: string;
+  createdAt: number;
+};
+
+export type JournalTombstone = {
+  id: string;
+  clientEntryId?: string;
+  deletedAt: number;
+};
+
+export function getPendingJournalEntries(userId: string): PendingJournalEntry[] {
+  if (typeof window === "undefined" || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_JOURNAL_KEY(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setPendingJournalEntries(userId: string, entries: PendingJournalEntry[]): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    if (entries.length === 0) {
+      window.localStorage.removeItem(PENDING_JOURNAL_KEY(userId));
+    } else {
+      window.localStorage.setItem(PENDING_JOURNAL_KEY(userId), JSON.stringify(entries));
+    }
+    return true;
+  } catch (err) {
+    console.error("Failed to persist pending journal entries to localStorage:", err);
+    return false;
+  }
+}
+
+export function recordPendingJournalEntry(userId: string, entry: PendingJournalEntry): boolean {
+  const existing = getPendingJournalEntries(userId);
+  const filtered = existing.filter((e) => e.clientEntryId !== entry.clientEntryId);
+  return setPendingJournalEntries(userId, [...filtered, entry]);
+}
+
+export function removePendingJournalEntry(userId: string, clientEntryId: string): void {
+  const existing = getPendingJournalEntries(userId);
+  const filtered = existing.filter(
+    (e) => e.clientEntryId !== clientEntryId && e.localId !== clientEntryId,
+  );
+  setPendingJournalEntries(userId, filtered);
+}
+
+export function clearPendingJournal(userId: string): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.removeItem(PENDING_JOURNAL_KEY(userId));
+  } catch {}
+}
+
+export function getJournalTombstones(userId: string): JournalTombstone[] {
+  if (typeof window === "undefined" || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(JOURNAL_TOMBSTONES_KEY(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setJournalTombstones(userId: string, tombstones: JournalTombstone[]): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    if (tombstones.length === 0) {
+      window.localStorage.removeItem(JOURNAL_TOMBSTONES_KEY(userId));
+    } else {
+      window.localStorage.setItem(JOURNAL_TOMBSTONES_KEY(userId), JSON.stringify(tombstones));
+    }
+    return true;
+  } catch (err) {
+    console.error("Failed to persist journal tombstones to localStorage:", err);
+    return false;
+  }
+}
+
+export function recordJournalTombstone(userId: string, tombstone: JournalTombstone): boolean {
+  const existing = getJournalTombstones(userId);
+  const filtered = existing.filter(
+    (t) =>
+      t.id !== tombstone.id &&
+      (!tombstone.clientEntryId || t.clientEntryId !== tombstone.clientEntryId),
+  );
+  return setJournalTombstones(userId, [...filtered, tombstone]);
+}
+
+export function removeJournalTombstone(userId: string, id: string, clientEntryId?: string): void {
+  const existing = getJournalTombstones(userId);
+  const filtered = existing.filter(
+    (t) => t.id !== id && (!clientEntryId || t.clientEntryId !== clientEntryId),
+  );
+  setJournalTombstones(userId, filtered);
+}
+
+export function clearJournalTombstones(userId: string): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.removeItem(JOURNAL_TOMBSTONES_KEY(userId));
+  } catch {}
+}
+
+export function isJournalTombstoned(
+  userId: string,
+  id: string,
+  clientEntryId?: string | null,
+): boolean {
+  const tombstones = getJournalTombstones(userId);
+  return tombstones.some(
+    (t) => t.id === id || (Boolean(clientEntryId) && t.clientEntryId === clientEntryId),
+  );
+}
 
 function formatShortDate(ts: number) {
   return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -53,14 +178,16 @@ function readLocal(): JournalEntry[] {
   }
 }
 
-function writeLocal(entries: JournalEntry[]) {
-  if (typeof window === "undefined") return;
+function writeLocal(entries: JournalEntry[]): boolean {
+  if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-  } catch {
-    /* ignore */
+    window.dispatchEvent(new CustomEvent(EVENT, { detail: entries }));
+    return true;
+  } catch (err) {
+    console.error("Failed to write journal entries to localStorage:", err);
+    return false;
   }
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: entries }));
 }
 
 export function getEntries(): JournalEntry[] {
@@ -82,6 +209,7 @@ async function noUserFailure(): Promise<SaveFailure> {
 
 function fromRow(row: {
   id: string;
+  client_entry_id?: string | null;
   mood: string | null;
   text: string;
   created_at: string;
@@ -89,10 +217,12 @@ function fromRow(row: {
   const ts = new Date(row.created_at).getTime();
   return {
     id: row.id,
+    clientEntryId: row.client_entry_id ?? undefined,
     createdAt: ts,
     dateLabel: formatShortDate(ts),
     mood: row.mood,
     text: row.text,
+    syncedAt: ts,
   };
 }
 
@@ -157,13 +287,15 @@ export async function hydrateJournalFromCloud(): Promise<void> {
   try {
     let query = supabase
       .from("journal_entries")
-      .select("id, mood, text, created_at")
+      .select("id, client_entry_id, mood, text, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
 
     // Compound secondary ordering if available on builder
     if (typeof (query as unknown as { order: unknown }).order === "function") {
-      query = (query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }).order("id", { ascending: false });
+      query = (
+        query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }
+      ).order("id", { ascending: false });
     }
 
     const { data, error } = await query.limit(JOURNAL_INITIAL_PAGE_SIZE);
@@ -200,6 +332,7 @@ export async function hydrateJournalFromCloud(): Promise<void> {
 
     const cloudRows = data as Array<{
       id: string;
+      client_entry_id?: string | null;
       mood: string | null;
       text: string;
       created_at: string;
@@ -217,12 +350,28 @@ export async function hydrateJournalFromCloud(): Promise<void> {
     }
     dispatchPaginationEvent();
 
-    const cloudEntries = cloudRows.map(fromRow);
+    // Filter out tombstoned entries so stale cloud reads cannot resurrect deleted moments
+    const validCloudRows = cloudRows.filter(
+      (r) => !isJournalTombstoned(userId, r.id, r.client_entry_id),
+    );
+    const cloudEntries = validCloudRows.map(fromRow);
     const cloudIds = new Set(cloudEntries.map((e) => e.id));
-    // Preserve any local entries that have not been reconciled/synced to cloud yet
-    const localOnly = readLocal().filter((e) => !cloudIds.has(e.id));
+    const cloudClientIds = new Set(
+      cloudEntries.map((e) => e.clientEntryId).filter((id): id is string => Boolean(id)),
+    );
+
+    // Preserve any local entries that have not been reconciled/synced to cloud yet and not tombstoned
+    const localOnly = readLocal().filter(
+      (e) =>
+        !cloudIds.has(e.id) &&
+        (!e.clientEntryId || !cloudClientIds.has(e.clientEntryId)) &&
+        !isJournalTombstoned(userId, e.id, e.clientEntryId),
+    );
     const merged = [...localOnly, ...cloudEntries].sort((a, b) => b.createdAt - a.createdAt);
     writeLocal(merged);
+
+    // Trigger asynchronous outbox sync for pending entries and tombstones
+    void syncPendingJournalEntriesToCloud(userId);
   } catch (e) {
     const durationMs = Date.now() - startTime;
     emitTelemetry({
@@ -274,13 +423,17 @@ export async function fetchOlderJournalEntries(
     }
     let query = supabase
       .from("journal_entries")
-      .select("id, mood, text, created_at")
+      .select("id, client_entry_id, mood, text, created_at")
       .eq("user_id", userId)
-      .or(`created_at.lt.${cursorCreatedAt},and(created_at.eq.${cursorCreatedAt},id.lt.${cursorId})`)
+      .or(
+        `created_at.lt.${cursorCreatedAt},and(created_at.eq.${cursorCreatedAt},id.lt.${cursorId})`,
+      )
       .order("created_at", { ascending: false });
 
     if (typeof (query as unknown as { order: unknown }).order === "function") {
-      query = (query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }).order("id", { ascending: false });
+      query = (
+        query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }
+      ).order("id", { ascending: false });
     }
 
     const { data, error } = await query.limit(boundedPageSize);
@@ -323,6 +476,7 @@ export async function fetchOlderJournalEntries(
 
     const cloudRows = data as Array<{
       id: string;
+      client_entry_id?: string | null;
       mood: string | null;
       text: string;
       created_at: string;
@@ -338,9 +492,21 @@ export async function fetchOlderJournalEntries(
       };
     }
 
+    // Filter out tombstoned entries
+    const validRows = cloudRows.filter(
+      (r) => !isJournalTombstoned(userId, r.id, r.client_entry_id),
+    );
     const currentLocal = readLocal();
     const existingIds = new Set(currentLocal.map((e) => e.id));
-    const newEntries = cloudRows.map(fromRow).filter((e) => !existingIds.has(e.id));
+    const existingClientIds = new Set(
+      currentLocal.map((e) => e.clientEntryId).filter((id): id is string => Boolean(id)),
+    );
+    const newEntries = validRows
+      .map(fromRow)
+      .filter(
+        (e) =>
+          !existingIds.has(e.id) && (!e.clientEntryId || !existingClientIds.has(e.clientEntryId)),
+      );
     const merged = [...currentLocal, ...newEntries].sort((a, b) => b.createdAt - a.createdAt);
     writeLocal(merged);
 
@@ -381,7 +547,6 @@ export async function fetchAllJournalEntriesForExport(userId: string): Promise<J
   let cursor: JournalCursor | null = null;
   const cloudEntries: JournalEntry[] = [];
   let hasMore = true;
-  const initialSessionUser = await getUserId();
 
   while (hasMore) {
     // Race guard: verify active user hasn't switched accounts during paging
@@ -396,7 +561,7 @@ export async function fetchAllJournalEntriesForExport(userId: string): Promise<J
 
     let query = supabase
       .from("journal_entries")
-      .select("id, mood, text, created_at")
+      .select("id, client_entry_id, mood, text, created_at")
       .eq("user_id", userId);
 
     if (cursor) {
@@ -407,7 +572,9 @@ export async function fetchAllJournalEntriesForExport(userId: string): Promise<J
 
     query = query.order("created_at", { ascending: false });
     if (typeof (query as unknown as { order: unknown }).order === "function") {
-      query = (query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }).order("id", { ascending: false });
+      query = (
+        query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }
+      ).order("id", { ascending: false });
     }
 
     const { data, error } = await query.limit(PAGE_SIZE);
@@ -423,13 +590,16 @@ export async function fetchAllJournalEntriesForExport(userId: string): Promise<J
 
     const rows = data as Array<{
       id: string;
+      client_entry_id?: string | null;
       mood: string | null;
       text: string;
       created_at: string;
     }>;
 
     for (const row of rows) {
-      cloudEntries.push(fromRow(row));
+      if (!isJournalTombstoned(userId, row.id, row.client_entry_id)) {
+        cloudEntries.push(fromRow(row));
+      }
     }
 
     if (rows.length < PAGE_SIZE) {
@@ -447,15 +617,20 @@ export async function fetchAllJournalEntriesForExport(userId: string): Promise<J
   // Add cloud entries first
   for (const entry of cloudEntries) {
     entryMap.set(entry.id, entry);
+    if (entry.clientEntryId) {
+      entryMap.set(entry.clientEntryId, entry);
+    }
   }
-  // Local entries overlay/add local-only entries
+  // Local entries overlay/add local-only entries, skipping tombstones
   for (const entry of localEntries) {
-    if (!entryMap.has(entry.id)) {
-      entryMap.set(entry.id, entry);
+    if (!isJournalTombstoned(userId, entry.id, entry.clientEntryId)) {
+      if (!entryMap.has(entry.id) && (!entry.clientEntryId || !entryMap.has(entry.clientEntryId))) {
+        entryMap.set(entry.id, entry);
+      }
     }
   }
 
-  return Array.from(entryMap.values()).sort((a, b) => b.createdAt - a.createdAt);
+  return Array.from(new Set(entryMap.values())).sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function addJournalEntry(input: {
@@ -465,15 +640,16 @@ export async function addJournalEntry(input: {
   const text = input.text.trim();
   if (!text) return null;
 
-  // 1. Construct client-side entry with immediate local ID
+  // 1. Construct client-side entry with stable client identifier
   const now = Date.now();
-  const localId =
+  const clientEntryId =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `journal-${now}-${Math.random().toString(36).slice(2, 7)}`;
 
   const localEntry: JournalEntry = {
-    id: localId,
+    id: clientEntryId,
+    clientEntryId,
     createdAt: now,
     dateLabel: formatShortDate(now),
     mood: input.mood,
@@ -481,7 +657,15 @@ export async function addJournalEntry(input: {
   };
 
   // 2. Write to localStorage and notify UI immediately (local-first)
-  writeLocal([localEntry, ...readLocal()]);
+  const previous = readLocal();
+  const writeSuccess = writeLocal([localEntry, ...previous]);
+  if (!writeSuccess) {
+    reportSaveFailure(
+      "entry",
+      saveFailed("error", "Storage quota exceeded. Unable to save journal entry."),
+    );
+    return null;
+  }
   emitJournalSaved(input.mood);
 
   // 3. Attempt cloud persistence asynchronously
@@ -491,12 +675,71 @@ export async function addJournalEntry(input: {
     return localEntry;
   }
 
+  // Record into durable pending outbox before attempting cloud network call
+  const outboxSuccess = recordPendingJournalEntry(userId, {
+    clientEntryId,
+    localId: clientEntryId,
+    mood: input.mood,
+    text,
+    createdAt: now,
+  });
+
+  if (!outboxSuccess) {
+    // If pending mutation cannot be durably recorded, do not proceed as though safely queued.
+    // Roll back local entry to preserve previous valid state.
+    writeLocal(previous);
+    reportSaveFailure(
+      "entry",
+      saveFailed("error", "Storage quota exceeded. Unable to queue journal entry."),
+    );
+    return null;
+  }
+
   const startTime = Date.now();
   try {
-    const { data, error } = await supabase
-      .from("journal_entries")
-      .insert({ user_id: userId, mood: input.mood, text })
-      .select("id, mood, text, created_at")
+    const builder = supabase.from("journal_entries");
+    const query =
+      typeof (builder as unknown as { upsert?: unknown }).upsert === "function"
+        ? (
+            builder as unknown as {
+              upsert: (
+                values: unknown,
+                options?: unknown,
+              ) => {
+                select: (cols: string) => {
+                  single: () => Promise<{ data: unknown; error: unknown }>;
+                };
+              };
+            }
+          ).upsert(
+            {
+              user_id: userId,
+              client_entry_id: clientEntryId,
+              mood: input.mood,
+              text,
+              created_at: new Date(now).toISOString(),
+            },
+            { onConflict: "user_id,client_entry_id" },
+          )
+        : builder.insert({ user_id: userId, mood: input.mood, text });
+
+    const { data, error } = await (
+      query as unknown as {
+        select: (cols: string) => {
+          single: () => Promise<{
+            data: {
+              id: string;
+              client_entry_id?: string | null;
+              mood: string | null;
+              text: string;
+              created_at: string;
+            } | null;
+            error: { message?: string } | null;
+          }>;
+        };
+      }
+    )
+      .select("id, client_entry_id, mood, text, created_at")
       .single();
 
     const durationMs = Date.now() - startTime;
@@ -518,7 +761,7 @@ export async function addJournalEntry(input: {
           ? saveFailed("offline", "You're offline")
           : saveFailed("error", error?.message ?? "No row returned"),
       );
-      // Retain the local entry — do NOT delete it, do NOT falsely report cloud success
+      // Retain the local entry in storage and in pending outbox
       return localEntry;
     }
 
@@ -530,12 +773,19 @@ export async function addJournalEntry(input: {
       latencyBucket,
     });
 
+    // Cloud write succeeded: clear from durable outbox
+    removePendingJournalEntry(userId, clientEntryId);
+
     // 4. Reconcile local entry with authoritative server record
     const serverEntry = fromRow(data);
     const currentId = await getUserId();
     if (currentId !== userId) return serverEntry;
     const current = readLocal();
-    const reconciled = current.map((e) => (e.id === localEntry.id ? serverEntry : e));
+    const reconciled = current.map((e) =>
+      e.id === localEntry.id || (e.clientEntryId && e.clientEntryId === clientEntryId)
+        ? serverEntry
+        : e,
+    );
     writeLocal(reconciled);
     return serverEntry;
   } catch (e) {
@@ -555,19 +805,18 @@ export async function addJournalEntry(input: {
         ? saveFailed("offline", "You're offline")
         : saveFailed("error", e instanceof Error ? e.message : "Unknown error"),
     );
-    // Retain the local entry on error
+    // Retain the local entry in storage and in pending outbox on error
     return localEntry;
   }
 }
 
 export async function deleteJournalEntry(id: string): Promise<SaveResult> {
   const before = readLocal();
-  // optimistic local removal
-  writeLocal(before.filter((e) => e.id !== id));
-  const restore = () => writeLocal(before);
+  const entryToDelete = before.find((e) => e.id === id);
+  const clientEntryId = entryToDelete?.clientEntryId;
+
   const userId = await getUserId();
   if (!userId) {
-    restore();
     emitTelemetry({
       event: "supabase_sync",
       operation: "journal",
@@ -580,18 +829,59 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
     reportSaveFailure("entry", result);
     return result;
   }
+
+  // Ensure tombstone persistence cannot fail silently and cause resurrection.
+  const tombstoneSuccess = recordJournalTombstone(userId, {
+    id,
+    clientEntryId,
+    deletedAt: Date.now(),
+  });
+
+  if (!tombstoneSuccess) {
+    const failure = saveFailed(
+      "error",
+      "Storage quota exceeded. Unable to record journal entry deletion.",
+    );
+    reportSaveFailure("entry", failure);
+    return failure;
+  }
+
+  // 1. Optimistic local removal immediately
+  const localRemoved = writeLocal(before.filter((e) => e.id !== id));
+  if (!localRemoved) {
+    // Roll back tombstone and preserve previous local state
+    removeJournalTombstone(userId, id, clientEntryId);
+    writeLocal(before);
+    const failure = saveFailed(
+      "error",
+      "Storage quota exceeded. Unable to record journal entry deletion.",
+    );
+    reportSaveFailure("entry", failure);
+    return failure;
+  }
+
+  // If entry was in pending creation outbox, remove it so we don't upload it later
+  if (clientEntryId) {
+    removePendingJournalEntry(userId, clientEntryId);
+  }
+  removePendingJournalEntry(userId, id);
+
   const startTime = Date.now();
   try {
-    const { error } = await supabase
-      .from("journal_entries")
-      .delete()
-      .eq("id", id)
-      .eq("user_id", userId);
+    let deleteQuery = supabase.from("journal_entries").delete().eq("user_id", userId);
+
+    if (clientEntryId) {
+      deleteQuery = deleteQuery.or(`id.eq.${id},client_entry_id.eq.${clientEntryId}`);
+    } else {
+      deleteQuery = deleteQuery.eq("id", id);
+    }
+
+    const { error } = await deleteQuery;
     const durationMs = Date.now() - startTime;
     const latencyBucket = bucketSupabaseLatency(durationMs);
 
     if (error) {
-      restore();
+      // KEEP THE TOMBSTONE on error/offline! Do NOT restore entry locally.
       const isOfflineStatus = isNetworkError(error);
       emitTelemetry({
         event: "supabase_sync",
@@ -608,6 +898,9 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
       return result;
     }
 
+    // Success: remove tombstone
+    removeJournalTombstone(userId, id, clientEntryId);
+
     emitTelemetry({
       event: "supabase_sync",
       operation: "journal",
@@ -617,7 +910,7 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
     });
     return saveOk;
   } catch (e) {
-    restore();
+    // KEEP THE TOMBSTONE on exception/offline! Do NOT restore entry locally.
     const durationMs = Date.now() - startTime;
     const isOfflineStatus = isNetworkError(e);
     emitTelemetry({
@@ -636,10 +929,112 @@ export async function deleteJournalEntry(id: string): Promise<SaveResult> {
   }
 }
 
-export function clearLocalJournal() {
+let isSyncingJournal = false;
+
+/**
+ * Asynchronously synchronizes any pending local journal entries and tombstones to Supabase.
+ * Single-flight protected and race-safe.
+ */
+export async function syncPendingJournalEntriesToCloud(targetUserId?: string): Promise<number> {
+  if (isSyncingJournal) return 0;
+  isSyncingJournal = true;
+  let syncedCount = 0;
+  try {
+    const userId = targetUserId || (await getUserId());
+    if (!userId) return 0;
+
+    // 1. Process pending tombstones (offline deletions)
+    const tombstones = getJournalTombstones(userId);
+    for (const tombstone of tombstones) {
+      const activeId = await getUserId();
+      if (activeId !== userId) return syncedCount;
+
+      try {
+        let deleteQuery = supabase.from("journal_entries").delete().eq("user_id", userId);
+
+        if (tombstone.clientEntryId) {
+          deleteQuery = deleteQuery.or(
+            `id.eq.${tombstone.id},client_entry_id.eq.${tombstone.clientEntryId}`,
+          );
+        } else {
+          deleteQuery = deleteQuery.eq("id", tombstone.id);
+        }
+
+        const { error } = await deleteQuery;
+        if (!error) {
+          removeJournalTombstone(userId, tombstone.id, tombstone.clientEntryId);
+          syncedCount++;
+        }
+      } catch {
+        /* will retry next time */
+      }
+    }
+
+    // 2. Process pending creations/upserts
+    const pending = getPendingJournalEntries(userId);
+    for (const entry of pending) {
+      const activeId = await getUserId();
+      if (activeId !== userId) return syncedCount;
+
+      // Skip if deleted/tombstoned in the meantime
+      if (isJournalTombstoned(userId, entry.localId, entry.clientEntryId)) {
+        removePendingJournalEntry(userId, entry.clientEntryId);
+        continue;
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from("journal_entries")
+          .upsert(
+            {
+              user_id: userId,
+              client_entry_id: entry.clientEntryId,
+              mood: entry.mood,
+              text: entry.text,
+              created_at: new Date(entry.createdAt).toISOString(),
+            },
+            { onConflict: "user_id,client_entry_id" },
+          )
+          .select("id, client_entry_id, mood, text, created_at")
+          .single();
+
+        if (!error && data) {
+          removePendingJournalEntry(userId, entry.clientEntryId);
+          syncedCount++;
+
+          // Reconcile local storage without duplicate rows
+          const current = readLocal();
+          const serverEntry = fromRow(data);
+          const reconciled = current.map((e) =>
+            e.id === entry.localId || (e.clientEntryId && e.clientEntryId === entry.clientEntryId)
+              ? serverEntry
+              : e,
+          );
+          writeLocal(reconciled);
+        } else if (error && isNetworkError(error)) {
+          // Break on network error to avoid hammering
+          break;
+        }
+      } catch (err) {
+        if (isNetworkError(err)) break;
+      }
+    }
+
+    return syncedCount;
+  } finally {
+    isSyncingJournal = false;
+  }
+}
+
+export function clearLocalJournal(userId?: string | null) {
   resetJournalPaginationState();
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(STORAGE_KEY);
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    // Note: Account-scoped pending outbox and tombstones (bloom.journal.pending_sync.* and
+    // bloom.journal.tombstones.*) persist across sessions so unsynced moments and deletions
+    // are preserved and synchronized upon next sign-in.
+  } catch {}
   window.dispatchEvent(new CustomEvent(EVENT, { detail: [] }));
 }
 
@@ -662,7 +1057,9 @@ export function useJournalEntries() {
   const [hydrated, setHydrated] = useState(false);
   const [hasMore, setHasMore] = useState<boolean>(() => getHasMoreJournalEntries());
   const [loadingMore, setLoadingMore] = useState<boolean>(() => getIsLoadingOlderJournalEntries());
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(() => getLoadOlderJournalError());
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(() =>
+    getLoadOlderJournalError(),
+  );
 
   useEffect(() => {
     setEntries(readLocal());

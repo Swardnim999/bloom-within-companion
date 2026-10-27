@@ -14,12 +14,19 @@ import { MotionConfig } from "motion/react";
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { hydrateProfileFromCloud } from "@/lib/profile-store";
-import { hydrateJournalFromCloud } from "@/lib/journal-store";
-import { hydrateDailyLogsFromCloud } from "@/lib/daily-log-store";
-import { hydrateSettingsFromCloud, useSettings } from "@/lib/settings-store";
-import { hydrateMoveSessionsFromCloud } from "@/lib/move/move-session-store";
-import { hydrateNourishFromCloud } from "@/lib/nourish/nourish-store";
+import { hydrateProfileFromCloud, syncPendingProfileToCloud } from "@/lib/profile-store";
+import { hydrateJournalFromCloud, syncPendingJournalEntriesToCloud } from "@/lib/journal-store";
+import { hydrateDailyLogsFromCloud, syncPendingDailyLogsToCloud } from "@/lib/daily-log-store";
+import {
+  hydrateSettingsFromCloud,
+  syncPendingSettingsToCloud,
+  useSettings,
+} from "@/lib/settings-store";
+import {
+  hydrateMoveSessionsFromCloud,
+  syncPendingMoveSessionsToCloud,
+} from "@/lib/move/move-session-store";
+import { hydrateNourishFromCloud, syncPendingNourishToCloud } from "@/lib/nourish/nourish-store";
 import { handleAuthUserTransition } from "@/lib/auth-session-cleanup";
 import { getCachedUserId } from "@/lib/session";
 import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
@@ -178,8 +185,18 @@ function RootComponent() {
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     const onOnline = () => {
+      // Reconnection triggers: drain durable outboxes first, then hydrate latest cloud state
+      void syncPendingProfileToCloud();
+      void syncPendingSettingsToCloud();
+      void syncPendingJournalEntriesToCloud();
+      void syncPendingDailyLogsToCloud();
+      void syncPendingMoveSessionsToCloud();
+      void syncPendingNourishToCloud();
+
       void hydrateProfileFromCloud();
+      void hydrateJournalFromCloud();
       void hydrateDailyLogsFromCloud();
+      void hydrateSettingsFromCloud();
       void hydrateMoveSessionsFromCloud();
       void hydrateNourishFromCloud();
     };
@@ -190,6 +207,13 @@ function RootComponent() {
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
         if (currentSessionUserId) {
           handleAuthUserTransition(currentSessionUserId);
+          void syncPendingProfileToCloud(currentSessionUserId);
+          void syncPendingSettingsToCloud(currentSessionUserId);
+          void syncPendingJournalEntriesToCloud(currentSessionUserId);
+          void syncPendingDailyLogsToCloud(currentSessionUserId);
+          void syncPendingMoveSessionsToCloud(currentSessionUserId);
+          void syncPendingNourishToCloud(currentSessionUserId);
+
           void hydrateProfileFromCloud();
           void hydrateJournalFromCloud();
           void hydrateDailyLogsFromCloud();

@@ -46,6 +46,7 @@ export type Database = {
       };
       journal_entries: {
         Row: {
+          client_entry_id: string | null;
           created_at: string;
           id: string;
           mood: string | null;
@@ -54,6 +55,7 @@ export type Database = {
           user_id: string;
         };
         Insert: {
+          client_entry_id?: string | null;
           created_at?: string;
           id?: string;
           mood?: string | null;
@@ -62,6 +64,7 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          client_entry_id?: string | null;
           created_at?: string;
           id?: string;
           mood?: string | null;

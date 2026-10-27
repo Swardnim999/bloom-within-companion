@@ -67,14 +67,24 @@ export function getNotesFor(dateKey: string): string {
   return readNotesAll()[dateKey] ?? "";
 }
 
-export function setNotesFor(dateKey: string, note: string, sync = true) {
-  if (typeof window === "undefined") return;
+export function setNotesFor(dateKey: string, note: string, sync = true): boolean {
+  if (typeof window === "undefined") return false;
   const all = readNotesAll();
-  if (note) all[dateKey] = note;
-  else delete all[dateKey];
-  window.localStorage.setItem(NOTES_KEY, JSON.stringify(all));
+  const nextAll = { ...all };
+  if (note) nextAll[dateKey] = note;
+  else delete nextAll[dateKey];
+
+  try {
+    window.localStorage.setItem(NOTES_KEY, JSON.stringify(nextAll));
+  } catch (err) {
+    console.error("Failed to write daily note to localStorage:", err);
+    reportSaveFailure("note", saveFailed("error", "Storage quota exceeded. Unable to save note."));
+    return false;
+  }
+
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey, note } }));
   if (sync) void syncDailyLog(dateKey, { notes: note }, "note");
+  return true;
 }
 
 /* ─── period flag ────────────────────────────────────────────────────── */
@@ -96,19 +106,35 @@ export function getOnPeriodFor(dateKey: string): boolean {
   return Boolean(readPeriodAll()[dateKey]);
 }
 
-export function setOnPeriodFor(dateKey: string, on: boolean, sync = true) {
-  if (typeof window === "undefined") return;
+export function setOnPeriodFor(dateKey: string, on: boolean, sync = true): boolean {
+  if (typeof window === "undefined") return false;
   const all = readPeriodAll();
+  const nextAll = { ...all };
   if (on) {
-    all[dateKey] = true;
+    nextAll[dateKey] = true;
+  } else {
+    delete nextAll[dateKey];
+  }
+
+  try {
+    window.localStorage.setItem(PERIOD_KEY, JSON.stringify(nextAll));
+  } catch (err) {
+    console.error("Failed to write daily period flag to localStorage:", err);
+    reportSaveFailure(
+      "check-in",
+      saveFailed("error", "Storage quota exceeded. Unable to save period status."),
+    );
+    return false;
+  }
+
+  if (on) {
     emitPeriodStarted(dateKey);
   } else {
-    delete all[dateKey];
     emitPeriodEnded(dateKey);
   }
-  window.localStorage.setItem(PERIOD_KEY, JSON.stringify(all));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on } }));
   if (sync) void syncDailyLog(dateKey, { on_period: on }, "check-in");
+  return true;
 }
 
 /* ─── water glasses ──────────────────────────────────────────────────── */
@@ -130,17 +156,31 @@ export function getWaterFor(dateKey: string): number {
   return Number(readWaterAll()[dateKey] ?? 0);
 }
 
-export function setWaterFor(dateKey: string, glasses: number, sync = true) {
-  if (typeof window === "undefined") return;
+export function setWaterFor(dateKey: string, glasses: number, sync = true): boolean {
+  if (typeof window === "undefined") return false;
   const all = readWaterAll();
   const n = Math.max(0, Math.floor(glasses));
+  const nextAll = { ...all };
   if (n > 0) {
-    all[dateKey] = n;
-    emitHydrationLogged(n, dateKey);
+    nextAll[dateKey] = n;
   } else {
-    delete all[dateKey];
+    delete nextAll[dateKey];
   }
-  window.localStorage.setItem(WATER_KEY, JSON.stringify(all));
+
+  try {
+    window.localStorage.setItem(WATER_KEY, JSON.stringify(nextAll));
+  } catch (err) {
+    console.error("Failed to write daily hydration to localStorage:", err);
+    reportSaveFailure(
+      "hydration",
+      saveFailed("error", "Storage quota exceeded. Unable to save hydration."),
+    );
+    return false;
+  }
+
+  if (n > 0) {
+    emitHydrationLogged(n, dateKey);
+  }
   window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey, glasses: n } }));
   try {
     window.dispatchEvent(new StorageEvent("storage", { key: WATER_KEY }));
@@ -148,6 +188,7 @@ export function setWaterFor(dateKey: string, glasses: number, sync = true) {
     /* ignore */
   }
   if (sync) void syncDailyLog(dateKey, { water_glasses: n }, "hydration");
+  return true;
 }
 
 /* ─── cloud upsert ──────────────────────────────────────────────────── */
@@ -160,9 +201,13 @@ type LogPartial = {
   water_glasses?: number;
 };
 
-export async function upsertDailyLog(dateKey: string, partial: LogPartial): Promise<SaveResult> {
-  const userId = await getUserId();
-  if (!userId) {
+export async function upsertDailyLog(
+  dateKey: string,
+  partial: LogPartial,
+  targetUserId?: string,
+): Promise<SaveResult> {
+  const activeUserId = await getUserId();
+  if (!activeUserId) {
     emitTelemetry({
       event: "supabase_sync",
       operation: "daily_log",
@@ -173,6 +218,10 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
     });
     return noUserFailure();
   }
+  if (targetUserId && targetUserId !== activeUserId) {
+    return saveFailed("auth", "User session changed during sync");
+  }
+  const userId = targetUserId || activeUserId;
   const log_date = dateKeyToISO(dateKey);
   const row = {
     user_id: userId,
@@ -231,12 +280,147 @@ export async function upsertDailyLog(dateKey: string, partial: LogPartial): Prom
   }
 }
 
+export type PendingDailyLogRecord = {
+  dateKey: string;
+  partial: LogPartial;
+  updatedAt: number;
+};
+
+export const PENDING_DAILY_LOGS_PREFIX = "bloom.daily_logs.pending_sync.";
+export const PENDING_DAILY_LOGS_KEY = (userId: string) =>
+  `${PENDING_DAILY_LOGS_PREFIX}${userId}.v1`;
+
+export function getPendingDailyLogs(userId: string): Record<string, PendingDailyLogRecord> {
+  if (typeof window === "undefined" || !userId) return {};
+  try {
+    const raw = window.localStorage.getItem(PENDING_DAILY_LOGS_KEY(userId));
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function setPendingDailyLogs(
+  userId: string,
+  records: Record<string, PendingDailyLogRecord>,
+): boolean {
+  if (typeof window === "undefined" || !userId) return false;
+  try {
+    if (Object.keys(records).length === 0) {
+      window.localStorage.removeItem(PENDING_DAILY_LOGS_KEY(userId));
+    } else {
+      window.localStorage.setItem(PENDING_DAILY_LOGS_KEY(userId), JSON.stringify(records));
+    }
+    return true;
+  } catch (err) {
+    console.error("Failed to persist pending daily logs to localStorage:", err);
+    return false;
+  }
+}
+
+export function recordPendingDailyLog(
+  userId: string,
+  dateKey: string,
+  partial: LogPartial,
+  timestamp = Date.now(),
+): boolean {
+  const records = getPendingDailyLogs(userId);
+  const existing = records[dateKey];
+  records[dateKey] = {
+    dateKey,
+    partial: {
+      ...(existing?.partial || {}),
+      ...partial,
+    },
+    updatedAt: timestamp,
+  };
+  return setPendingDailyLogs(userId, records);
+}
+
+export function removePendingDailyLog(
+  userId: string,
+  dateKey: string,
+  maxTimestamp?: number,
+): void {
+  const records = getPendingDailyLogs(userId);
+  const existing = records[dateKey];
+  if (!existing) return;
+  if (maxTimestamp !== undefined && existing.updatedAt > maxTimestamp) {
+    // A newer partial edit occurred while this sync was in flight — keep it pending!
+    return;
+  }
+  delete records[dateKey];
+  setPendingDailyLogs(userId, records);
+}
+
+export function clearPendingDailyLogs(userId?: string | null): void {
+  if (typeof window === "undefined") return;
+  if (userId) {
+    window.localStorage.removeItem(PENDING_DAILY_LOGS_KEY(userId));
+  } else {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(PENDING_DAILY_LOGS_PREFIX)) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  }
+}
+
 /**
  * Date keys with a cloud write currently in flight. Hydration must never
  * overwrite these local values, since the local edit is newer than whatever
  * the cloud currently holds for that day.
  */
 const pendingSyncs = new Set<string>();
+
+let isSyncingDailyLogs = false;
+
+/**
+ * Replays all durable pending daily logs for a user to Supabase.
+ * Single-flight guard prevents overlapping loops.
+ */
+export async function syncPendingDailyLogsToCloud(targetUserId?: string): Promise<number> {
+  if (isSyncingDailyLogs) return 0;
+  const userId = targetUserId || (await getUserId());
+  if (!userId) return 0;
+
+  isSyncingDailyLogs = true;
+  let syncedCount = 0;
+
+  try {
+    const pending = getPendingDailyLogs(userId);
+    const dateKeys = Object.keys(pending);
+    if (dateKeys.length === 0) return 0;
+
+    for (const dateKey of dateKeys) {
+      // Race guard: ensure current active user matches target userId
+      const currentId = await getUserId();
+      if (currentId !== userId) break;
+
+      const record = pending[dateKey];
+      if (!record) continue;
+
+      pendingSyncs.add(dateKey);
+      try {
+        const result = await upsertDailyLog(dateKey, record.partial, userId);
+        if (result.ok) {
+          removePendingDailyLog(userId, dateKey, record.updatedAt);
+          syncedCount++;
+        } else if (result.reason === "offline") {
+          // Network offline; stop early to avoid redundant failures
+          break;
+        }
+      } finally {
+        pendingSyncs.delete(dateKey);
+      }
+    }
+  } finally {
+    isSyncingDailyLogs = false;
+  }
+
+  return syncedCount;
+}
 
 /**
  * Write-through helper used by the per-field stores: saves to the backend and
@@ -248,9 +432,26 @@ export async function syncDailyLog(
   what = "check-in",
 ): Promise<SaveResult> {
   pendingSyncs.add(dateKey);
+  const userId = await getUserId();
+  const timestamp = Date.now();
+  if (userId) {
+    const recorded = recordPendingDailyLog(userId, dateKey, partial, timestamp);
+    if (!recorded) {
+      pendingSyncs.delete(dateKey);
+      const failure = saveFailed("error", "Storage quota exceeded. Unable to queue daily log.");
+      reportSaveFailure(what, failure);
+      return failure;
+    }
+  }
   try {
-    const result = await upsertDailyLog(dateKey, partial);
-    if (!result.ok) reportSaveFailure(what, result);
+    const result = await upsertDailyLog(dateKey, partial, userId ?? undefined);
+    if (result.ok) {
+      if (userId) {
+        removePendingDailyLog(userId, dateKey, timestamp);
+      }
+    } else {
+      reportSaveFailure(what, result);
+    }
     return result;
   } finally {
     pendingSyncs.delete(dateKey);
@@ -297,8 +498,10 @@ export function getDailyLogHydrationCutoffISO(
   return `${y}-${m}-${day}`;
 }
 
-function mergeCloudDailyLogRows(data: DailyLogRow[]): void {
+function mergeCloudDailyLogRows(data: DailyLogRow[], userId?: string): void {
   if (typeof window === "undefined") return;
+
+  const pending = userId ? getPendingDailyLogs(userId) : {};
 
   // Start from the current local state and add cloud-only dates.
   const moods = readJsonRecord<string>(MOOD_KEY);
@@ -310,6 +513,7 @@ function mergeCloudDailyLogRows(data: DailyLogRow[]): void {
   for (const row of data) {
     const key = isoToDateKey(row.log_date);
     if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
+    if (pending[key]) continue; // never clobber a pending offline edit
     if (moods[key] === undefined && row.mood) moods[key] = row.mood;
     if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
       symptoms[key] = row.symptoms;
@@ -326,9 +530,7 @@ function mergeCloudDailyLogRows(data: DailyLogRow[]): void {
 
   // Nudge listeners in the existing hooks.
   window.dispatchEvent(new CustomEvent(MOOD_EVENT, { detail: { dateKey: "*", mood: null } }));
-  window.dispatchEvent(
-    new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }),
-  );
+  window.dispatchEvent(new CustomEvent(SYMPTOMS_EVENT, { detail: { dateKey: "*", symptoms: [] } }));
   window.dispatchEvent(new CustomEvent(NOTES_EVENT, { detail: { dateKey: "*", note: "" } }));
   window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey: "*", on: false } }));
   window.dispatchEvent(new CustomEvent(WATER_EVENT, { detail: { dateKey: "*", glasses: 0 } }));
@@ -410,7 +612,8 @@ async function doHydrateDailyLogsFromCloud(): Promise<void> {
     const currentId = await getUserId();
     if (currentId !== userId) return;
 
-    mergeCloudDailyLogRows(data as DailyLogRow[]);
+    mergeCloudDailyLogRows(data as DailyLogRow[], userId);
+    void syncPendingDailyLogsToCloud(userId);
   } catch (e) {
     const durationMs = Date.now() - startTime;
     emitTelemetry({
@@ -500,7 +703,7 @@ export async function fetchDailyLogsForMonth(year: number, month: number): Promi
     const currentId = await getUserId();
     if (currentId !== userId) return;
 
-    mergeCloudDailyLogRows(data as DailyLogRow[]);
+    mergeCloudDailyLogRows(data as DailyLogRow[], userId);
     hydratedDailyLogMonths.add(cacheKey);
   } catch (e) {
     const durationMs = Date.now() - startTime;
@@ -515,7 +718,7 @@ export async function fetchDailyLogsForMonth(year: number, month: number): Promi
   }
 }
 
-export function clearLocalDailyLogs() {
+export function clearLocalDailyLogs(userId?: string | null) {
   resetHydratedDailyLogMonths();
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(MOOD_KEY);
