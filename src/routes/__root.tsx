@@ -30,6 +30,7 @@ import { hydrateNourishFromCloud, syncPendingNourishToCloud } from "@/lib/nouris
 import { handleAuthUserTransition } from "@/lib/auth-session-cleanup";
 import { getCachedUserId } from "@/lib/session";
 import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
+import { isAccountDeletionInProgress } from "@/lib/account-deletion";
 
 function NotFoundComponent() {
   return (
@@ -185,6 +186,9 @@ function RootComponent() {
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     const onOnline = () => {
+      // Guard against background reconnection sync triggering during destructive account deletion
+      if (isAccountDeletionInProgress()) return;
+
       // Reconnection triggers: drain durable outboxes first, then hydrate latest cloud state
       void syncPendingProfileToCloud();
       void syncPendingSettingsToCloud();

@@ -18,6 +18,9 @@ import {
   Clock,
   Waves,
   LogOut,
+  Trash2,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,6 +29,12 @@ import { downloadBloomArchive } from "@/lib/data-export";
 import { getLastKnownUserId } from "@/lib/session";
 import { clearAllLocalUserData } from "@/lib/auth-session-cleanup";
 import { toast } from "sonner";
+import {
+  initiateAccountDeletion,
+  type AccountDeletionResult,
+  type DeleteAccountOptions,
+  type QueryClientLike,
+} from "@/lib/account-deletion";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsScreen,
@@ -74,7 +83,7 @@ const fadeUp = {
   }),
 };
 
-function SettingsScreen() {
+export function SettingsScreen() {
   const { theme, toggle } = useTheme();
   const { settings, update } = useSettings();
   const change = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
@@ -370,12 +379,15 @@ function SettingsScreen() {
         {/* Log out */}
         <LogOutBlock />
 
+        {/* Delete account */}
+        <DeleteAccountBlock />
+
         {/* Closing whisper */}
         <motion.p
           variants={fadeUp}
           initial="hidden"
           animate="show"
-          custom={7}
+          custom={9}
           className="mt-6 text-center text-[12px] italic leading-snug text-muted-foreground"
         >
           Every setting is a small act of care.
@@ -496,6 +508,268 @@ function LogOutBlock() {
       <p className="mt-3 text-center text-[11px] italic text-muted-foreground">
         You are always welcome back.
       </p>
+    </motion.section>
+  );
+}
+
+export interface DeleteAccountHandlerOptions {
+  orchestrator?: (options?: DeleteAccountOptions) => Promise<AccountDeletionResult>;
+  navigate: (opts: { to: string; search?: Record<string, unknown>; replace?: boolean }) => void;
+  queryClient?: QueryClientLike;
+  onSuccessToast?: (msg: string) => void;
+  onWarningToast?: (msg: string) => void;
+  onErrorToast?: (msg: string) => void;
+  onInfoToast?: (msg: string) => void;
+  setIsConfirmOpen?: (open: boolean) => void;
+}
+
+export async function executeAccountDeletionFlow(
+  options: DeleteAccountHandlerOptions,
+): Promise<{ success: boolean; status: AccountDeletionResult["status"] | "unexpected_error" }> {
+  const orchestrator = options.orchestrator ?? initiateAccountDeletion;
+  const onSuccess = options.onSuccessToast ?? ((msg) => toast.success(msg));
+  const onWarning = options.onWarningToast ?? ((msg) => toast.warning(msg));
+  const onError = options.onErrorToast ?? ((msg) => toast.error(msg));
+  const onInfo = options.onInfoToast ?? ((msg) => toast.info(msg));
+
+  try {
+    const result = await orchestrator({ queryClient: options.queryClient });
+
+    switch (result.status) {
+      case "completed": {
+        onSuccess("Your account and associated data have been permanently deleted.");
+        options.setIsConfirmOpen?.(false);
+        options.navigate({ to: "/welcome", replace: true });
+        return { success: true, status: "completed" };
+      }
+
+      case "cleanup_failed": {
+        // Server deletion succeeded, but client cleanup had partial failures.
+        // Honestly report partial failure, log details for recovery, and navigate away from authenticated sanctuary.
+        console.warn(
+          "[AccountDeletionUI] Remote deletion succeeded, but local cleanup encountered errors:",
+          result.cleanupErrors,
+        );
+        onWarning(
+          "Your account was deleted remotely, but some local data cleanup could not be completed.",
+        );
+        options.setIsConfirmOpen?.(false);
+        options.navigate({ to: "/welcome", replace: true });
+        return { success: false, status: "cleanup_failed" };
+      }
+
+      case "server_deletion_failed": {
+        // Server rejected or failed deletion. User account is NOT deleted.
+        // Do not claim success, do not wipe local data, do not navigate.
+        console.error("[AccountDeletionUI] Server account deletion failed:", result.error);
+        onError(result.error || "Unable to delete account at this time. Please try again later.");
+        return { success: false, status: "server_deletion_failed" };
+      }
+
+      case "unauthenticated": {
+        // No active authenticated session to authorize deletion.
+        console.error("[AccountDeletionUI] Deletion rejected: unauthenticated session");
+        onError("Authentication required to delete account.");
+        options.setIsConfirmOpen?.(false);
+        options.navigate({ to: "/sign-in", search: { redirect: undefined }, replace: true });
+        return { success: false, status: "unauthenticated" };
+      }
+
+      case "already_in_progress": {
+        // Another deletion request is already active.
+        onInfo("Account deletion is already in progress.");
+        return { success: false, status: "already_in_progress" };
+      }
+
+      default: {
+        onError("An unexpected error occurred while deleting your account.");
+        return { success: false, status: "server_deletion_failed" };
+      }
+    }
+  } catch (err: unknown) {
+    // Catch unexpected errors without leaking tokens, credentials, or internal stack traces
+    console.error(
+      "[AccountDeletionUI] Unexpected exception during account deletion:",
+      err instanceof Error ? err.message : "unknown",
+    );
+    onError("An unexpected error occurred. Please try again later.");
+    return { success: false, status: "unexpected_error" };
+  }
+}
+
+export interface DeleteAccountBlockProps {
+  orchestratorOverride?: (options?: DeleteAccountOptions) => Promise<AccountDeletionResult>;
+  navigateOverride?: (opts: { to: string; search?: Record<string, unknown>; replace?: boolean }) => void;
+  initialConfirmOpen?: boolean;
+}
+
+export function DeleteAccountBlock(props: DeleteAccountBlockProps = {}) {
+  const {
+    orchestratorOverride,
+    navigateOverride,
+    initialConfirmOpen = false,
+  } = props;
+
+  const routerNavigate = useNavigate();
+  const navigate = navigateOverride ?? routerNavigate;
+  const queryClient = useQueryClient();
+
+  const [isConfirmOpen, setIsConfirmOpen] = useState(initialConfirmOpen);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Close confirmation modal on Escape key when not actively deleting
+  useEffect(() => {
+    if (!isConfirmOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isDeleting) {
+        setIsConfirmOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isConfirmOpen, isDeleting]);
+
+  const handleOpenConfirm = () => {
+    setIsConfirmOpen(true);
+  };
+
+  const handleCancel = () => {
+    if (isDeleting) return;
+    setIsConfirmOpen(false);
+  };
+
+  const handleConfirmDelete = async () => {
+    // Concurrency protection: prevent duplicate submissions while in progress
+    if (isDeleting) return;
+    setIsDeleting(true);
+
+    try {
+      await executeAccountDeletionFlow({
+        orchestrator: orchestratorOverride,
+        navigate,
+        queryClient,
+        setIsConfirmOpen,
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <motion.section
+      variants={fadeUp}
+      initial="hidden"
+      animate="show"
+      custom={8}
+      className="mt-6 rounded-3xl border border-destructive/20 bg-destructive/5 p-5 shadow-soft"
+    >
+      <div className="flex items-center gap-2 text-destructive/80">
+        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
+        <span className="text-[11px] font-medium uppercase tracking-wider">
+          Danger zone
+        </span>
+      </div>
+
+      <h2 className="mt-2 font-display text-base font-medium text-foreground">
+        Delete Account
+      </h2>
+
+      <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+        Permanently delete your account and associated cloud data. Your wellness history, reflections, cycles, and preferences will be permanently wiped.
+      </p>
+
+      <div className="mt-4">
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.98 }}
+          onClick={handleOpenConfirm}
+          className="flex w-full items-center justify-center gap-2 rounded-full border border-destructive/30 bg-destructive/10 px-5 py-3 text-[13px] font-medium text-destructive transition hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+        >
+          <Trash2 className="h-4 w-4" strokeWidth={1.7} />
+          Delete Account
+        </motion.button>
+      </div>
+
+      {/* Explicit Confirmation Dialog */}
+      <AnimatePresence>
+        {isConfirmOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/30 px-4 pb-4 backdrop-blur-sm sm:items-center"
+            onClick={isDeleting ? undefined : handleCancel}
+          >
+            <motion.div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="delete-account-title"
+              aria-describedby="delete-account-description"
+              initial={{ y: 30, opacity: 0, scale: 0.98 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: 20, opacity: 0, scale: 0.98 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="glass relative max-h-[90vh] w-full max-w-md overflow-hidden rounded-3xl border border-destructive/20 p-6 shadow-float"
+            >
+              <div className="pointer-events-none absolute -top-20 -right-20 h-44 w-44 rounded-full bg-destructive/10 blur-2xl" />
+
+              <div className="relative z-10">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-destructive/15 text-destructive shadow-soft">
+                  <AlertTriangle className="h-6 w-6" strokeWidth={1.8} />
+                </div>
+
+                <div className="mt-4 text-center">
+                  <h3
+                    id="delete-account-title"
+                    className="font-display text-lg font-medium text-foreground"
+                  >
+                    Delete Account?
+                  </h3>
+                  <p
+                    id="delete-account-description"
+                    className="mt-2 text-[12px] leading-relaxed text-muted-foreground"
+                  >
+                    This action is <strong className="font-semibold text-foreground">permanent</strong> and cannot be undone. All your personal wellness logs, reflections, cycle data, movement sessions, and nutrition preferences will be permanently erased from our servers and this device.
+                  </p>
+                </div>
+
+                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:gap-2">
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={handleCancel}
+                    className="flex-1 rounded-full bg-white/40 px-4 py-2.5 text-[12px] font-medium text-foreground/80 shadow-soft ring-1 ring-white/40 transition hover:bg-white/55 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/5 dark:ring-white/10"
+                  >
+                    Keep Account
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    aria-busy={isDeleting}
+                    onClick={handleConfirmDelete}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-full bg-destructive px-4 py-2.5 text-[12px] font-medium text-destructive-foreground shadow-soft transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isDeleting ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Deleting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Yes, Delete Account</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.section>
   );
 }
