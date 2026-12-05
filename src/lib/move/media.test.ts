@@ -14,9 +14,12 @@
  */
 
 import { describe, it, expect } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  type Activity,
   type MoveMediaAsset,
   type MoveMediaSource,
   type MoveMediaType,
@@ -37,9 +40,16 @@ import {
 import { MoveMedia } from "@/components/move/MoveMedia";
 
 describe("Move & Flow — Media Architecture & Contracts", () => {
-  const samplePlaceholderActivity = MOVE_ACTIVITY_CATALOG.find(
-    (a) => !a.mediaAssets || a.mediaAssets.length === 0,
-  )!;
+  const samplePlaceholderActivity: Activity = {
+    ...MOVE_ACTIVITY_CATALOG[0],
+    id: "move-synthetic-placeholder",
+    name: "Synthetic Placeholder Activity",
+    media: {
+      type: "placeholder",
+      altText: "Synthetic serene placeholder illustration",
+    },
+    mediaAssets: undefined,
+  };
   const sampleActivity = samplePlaceholderActivity;
 
   const sampleApprovedVideoAsset: MoveMediaAsset = {
@@ -563,6 +573,90 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
         expectedStoragePath: "move-media/move-reclining-butterfly/v1/reclining-butterfly.mp4",
         expectedUrl: "/move-media/reclining-butterfly.mp4",
       },
+      {
+        activityId: "move-mindful-breathing-stroll",
+        activityName: "Mindful Gentle Walk",
+        filename: "mindful-gentle-walk.mp4",
+        expectedStoragePath: "move-media/move-mindful-breathing-stroll/v1/mindful-gentle-walk.mp4",
+        expectedUrl: "/move-media/mindful-gentle-walk.mp4",
+      },
+      {
+        activityId: "move-seated-torso-twists",
+        activityName: "Seated Gentle Torso Twists",
+        filename: "seated-gentle-torso-twists.mp4",
+        expectedStoragePath: "move-media/move-seated-torso-twists/v1/seated-gentle-torso-twists.mp4",
+        expectedUrl: "/move-media/seated-gentle-torso-twists.mp4",
+      },
+      {
+        activityId: "move-low-lunge-hip-opener",
+        activityName: "Low Lunge Gentle Hip Stretch",
+        filename: "low-lunge-gentle-hip-stretch.mp4",
+        expectedStoragePath: "move-media/move-low-lunge-hip-opener/v1/low-lunge-gentle-hip-stretch.mp4",
+        expectedUrl: "/move-media/low-lunge-gentle-hip-stretch.mp4",
+      },
+      {
+        activityId: "move-crescent-side-stretch",
+        activityName: "Standing Crescent Side Bend",
+        filename: "standing-crescent-side-bend.mp4",
+        expectedStoragePath: "move-media/move-crescent-side-stretch/v1/standing-crescent-side-bend.mp4",
+        expectedUrl: "/move-media/standing-crescent-side-bend.mp4",
+      },
+      {
+        activityId: "move-supported-tree-pose",
+        activityName: "Supported Tree Pose (Vrksasana)",
+        filename: "supported-tree-pose.mp4",
+        expectedStoragePath: "move-media/move-supported-tree-pose/v1/supported-tree-pose.mp4",
+        expectedUrl: "/move-media/supported-tree-pose.mp4",
+      },
+      {
+        activityId: "move-classical-sun-flow-slow",
+        activityName: "Slow-Paced Classical Sun Flow",
+        filename: "slow-paced-classical-sun-flow.mp4",
+        expectedStoragePath: "move-media/move-classical-sun-flow-slow/v1/slow-paced-classical-sun-flow.mp4",
+        expectedUrl: "/move-media/slow-paced-classical-sun-flow.mp4",
+      },
+      {
+        activityId: "move-morning-mobility-flow",
+        activityName: "Energizing Morning Mobility Flow",
+        filename: "energizing-morning-mobility-flow.mp4",
+        expectedStoragePath: "move-media/move-morning-mobility-flow/v1/energizing-morning-mobility-flow.mp4",
+        expectedUrl: "/move-media/energizing-morning-mobility-flow.mp4",
+      },
+      {
+        activityId: "move-neck-shoulder-unwind",
+        activityName: "Neck & Shoulder Gentle Unwind",
+        filename: "neck-shoulder-gentle-unwind.mp4",
+        expectedStoragePath: "move-media/move-neck-shoulder-unwind/v1/neck-shoulder-gentle-unwind.mp4",
+        expectedUrl: "/move-media/neck-shoulder-gentle-unwind.mp4",
+      },
+      {
+        activityId: "move-chair-gentle-reset",
+        activityName: "Desk & Chair Gentle Reset",
+        filename: "desk-chair-gentle-reset.mp4",
+        expectedStoragePath: "move-media/move-chair-gentle-reset/v1/desk-chair-gentle-reset.mp4",
+        expectedUrl: "/move-media/desk-chair-gentle-reset.mp4",
+      },
+      {
+        activityId: "move-breath-body-grounding",
+        activityName: "Breath & Body Grounding",
+        filename: "breath-body-grounding.mp4",
+        expectedStoragePath: "move-media/move-breath-body-grounding/v1/breath-body-grounding.mp4",
+        expectedUrl: "/move-media/breath-body-grounding.mp4",
+      },
+      {
+        activityId: "move-ankle-calf-mobility",
+        activityName: "Ankle Circles & Calf Pumps",
+        filename: "ankle-circles-calf-pumps.mp4",
+        expectedStoragePath: "move-media/move-ankle-calf-mobility/v1/ankle-circles-calf-pumps.mp4",
+        expectedUrl: "/move-media/ankle-circles-calf-pumps.mp4",
+      },
+      {
+        activityId: "move-supported-bird-dog",
+        activityName: "Supported Bird-Dog Extension",
+        filename: "supported-bird-dog-extension.mp4",
+        expectedStoragePath: "move-media/move-supported-bird-dog/v1/supported-bird-dog-extension.mp4",
+        expectedUrl: "/move-media/supported-bird-dog-extension.mp4",
+      },
     ] as const;
 
     const approvedImageMappings = [
@@ -575,7 +669,7 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
       },
     ] as const;
 
-    it("verifies all approved filenames exist in APPROVED_PUBLIC_MOVE_MEDIA_FILES while preserving the initial 5", () => {
+    it("verifies all approved filenames exist in APPROVED_PUBLIC_MOVE_MEDIA_FILES while preserving the initial 8", () => {
       expect(APPROVED_PUBLIC_MOVE_MEDIA_FILES).toEqual([
         "cat-cow-v3.mp4",
         "childs-pose.mp4",
@@ -585,7 +679,58 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
         "legs-up-the-wall.mp4",
         "reclining-butterfly.mp4",
         "supine-pelvic-tilts.png",
+        "mindful-gentle-walk.mp4",
+        "seated-gentle-torso-twists.mp4",
+        "standing-crescent-side-bend.mp4",
+        "supported-tree-pose.mp4",
+        "low-lunge-gentle-hip-stretch.mp4",
+        "neck-shoulder-gentle-unwind.mp4",
+        "ankle-circles-calf-pumps.mp4",
+        "breath-body-grounding.mp4",
+        "desk-chair-gentle-reset.mp4",
+        "energizing-morning-mobility-flow.mp4",
+        "slow-paced-classical-sun-flow.mp4",
+        "supported-bird-dog-extension.mp4",
       ]);
+      expect(APPROVED_PUBLIC_MOVE_MEDIA_FILES.length).toBe(20);
+    });
+
+    it("covers all 20 unique catalog activities with 19 approved videos, 1 infographic, valid public files, and zero duplicates", () => {
+      expect(MOVE_ACTIVITY_CATALOG.length).toBe(20);
+      expect(approvedVideoMappings.length).toBe(19);
+      expect(approvedImageMappings.length).toBe(1);
+
+      const resolvedUrls = new Set<string>();
+      const storagePaths = new Set<string>();
+      const activityIds = new Set<string>();
+      const publicMoveMediaDir = path.resolve(process.cwd(), "public", "move-media");
+
+      for (const activity of MOVE_ACTIVITY_CATALOG) {
+        expect(activityIds.has(activity.id)).toBe(false);
+        activityIds.add(activity.id);
+
+        const resolved = resolveActivityMedia(activity);
+        expect(resolved).toBeDefined();
+        expect(isMoveMediaAsset(resolved)).toBe(true);
+        if (!isMoveMediaAsset(resolved)) continue;
+
+        expect(resolved.status).toBe("approved");
+        expect(storagePaths.has(resolved.storagePath)).toBe(false);
+        storagePaths.add(resolved.storagePath);
+
+        const url = resolveMediaUrl(resolved.storagePath);
+        expect(typeof url).toBe("string");
+        expect(url!.length).toBeGreaterThan(0);
+        expect(url!.startsWith("/move-media/")).toBe(true);
+        expect(resolvedUrls.has(url!)).toBe(false);
+        resolvedUrls.add(url!);
+
+        const filename = url!.replace("/move-media/", "");
+        expect(fs.existsSync(path.join(publicMoveMediaDir, filename))).toBe(true);
+      }
+
+      expect(activityIds.size).toBe(20);
+      expect(resolvedUrls.size).toBe(20);
     });
 
     it("verifies all approved video and image activities exist in MOVE_ACTIVITY_CATALOG with exact IDs", () => {
@@ -762,20 +907,41 @@ describe("Move & Flow — Media Architecture & Contracts", () => {
       }
     });
 
-    it("gracefully falls back to placeholder for activities without mediaAssets", () => {
-      const noMediaActivity = MOVE_ACTIVITY_CATALOG.find(
-        (a) => a.id === "move-mindful-breathing-stroll",
-      )!;
-      const html = renderToStaticMarkup(
+    it("gracefully falls back to placeholder for a synthetic activity without approved media", () => {
+      const noMediaHtml = renderToStaticMarkup(
         React.createElement(MoveMedia, {
-          activity: noMediaActivity,
+          activity: samplePlaceholderActivity,
           aspectRatio: "video",
         }),
       );
 
-      expect(html).toContain('data-media-type="placeholder"');
-      expect(html).not.toContain("<video");
-      expect(html).not.toContain("<img");
+      expect(noMediaHtml).toContain('data-media-type="placeholder"');
+      expect(noMediaHtml).not.toContain("<video");
+      expect(noMediaHtml).not.toContain("<img");
+
+      const unapprovedSyntheticActivity: Activity = {
+        ...samplePlaceholderActivity,
+        id: "move-synthetic-draft",
+        mediaAssets: [
+          {
+            ...sampleApprovedVideoAsset,
+            id: "media-synthetic-draft-v1",
+            activityId: "move-synthetic-draft",
+            status: "draft",
+          },
+        ],
+      };
+
+      const draftMediaHtml = renderToStaticMarkup(
+        React.createElement(MoveMedia, {
+          activity: unapprovedSyntheticActivity,
+          aspectRatio: "video",
+        }),
+      );
+
+      expect(draftMediaHtml).toContain('data-media-type="placeholder"');
+      expect(draftMediaHtml).not.toContain("<video");
+      expect(draftMediaHtml).not.toContain("<img");
     });
   });
 });

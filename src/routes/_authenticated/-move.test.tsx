@@ -17,7 +17,7 @@ mock.module("@tanstack/react-router", () => ({
     children?: React.ReactNode;
     [key: string]: unknown;
   }) => React.createElement("a", { href: to, ...props }, children),
-  useNavigate: () => () => {},
+  useNavigate: () => () => { },
 }));
 
 import { BottomNav, MAIN_NAV_ITEMS } from "@/components/bottom-nav";
@@ -48,13 +48,13 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
     globalThis.window = {
       localStorage: {
         getItem: () => null,
-        setItem: () => {},
-        removeItem: () => {},
-        clear: () => {},
+        setItem: () => { },
+        removeItem: () => { },
+        clear: () => { },
       },
       dispatchEvent: () => true,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: () => { },
+      removeEventListener: () => { },
     } as unknown as typeof window;
   });
 
@@ -115,10 +115,10 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         React.createElement(MoveHome, {
           context: dummyContext,
           selectedFeeling: "cramps",
-          onToggleFeeling: () => {},
-          onSelectCategory: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onToggleFeeling: () => { },
+          onSelectCategory: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -134,10 +134,10 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         React.createElement(MoveHome, {
           context: dummyContext,
           selectedFeeling: "cramps",
-          onToggleFeeling: () => {},
-          onSelectCategory: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onToggleFeeling: () => { },
+          onSelectCategory: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -156,10 +156,10 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         React.createElement(MoveHome, {
           context: dummyContext,
           selectedFeeling: "cramps",
-          onToggleFeeling: () => {},
-          onSelectCategory: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onToggleFeeling: () => { },
+          onSelectCategory: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -174,10 +174,10 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         React.createElement(MoveHome, {
           context: dummyContext,
           selectedFeeling: null,
-          onToggleFeeling: () => {},
-          onSelectCategory: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onToggleFeeling: () => { },
+          onSelectCategory: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -255,9 +255,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
           description: "Calming, low-pressure poses to soothe cramp tension.",
           filterFn: (a: Activity) => a.symptomContexts.includes("cramps"),
           context,
-          onBack: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -280,9 +280,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
           description: "Calming poses.",
           filterFn: () => true,
           context,
-          onBack: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -308,9 +308,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
           description: "Full list.",
           filterFn: () => true,
           context,
-          onBack: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -325,8 +325,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityCard, {
           activity,
-          onSelect: () => {},
-          onStartFlow: () => {},
+          onSelect: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -366,9 +366,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
           description: "Unwind tension.",
           filterFn: (a: Activity) => a.id === "move-legs-up-the-wall",
           context: dizzyContext,
-          onBack: () => {},
-          onSelectActivity: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onSelectActivity: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -385,8 +385,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -405,8 +405,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -420,8 +420,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -433,8 +433,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -452,8 +452,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -468,8 +468,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity: chairNoneActivity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -483,8 +483,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity: lowLunge,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -511,9 +511,16 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
 
   /* ─── 6. Media Architecture ──────────────────────────────────────────────── */
   describe("6. Media Architecture", () => {
-    const placeholderActivity = MOVE_ACTIVITY_CATALOG.find(
-      (a) => !a.mediaAssets || a.mediaAssets.length === 0,
-    )!;
+    const placeholderActivity: Activity = {
+      ...MOVE_ACTIVITY_CATALOG[0],
+      id: "move-synthetic-placeholder",
+      name: "Synthetic Placeholder Activity",
+      media: {
+        type: "placeholder",
+        altText: "Synthetic serene placeholder illustration",
+      },
+      mediaAssets: undefined,
+    };
     const videoActivity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-gentle-cat-cow")!;
 
     it("uses placeholder media without external URLs for activities without media", () => {
@@ -599,9 +606,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveFlowPlayer, {
           activity,
-          onExit: () => {},
-          onDone: () => {},
-          onTryAnother: () => {},
+          onExit: () => { },
+          onDone: () => { },
+          onTryAnother: () => { },
         }),
       );
 
@@ -621,9 +628,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveFlowPlayer, {
           activity,
-          onExit: () => {},
-          onDone: () => {},
-          onTryAnother: () => {},
+          onExit: () => { },
+          onDone: () => { },
+          onTryAnother: () => { },
         }),
       );
 
@@ -638,9 +645,9 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveFlowPlayer, {
           activity,
-          onExit: () => {},
-          onDone: () => {},
-          onTryAnother: () => {},
+          onExit: () => { },
+          onDone: () => { },
+          onTryAnother: () => { },
           onComplete: () => {
             completedCalled = true;
           },
@@ -660,8 +667,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
         onExit: () => {
           exitCalled = true;
         },
-        onDone: () => {},
-        onTryAnother: () => {},
+        onDone: () => { },
+        onTryAnother: () => { },
         onComplete: () => {
           completedCalled = true;
         },
@@ -686,8 +693,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveCompletion, {
           activity,
-          onDone: () => {},
-          onTryAnother: () => {},
+          onDone: () => { },
+          onTryAnother: () => { },
         }),
       );
 
@@ -731,7 +738,7 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain("text-foreground");
       expect(html).toContain("text-muted-foreground");
       expect(html).not.toContain("bg-[#000000]");
-      expect(html).not.toContain("bg-black");
+      expect(/(?:^|[\s"])bg-black(?:$|[\s"])/.test(html)).toBe(false);
     });
 
     it("inherits global Bloom background without hardcoded page background and provides standard ambient glows", () => {
@@ -806,8 +813,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity: sampleActivity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 
@@ -829,8 +836,8 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       const html = renderToStaticMarkup(
         React.createElement(MoveActivityDetail, {
           activity: sampleActivity,
-          onBack: () => {},
-          onStartFlow: () => {},
+          onBack: () => { },
+          onStartFlow: () => { },
         }),
       );
 

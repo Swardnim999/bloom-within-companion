@@ -116,6 +116,18 @@ export const APPROVED_PUBLIC_MOVE_MEDIA_FILES = Object.freeze([
   "legs-up-the-wall.mp4",
   "reclining-butterfly.mp4",
   "supine-pelvic-tilts.png",
+  "mindful-gentle-walk.mp4",
+  "seated-gentle-torso-twists.mp4",
+  "standing-crescent-side-bend.mp4",
+  "supported-tree-pose.mp4",
+  "low-lunge-gentle-hip-stretch.mp4",
+  "neck-shoulder-gentle-unwind.mp4",
+  "ankle-circles-calf-pumps.mp4",
+  "breath-body-grounding.mp4",
+  "desk-chair-gentle-reset.mp4",
+  "energizing-morning-mobility-flow.mp4",
+  "slow-paced-classical-sun-flow.mp4",
+  "supported-bird-dog-extension.mp4",
 ] as const);
 
 export type ApprovedPublicMoveMediaFile = (typeof APPROVED_PUBLIC_MOVE_MEDIA_FILES)[number];

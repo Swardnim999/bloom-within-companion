@@ -1,3 +1,25 @@
 - [x] Make Settings preferences persistent and functional
 - [x] Make unsupported capabilities explicit
 - [x] Add export archive and validate the build
+- [x] **Milestone B2 — Local-First Journal Storage, Offline Sync, and Cloud Reconciliation** (Status: Complete with Minor Follow-Ups)
+  - **Verified Capabilities:**
+    - Stable client-side idempotency keys (`client_entry_id`) via UUID generation.
+    - Local-first optimistic journal creation with quota rollback protection.
+    - Durable user-scoped pending outbox (`bloom.journal.pending_sync.${userId}.v1`).
+    - Idempotent remote upserts targeting `(user_id, client_entry_id)`.
+    - Offline deletion with durable tombstones (`bloom.journal.tombstones.${userId}.v1`).
+    - Tombstone-first outbox draining upon network restoration.
+    - Supabase Row Level Security (RLS) enforcement and cross-user isolation.
+    - Deterministic compound keyset pagination on `(user_id, created_at DESC, id DESC)`.
+    - Local draft preservation during cloud hydration and network transport errors.
+  - **Non-Blocking Follow-Ups (Scheduled for subsequent polish):**
+    - Bounded retries / dead-letter handling for permanent journal sync errors (e.g. 4xx HTTP responses).
+    - Cross-tab synchronization coordination (Web Locks API / BroadcastChannel) to eliminate redundant concurrent requests across multiple open tabs.
+  - **Optional Verification:**
+    - Live two-account isolation testing in browser (optional additional verification; core isolation already verified via unit test suite and code audit).
+- [x] **Move & Flow — Complete Exercise Demonstration Library (20/20)** (Status: Complete & Verified for v1.0)
+  - **Verified Capabilities:**
+    - All 20 unique Move & Flow catalog exercises mapped to approved local media assets (19 MP4 demonstration videos + 1 PNG infographic for Supine Pelvic Tilts), with all 7 prior videos and legacy placeholder fallbacks preserved.
+    - All 20 media assets verified in `public/move-media/` and `.output/public/move-media/`, with manual local playback and all six smoke-test checks passing.
+  - **Known Non-Blocking Test Note:**
+    - Unrelated pre-existing month-boundary date issue in `src/routes/_authenticated/-moments-kept.test.tsx` (`Milestone B1 — Moments Kept UI Pagination > 5. keeps already loaded entries visible when more entries are appended`): uses `Date.now() - 86400000 * 5`, which crosses into the previous month's collapsed accordion during the first 5 days of a month. Non-blocking for v1.0 release; journal functionality unaffected.
