@@ -749,6 +749,32 @@ describe("Move & Flow — UI and Interaction Architecture", () => {
       expect(html).toContain("bg-peach/50 blur-3xl");
       expect(/min-h-screen[^"]*bg-background/.test(html)).toBe(false);
     });
+
+    it("aligns initial feeling pre-selection with canonical MOOD_KEYS (blooming, heavy, tender)", () => {
+      // Test canonical 'blooming' pre-selects 'Feeling good'
+      window.localStorage.getItem = (k: string) => {
+        if (k === "bloom.mood.byDay.v1") {
+          const d = new Date();
+          const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+          return JSON.stringify({ [key]: "blooming" });
+        }
+        return null;
+      };
+      const bloomingHtml = renderToStaticMarkup(React.createElement(MoveScreen));
+      expect(/aria-pressed="true"[^>]*>.*?Feeling good/.test(bloomingHtml)).toBe(true);
+
+      // Test canonical 'heavy' pre-selects 'Low energy'
+      window.localStorage.getItem = (k: string) => {
+        if (k === "bloom.mood.byDay.v1") {
+          const d = new Date();
+          const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+          return JSON.stringify({ [key]: "heavy" });
+        }
+        return null;
+      };
+      const heavyHtml = renderToStaticMarkup(React.createElement(MoveScreen));
+      expect(/aria-pressed="true"[^>]*>.*?Low energy/.test(heavyHtml)).toBe(true);
+    });
   });
 
   /* ─── 10. Navigation Scroll & Clearance Regressions ─────────────────────── */

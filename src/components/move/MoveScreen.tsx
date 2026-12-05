@@ -6,11 +6,14 @@ import {
   getActivityById,
   evaluateActivitySafety,
   recordMoveSession,
+  selectRecentCompletedActivityIdsForUser,
+  useCompletedMoveSessions,
 } from "@/lib/move";
 import { consumeMoveHandoff, peekMoveHandoff } from "@/lib/companion/move-handoff";
 import { useProfile } from "@/lib/profile-store";
-import { useTodaySymptoms } from "@/lib/symptoms-store";
+import { todayKey, useTodaySymptoms } from "@/lib/symptoms-store";
 import { useTodayMood } from "@/lib/mood-store";
+import { getCachedUserId } from "@/lib/session";
 import { BottomNav } from "@/components/bottom-nav";
 import { MoveHome, type FeelingOptionKey, type CategoryCardDef } from "./MoveHome";
 import { MoveCategory } from "./MoveCategory";
@@ -41,6 +44,7 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
   const profile = useProfile();
   const [symptoms] = useTodaySymptoms();
   const [mood] = useTodayMood();
+  const completedSessions = useCompletedMoveSessions();
 
   // Resolve initial target activity from prop or ephemeral handoff
   const [initialHandoffActivity] = useState<Activity | null>(() => {
@@ -74,11 +78,21 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
   const [selectedCategory, setSelectedCategory] = useState<CategoryCardDef | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<Activity | null>(initialHandoffActivity);
   const [selectedFeeling, setSelectedFeeling] = useState<FeelingOptionKey | null>(() => {
-    // Sensible pre-selection from existing app state if active
+    // Sensible pre-selection from existing app state using canonical mood keys
+    const normalizedMood = mood?.trim().toLowerCase() ?? null;
     if (symptoms.includes("cramps")) return "cramps";
     if (symptoms.includes("bloating")) return "bloating";
-    if (mood === "low" || symptoms.includes("fatigue")) return "low_energy";
-    if (mood === "good" || mood === "peaceful" || mood === "radiant") return "feeling_good";
+    if (
+      normalizedMood === "low" ||
+      normalizedMood === "heavy" ||
+      normalizedMood === "tender" ||
+      symptoms.includes("fatigue")
+    ) {
+      return "low_energy";
+    }
+    if (normalizedMood === "blooming" || normalizedMood === "radiant") {
+      return "feeling_good";
+    }
     return null;
   });
 
@@ -91,21 +105,32 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
 
   // Build recommendation context combining Bloom state with current feeling selection
   const recommendationContext: MoveRecommendationContext = useMemo(() => {
+    const activeUserId = getCachedUserId();
+    const recentActivityIds = selectRecentCompletedActivityIdsForUser(
+      completedSessions,
+      activeUserId,
+    );
+    const rotationSeed = todayKey();
+
     const base = buildMoveContext({
       profile,
       symptoms,
       mood,
+      recentActivityIds,
+      rotationSeed,
     });
 
     if (!selectedFeeling) {
       return base;
     }
 
-    // Merge feeling choice into context
+    // Merge feeling choice into context while preserving previously logged symptoms & safety signals
     switch (selectedFeeling) {
       case "cramps":
         return {
           ...base,
+          energyLevel: base.energyLevel === "low" ? "low" : "steady",
+          mood: base.energyLevel === "low" ? base.mood : null,
           symptoms: Array.from(new Set([...(base.symptoms || []), "cramps"])),
         };
       case "low_energy":
@@ -117,6 +142,8 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
       case "bloating":
         return {
           ...base,
+          energyLevel: base.energyLevel === "low" ? "low" : "steady",
+          mood: base.energyLevel === "low" ? base.mood : null,
           symptoms: Array.from(new Set([...(base.symptoms || []), "bloating"])),
         };
       case "feeling_good":
@@ -128,7 +155,7 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
       default:
         return base;
     }
-  }, [profile, symptoms, mood, selectedFeeling]);
+  }, [profile, symptoms, mood, completedSessions, selectedFeeling]);
 
   // Dynamic handoff listener for route changes while MoveScreen is mounted
   useEffect(() => {

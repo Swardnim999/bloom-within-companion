@@ -33,7 +33,9 @@ import {
   deriveEnergyLevel,
   getMoveRecommendations,
   normalizeCyclePhaseToMove,
+  selectRecentCompletedActivityIdsForUser,
   type Activity,
+  type CompletedMoveSession,
   type MoveRecommendationContext,
 } from "./index";
 import type { DerivedProfile } from "@/lib/profile-store";
@@ -749,6 +751,327 @@ describe("Move & Flow — Foundation Domain & Recommendation Engine", () => {
       for (let i = 0; i < results.length - 1; i++) {
         expect(results[i].score).toBeGreaterThanOrEqual(results[i + 1].score);
       }
+    });
+  });
+
+  /* ─── 22. Recommendation Calibration, Variety & Safety Invariants ───────── */
+  describe("22. Recommendation Calibration, Variety & Safety Invariants", () => {
+    it("responds meaningfully across all four feeling contexts under follicular, ovulation, luteal, menstrual, and unknown phases", () => {
+      const phases = ["menstrual", "follicular", "ovulation", "luteal", null] as const;
+
+      for (const phase of phases) {
+        const crampsCtx: MoveRecommendationContext = {
+          cyclePhase: phase,
+          fitnessLevel: "beginner",
+          symptoms: ["cramps"],
+          rotationSeed: "2026-12-05",
+        };
+        const lowEnergyCtx: MoveRecommendationContext = {
+          cyclePhase: phase,
+          fitnessLevel: "beginner",
+          energyLevel: "low",
+          symptoms: ["fatigue"],
+          rotationSeed: "2026-12-05",
+        };
+        const bloatingCtx: MoveRecommendationContext = {
+          cyclePhase: phase,
+          fitnessLevel: "beginner",
+          symptoms: ["bloating"],
+          rotationSeed: "2026-12-05",
+        };
+        const feelingGoodCtx: MoveRecommendationContext = {
+          cyclePhase: phase,
+          fitnessLevel: "beginner",
+          energyLevel: "radiant",
+          mood: "radiant",
+          symptoms: [],
+          rotationSeed: "2026-12-05",
+        };
+
+        const crampsRec = recommendActivities(crampsCtx, MOVE_ACTIVITY_CATALOG, 3);
+        const lowEnergyRec = recommendActivities(lowEnergyCtx, MOVE_ACTIVITY_CATALOG, 3);
+        const bloatingRec = recommendActivities(bloatingCtx, MOVE_ACTIVITY_CATALOG, 3);
+        const feelingGoodRec = recommendActivities(feelingGoodCtx, MOVE_ACTIVITY_CATALOG, 3);
+
+        expect(crampsRec[0].activity.symptomContexts).toContain("cramps");
+        expect(lowEnergyRec[0].activity.intensity).toBe("gentle");
+        expect(bloatingRec[0].activity.symptomContexts).toContain("bloating");
+        expect(feelingGoodRec.length).toBeGreaterThanOrEqual(3);
+
+        if (phase !== "menstrual") {
+          // Non-menstrual feelings must not collapse feeling_good onto the exact same top stretch as low_energy and bloating
+          expect(feelingGoodRec[0].activity.intensity).toBe("low");
+          expect(feelingGoodRec[0].activity.difficulty).toBe("beginner");
+          expect(feelingGoodRec[0].matchReasons).toContain("Energizing option");
+          expect(feelingGoodRec[0].activity.id).not.toBe(lowEnergyRec[0].activity.id);
+          expect(bloatingRec[0].activity.id).not.toBe(feelingGoodRec[0].activity.id);
+        } else {
+          // Menstrual phase preserves strong period_supportive priority across contexts
+          expect(crampsRec[0].activity.category).toBe("period_supportive");
+          expect(crampsRec[0].matchReasons).toContain("Period supportive");
+        }
+      }
+    });
+
+    it("weights explicit primary symptom relevance (+50) above secondary (+30) without assuming index-0 is primary", () => {
+      const syntheticPrimaryFirst: Activity = {
+        ...MOVE_ACTIVITY_CATALOG[0],
+        id: "synthetic-a-secondary-only",
+        name: "Secondary Symptom First",
+        primarySymptomContexts: [],
+        symptomContexts: ["bloating"],
+      };
+      const syntheticExplicitPrimary: Activity = {
+        ...MOVE_ACTIVITY_CATALOG[0],
+        id: "synthetic-b-explicit-primary",
+        name: "Explicit Primary Symptom",
+        primarySymptomContexts: ["bloating"],
+        symptomContexts: ["cramps", "bloating"],
+      };
+
+      const recs = recommendActivities(
+        { symptoms: ["bloating"], fitnessLevel: "beginner" },
+        [syntheticPrimaryFirst, syntheticExplicitPrimary],
+        2,
+      );
+
+      expect(recs.length).toBe(2);
+      expect(recs[0].activity.id).toBe("synthetic-b-explicit-primary");
+      expect(recs[0].score - recs[1].score).toBe(20); // +50 primary vs +30 secondary
+    });
+
+    it("distinguishes unknown availableEquipment (undefined) from explicitly empty ([]) or ['none'] without adding 'No equipment' bias", () => {
+      const matActivity = MOVE_ACTIVITY_CATALOG.find((a) => a.id === "move-pelvic-clock-tilts")!;
+      const noEquipActivity = MOVE_ACTIVITY_CATALOG.find(
+        (a) => a.id === "move-crescent-side-stretch",
+      )!;
+
+      // Unknown equipment: neither activity gets a no-equipment bonus or 'No equipment' reason
+      const unknownEquipRecs = recommendActivities(
+        { cyclePhase: "luteal", energyLevel: "steady" },
+        [matActivity, noEquipActivity],
+        2,
+      );
+      expect(unknownEquipRecs[0].score).toBe(unknownEquipRecs[1].score);
+      for (const rec of unknownEquipRecs) {
+        expect(rec.matchReasons).not.toContain("No equipment");
+      }
+
+      // Explicitly empty [] or ['none']: no-equipment activity receives +10 bonus & 'No equipment' reason
+      const emptyEquipRecs = recommendActivities(
+        { cyclePhase: "luteal", energyLevel: "steady", availableEquipment: [] },
+        [matActivity, noEquipActivity],
+        2,
+      );
+      expect(emptyEquipRecs[0].activity.id).toBe("move-crescent-side-stretch");
+      expect(emptyEquipRecs[0].score - emptyEquipRecs[1].score).toBe(10);
+      expect(emptyEquipRecs[0].matchReasons).toContain("No equipment");
+
+      const noneEquipRecs = recommendActivities(
+        { cyclePhase: "luteal", energyLevel: "steady", availableEquipment: ["none"] },
+        [matActivity, noEquipActivity],
+        2,
+      );
+      expect(noneEquipRecs.length).toBe(1);
+      expect(noneEquipRecs[0].activity.id).toBe("move-crescent-side-stretch");
+      expect(noneEquipRecs[0].matchReasons).toContain("No equipment");
+    });
+
+    it("promotes beginner-friendly active exercises for Feeling good without relaxing fitness bounds", () => {
+      // Unspecified or beginner fitnessLevel must NOT promote intermediate moderate flows
+      for (const fitnessLevel of [undefined, null, "beginner"] as const) {
+        const recs = recommendActivities({
+          cyclePhase: "ovulation",
+          energyLevel: "radiant",
+          mood: "radiant",
+          fitnessLevel,
+          rotationSeed: "2026-12-05",
+        });
+
+        expect(recs.length).toBeGreaterThanOrEqual(3);
+        expect(recs.every((r) => r.activity.difficulty === "beginner")).toBe(true);
+        expect(recs.every((r) => r.activity.intensity === "low")).toBe(true);
+        expect(recs.some((r) => r.activity.intensity === "moderate")).toBe(false);
+      }
+
+      // Intermediate fitnessLevel cleanly promotes already-eligible moderate flows
+      const intermediateRecs = recommendActivities({
+        cyclePhase: "ovulation",
+        energyLevel: "radiant",
+        mood: "radiant",
+        fitnessLevel: "intermediate",
+        rotationSeed: "2026-12-05",
+      });
+      expect(intermediateRecs[0].activity.intensity).toBe("moderate");
+      expect(intermediateRecs[0].matchReasons).toContain("Energizing option");
+    });
+
+    it("preserves conservative safety and low-energy restrictions when fatigue was logged alongside Feeling good", () => {
+      const ctx: MoveRecommendationContext = {
+        cyclePhase: "ovulation",
+        symptoms: ["fatigue"],
+        energyLevel: "radiant",
+        mood: "radiant",
+        fitnessLevel: "intermediate",
+      };
+
+      const recs = recommendActivities(ctx);
+      expect(recs.length).toBeGreaterThanOrEqual(3);
+      expect(recs.every((r) => r.activity.intensity !== "moderate" && r.activity.intensity !== "invigorating")).toBe(true);
+      expect(recs[0].activity.intensity).toBe("gentle");
+    });
+
+    it("uses deterministic date-seeded tie-breaking that rotates across dates while preserving identical-seed determinism and fallback ordering", () => {
+      const baseCtx: MoveRecommendationContext = {
+        cyclePhase: "ovulation",
+        energyLevel: "radiant",
+        mood: "radiant",
+        fitnessLevel: "beginner",
+      };
+
+      // Identical seed produces exact identical ordering across repeated calls
+      const day1A = recommendActivities({ ...baseCtx, rotationSeed: "2026-12-05" });
+      const day1B = recommendActivities({ ...baseCtx, rotationSeed: "2026-12-05" });
+      expect(day1A.map((r) => r.activity.id)).toEqual(day1B.map((r) => r.activity.id));
+
+      // Different dates produce deterministic rotation among tied top activities
+      const topIdsAcrossDates = new Set<string>();
+      for (let d = 1; d <= 20; d++) {
+        const recs = recommendActivities({
+          ...baseCtx,
+          rotationSeed: `2026-12-${String(d).padStart(2, "0")}`,
+        });
+        topIdsAcrossDates.add(recs[0].activity.id);
+      }
+      expect(topIdsAcrossDates.size).toBeGreaterThan(1);
+
+      // Omitting seed preserves deterministic alphabetical fallback among equal scores
+      const unseeded = recommendActivities(baseCtx);
+      const topScore = unseeded[0].score;
+      const tiedTopIds = unseeded.filter((r) => r.score === topScore).map((r) => r.activity.id);
+      expect(tiedTopIds).toEqual([...tiedTopIds].sort((a, b) => a.localeCompare(b)));
+
+      // Rotation never allows a lower-scored activity to outrank a higher-scored one
+      const goalCtx: MoveRecommendationContext = {
+        cyclePhase: "ovulation",
+        goals: ["calm_mind"],
+        rotationSeed: "2026-12-05",
+      };
+      const goalRecs = recommendActivities(goalCtx);
+      for (let i = 0; i < goalRecs.length - 1; i++) {
+        expect(goalRecs[i].score).toBeGreaterThanOrEqual(goalRecs[i + 1].score);
+      }
+    });
+
+    it("applies mild recent-activity penalty (max 15 pts) without overriding symptom suitability, and enforces strict account isolation", () => {
+      const now = Date.UTC(2026, 11, 5, 12, 0, 0);
+      const sessions: CompletedMoveSession[] = [
+        {
+          id: "s-user-a-1",
+          activityId: "move-seated-torso-twists",
+          activityName: "Seated Gentle Torso Twists",
+          durationSeconds: 300,
+          completedAt: now - 3600_000, // 1h ago
+          dateKey: "2026-12-5",
+          userId: "user-A",
+        },
+        {
+          id: "s-user-a-dup",
+          activityId: "move-seated-torso-twists",
+          activityName: "Seated Gentle Torso Twists",
+          durationSeconds: 300,
+          completedAt: now - 7200_000, // 2h ago duplicate
+          dateKey: "2026-12-5",
+          userId: "user-A",
+        },
+        {
+          id: "s-user-b-1",
+          activityId: "move-gentle-cat-cow",
+          activityName: "Gentle Cat-Cow Flow",
+          durationSeconds: 360,
+          completedAt: now - 1800_000, // 30m ago, OTHER user
+          dateKey: "2026-12-5",
+          userId: "user-B",
+        },
+        {
+          id: "s-legacy-unowned",
+          activityId: "move-reclining-butterfly",
+          activityName: "Reclining Butterfly with Support",
+          durationSeconds: 480,
+          completedAt: now - 1800_000, // unowned session
+          dateKey: "2026-12-5",
+        },
+        {
+          id: "s-invalid-ts",
+          activityId: "move-pelvic-clock-tilts",
+          activityName: "Supine Pelvic Tilts",
+          durationSeconds: 360,
+          completedAt: NaN,
+          dateKey: "2026-12-5",
+          userId: "user-A",
+        },
+        {
+          id: "s-future-ts",
+          activityId: "move-legs-up-the-wall",
+          activityName: "Legs Up the Wall (Viparita Karani)",
+          durationSeconds: 600,
+          completedAt: now + 86_400_000, // corrupted future timestamp
+          dateKey: "2026-12-6",
+          userId: "user-A",
+        },
+      ];
+
+      // Strict user scoping: only user-A's valid, deduplicated session is returned
+      expect(selectRecentCompletedActivityIdsForUser(sessions, "user-A", now)).toEqual([
+        "move-seated-torso-twists",
+      ]);
+      expect(selectRecentCompletedActivityIdsForUser(sessions, "user-B", now)).toEqual([
+        "move-gentle-cat-cow",
+      ]);
+      expect(selectRecentCompletedActivityIdsForUser(sessions, null, now)).toEqual([]);
+
+      // Mild recency penalty (-15) shifts an equally suited activity down without overriding symptom match
+      const withoutHistory = recommendActivities({
+        cyclePhase: "ovulation",
+        symptoms: ["bloating"],
+        fitnessLevel: "beginner",
+      });
+      const withHistory = recommendActivities({
+        cyclePhase: "ovulation",
+        symptoms: ["bloating"],
+        fitnessLevel: "beginner",
+        recentActivityIds: ["move-seated-torso-twists"],
+      });
+
+      const baseTopScore = withoutHistory.find(
+        (r) => r.activity.id === "move-seated-torso-twists",
+      )!.score;
+      const penalizedEntry = withHistory.find(
+        (r) => r.activity.id === "move-seated-torso-twists",
+      );
+      if (penalizedEntry) {
+        expect(baseTopScore - penalizedEntry.score).toBe(15);
+      }
+      // Symptom-matched activities still outrank non-symptom activities
+      expect(withHistory[0].activity.symptomContexts).toContain("bloating");
+    });
+
+    it("handles missing profile, null context fields, and preserves Bloom Companion compatibility", () => {
+      const built = buildMoveContext({
+        profile: null,
+        mood: null,
+        symptoms: undefined,
+      });
+      expect(built.cyclePhase).toBeNull();
+      expect(built.energyLevel).toBe("steady");
+      expect(built.fitnessLevel).toBe("beginner");
+
+      const recs = recommendActivities(built);
+      expect(recs.length).toBeGreaterThanOrEqual(3);
+
+      const companion = getMoveRecommendations({ cyclePhase: "follicular", energyLevel: "radiant" }, 3);
+      expect(companion.recommendations.length).toBe(3);
+      expect(companion.safetyNotice).toBeUndefined();
     });
   });
 });

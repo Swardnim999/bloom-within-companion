@@ -36,18 +36,40 @@ import { normalizeSymptom } from "@/lib/symptom-catalog";
  * Scoring weights for deterministic ranking.
  */
 const WEIGHTS = {
-  symptomMatch: 40,
-  cycleDirectMatch: 35,
-  cycleAnyMatch: 20,
+  primarySymptomMatch: 50,
+  secondarySymptomMatch: 30,
+  menstrualCycleDirectMatch: 35,
+  menstrualPeriodSupportiveBonus: 25,
+  cycleDirectMatch: 25,
+  cycleAnyMatch: 15,
   lowEnergyGentleMatch: 30,
-  radiantEnergyActiveMatch: 20,
+  lowEnergyLowMatch: 15,
+  radiantEnergyModerateMatch: 35,
+  radiantEnergyLowActiveMatch: 25,
+  steadyAccessibleMatch: 10,
   goalMatch: 25,
   fitnessLevelMatch: 25,
   fitnessLevelMismatchPenalty: -20,
   durationMatch: 20,
   noEquipmentBonus: 10,
+  equipmentMatchBonus: 15,
   agePersonalizationMatch: 10,
+  mostRecentActivityPenalty: -15,
+  recentActivityPenalty: -8,
 } as const;
+
+/**
+ * Deterministic 32-bit FNV-1a hash for date-seeded tie-breaking among equal scores.
+ */
+function hashTieBreakerKey(seed: string | number, activityId: string): number {
+  const input = `${String(seed).trim()}::${activityId}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
 
 /**
  * Maps raw or legacy cycle labels/kinds to canonical MoveCyclePhase.
@@ -78,25 +100,41 @@ export function normalizeCyclePhaseToMove(rawPhase?: string | null): MoveCyclePh
 function scoreActivity(
   activity: Activity,
   context: MoveRecommendationContext,
+  recentRankByActivityId?: ReadonlyMap<string, number>,
 ): { score: number; matchReasons: string[] } {
   let score = 50; // baseline score for any eligible candidate
   const reasons: string[] = [];
 
   const rawSymptoms = context.symptoms || [];
-  const normalizedUserSymptoms = rawSymptoms.map((s) =>
-    normalizeSymptom(String(s).trim().toLowerCase()),
+  const normalizedUserSymptoms = Array.from(
+    new Set(rawSymptoms.map((s) => normalizeSymptom(String(s).trim().toLowerCase())).filter(Boolean)),
   );
 
-  // 1. Symptom Context
-  let matchedSymptomCount = 0;
-  for (const symptom of activity.symptomContexts) {
-    const norm = normalizeSymptom(symptom.toLowerCase());
-    if (normalizedUserSymptoms.includes(norm)) {
-      matchedSymptomCount++;
+  // 1. Symptom Context (Explicit primary vs secondary relevance)
+  const primarySet = new Set(
+    (activity.primarySymptomContexts || [])
+      .map((s) => normalizeSymptom(s.toLowerCase()))
+      .filter(Boolean),
+  );
+  const secondarySet = new Set(
+    activity.symptomContexts
+      .map((s) => normalizeSymptom(s.toLowerCase()))
+      .filter((s) => Boolean(s) && !primarySet.has(s)),
+  );
+
+  let primaryMatches = 0;
+  let secondaryMatches = 0;
+  for (const userSym of normalizedUserSymptoms) {
+    if (primarySet.has(userSym)) {
+      primaryMatches++;
+    } else if (secondarySet.has(userSym)) {
+      secondaryMatches++;
     }
   }
-  if (matchedSymptomCount > 0) {
-    score += matchedSymptomCount * WEIGHTS.symptomMatch;
+  if (primaryMatches > 0 || secondaryMatches > 0) {
+    score +=
+      primaryMatches * WEIGHTS.primarySymptomMatch +
+      secondaryMatches * WEIGHTS.secondarySymptomMatch;
     reasons.push("Symptom comfort");
   }
 
@@ -104,13 +142,14 @@ function scoreActivity(
   const movePhase = normalizeCyclePhaseToMove(context.cyclePhase);
   if (movePhase) {
     if (activity.cycleContexts.includes(movePhase)) {
-      score += WEIGHTS.cycleDirectMatch;
       if (movePhase === "menstrual") {
+        score += WEIGHTS.menstrualCycleDirectMatch;
         reasons.push("Period supportive");
         if (activity.category === "period_supportive") {
-          score += 25;
+          score += WEIGHTS.menstrualPeriodSupportiveBonus;
         }
       } else {
+        score += WEIGHTS.cycleDirectMatch;
         reasons.push("Cycle phase match");
       }
     } else if (activity.cycleContexts.includes("any")) {
@@ -135,16 +174,24 @@ function scoreActivity(
       score += WEIGHTS.lowEnergyGentleMatch;
       reasons.push("Gentle option");
     } else if (activity.intensity === "low") {
-      score += 15;
+      score += WEIGHTS.lowEnergyLowMatch;
     }
   } else if (isRadiantEnergy) {
     if (activity.intensity === "moderate" || activity.intensity === "invigorating") {
-      score += WEIGHTS.radiantEnergyActiveMatch;
+      score += WEIGHTS.radiantEnergyModerateMatch;
+      reasons.push("Energizing option");
+    } else if (
+      activity.intensity === "low" &&
+      (activity.category === "mobility" ||
+        activity.category === "strength" ||
+        activity.category === "yoga")
+    ) {
+      score += WEIGHTS.radiantEnergyLowActiveMatch;
       reasons.push("Energizing option");
     }
   } else if (activity.intensity === "gentle" || activity.intensity === "low") {
     // Default steady state slightly favors accessible pacing
-    score += 10;
+    score += WEIGHTS.steadyAccessibleMatch;
   }
 
   // 4. Fitness Level
@@ -178,19 +225,28 @@ function scoreActivity(
     }
   }
 
-  // 6. Equipment Preference
-  const canDoWithNoEquipment =
-    (activity.equipment.length === 1 && activity.equipment[0] === "none") ||
-    (activity.alternativeEquipment?.includes("none") ?? false) ||
-    (activity.requiredEquipment?.length === 0 &&
-      (!activity.alternativeEquipment || activity.alternativeEquipment.includes("none")));
+  // 6. Equipment Preference (Only scored when availableEquipment is explicitly provided)
+  if (Array.isArray(context.availableEquipment)) {
+    const canDoWithNoEquipment =
+      (activity.equipment.length === 1 && activity.equipment[0] === "none") ||
+      (activity.alternativeEquipment?.includes("none") ?? false) ||
+      (activity.requiredEquipment?.length === 0 &&
+        (!activity.alternativeEquipment || activity.alternativeEquipment.includes("none")));
 
-  if (canDoWithNoEquipment) {
-    score += WEIGHTS.noEquipmentBonus;
-    reasons.push("No equipment");
-  } else if (context.availableEquipment && context.availableEquipment.length > 0) {
-    if (isActivityEquipmentCompatible(activity, context.availableEquipment)) {
-      score += 15;
+    const isExplicitlyEmpty = context.availableEquipment.length === 0;
+    const isExplicitlyNoneOnly =
+      context.availableEquipment.length === 1 && context.availableEquipment[0] === "none";
+
+    if (isExplicitlyEmpty || isExplicitlyNoneOnly) {
+      if (canDoWithNoEquipment) {
+        score += WEIGHTS.noEquipmentBonus;
+        reasons.push("No equipment");
+      }
+    } else if (isActivityEquipmentCompatible(activity, context.availableEquipment)) {
+      score += WEIGHTS.equipmentMatchBonus;
+      if (canDoWithNoEquipment && context.availableEquipment.includes("none")) {
+        reasons.push("No equipment");
+      }
     }
   }
 
@@ -218,6 +274,16 @@ function scoreActivity(
   if (context.ageGroup) {
     if (activity.ageGroups.includes("all_ages") || activity.ageGroups.includes(context.ageGroup)) {
       score += WEIGHTS.agePersonalizationMatch;
+    }
+  }
+
+  // 9. Lightweight Recent-Activity Variety Cooldown (never overrides safety or symptom suitability)
+  if (recentRankByActivityId) {
+    const rank = recentRankByActivityId.get(activity.id);
+    if (rank === 0) {
+      score += WEIGHTS.mostRecentActivityPenalty;
+    } else if (rank !== undefined && rank > 0) {
+      score += WEIGHTS.recentActivityPenalty;
     }
   }
 
@@ -251,6 +317,18 @@ export function recommendActivities(
     return [];
   }
 
+  const recentRankByActivityId = new Map<string, number>();
+  if (Array.isArray(context.recentActivityIds)) {
+    let idx = 0;
+    for (const rawId of context.recentActivityIds) {
+      if (typeof rawId !== "string") continue;
+      const cleanId = rawId.trim();
+      if (!cleanId || recentRankByActivityId.has(cleanId)) continue;
+      recentRankByActivityId.set(cleanId, idx++);
+      if (idx >= 3) break;
+    }
+  }
+
   // 2. Filter through safety layer
   const eligibleActivities: Array<{ activity: Activity; score: number; matchReasons: string[] }> =
     [];
@@ -261,16 +339,29 @@ export function recommendActivities(
       continue;
     }
 
-    const { score, matchReasons } = scoreActivity(activity, context);
+    const { score, matchReasons } = scoreActivity(activity, context, recentRankByActivityId);
     eligibleActivities.push({ activity, score, matchReasons });
   }
 
+  const hasRotationSeed =
+    context.rotationSeed !== undefined &&
+    context.rotationSeed !== null &&
+    String(context.rotationSeed).trim() !== "";
+
   // 3. Deterministic sorting:
   // Primary: highest score first
-  // Secondary: tie-breaker by activity id alphabetically (strict determinism)
+  // Secondary: deterministic date-seeded hash when rotationSeed is supplied,
+  //            falling back to activity id alphabetically for strict determinism.
   eligibleActivities.sort((a, b) => {
     if (b.score !== a.score) {
       return b.score - a.score;
+    }
+    if (hasRotationSeed) {
+      const hashA = hashTieBreakerKey(context.rotationSeed!, a.activity.id);
+      const hashB = hashTieBreakerKey(context.rotationSeed!, b.activity.id);
+      if (hashA !== hashB) {
+        return hashA - hashB;
+      }
     }
     return a.activity.id.localeCompare(b.activity.id);
   });

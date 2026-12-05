@@ -72,6 +72,11 @@ export interface Activity {
   readonly optionalEquipment?: readonly EquipmentItem[];
   readonly goals: readonly ActivityGoal[];
   readonly cycleContexts: readonly MoveCyclePhase[];
+  /**
+   * Explicit primary symptoms this activity is primarily intended to comfort (+50).
+   * Remaining entries in `symptomContexts` not listed here are treated as secondary (+30).
+   */
+  readonly primarySymptomContexts?: readonly string[];
   readonly symptomContexts: readonly string[];
   readonly ageGroups: readonly AgeGroup[];
   readonly fitnessLevels: readonly FitnessLevel[];
@@ -99,6 +104,10 @@ export interface MoveRecommendationContext {
   readonly ageGroup?: AgeGroup | null;
   readonly userAge?: number | null;
   readonly limitations?: readonly string[];
+  /** Deduplicated recent activity IDs completed by the active user (most recent first). */
+  readonly recentActivityIds?: readonly string[];
+  /** Deterministic seed (e.g. local calendar date key) for rotating equally ranked ties. */
+  readonly rotationSeed?: string | number | null;
 }
 
 export interface RecommendedActivity {

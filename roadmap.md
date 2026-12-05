@@ -23,3 +23,21 @@
     - All 20 media assets verified in `public/move-media/` and `.output/public/move-media/`, with manual local playback and all six smoke-test checks passing.
   - **Known Non-Blocking Test Note:**
     - Unrelated pre-existing month-boundary date issue in `src/routes/_authenticated/-moments-kept.test.tsx` (`Milestone B1 — Moments Kept UI Pagination > 5. keeps already loaded entries visible when more entries are appended`): uses `Date.now() - 86400000 * 5`, which crosses into the previous month's collapsed accordion during the first 5 days of a month. Non-blocking for v1.0 release; journal functionality unaffected.
+- [x] **Move & Flow — Recommendation Engine Calibration & Contextual Variety** (Status: Complete & Verified for v1.0)
+  - **Verified Capabilities:**
+    - Removed unconditional `+10` no-equipment bias when equipment availability is unspecified (`undefined`) while preserving explicit `[]`/`["none"]` and equipment compatibility checks.
+    - Added explicit primary (`+50`) vs. secondary (`+30`) symptom relevance (`primarySymptomContexts`) and trimmed over-broad `fatigue`/`bloating` catalog overlaps without loosening any safety gates.
+    - Calibrated radiant energy (`+35` moderate/invigorating when eligible, `+25` low-intensity active movements for beginner safety, `+0` gentle passive stretches), aligned `MoveScreen` canonical `MOOD_KEYS`, and preserved logged symptoms/fatigue safety checks.
+    - Calibrated non-menstrual cycle weights (`+25` direct / `+15` any) while preserving menstrual `period_supportive` priority (`+60`).
+    - Added deterministic date-seeded tie-breaking (`rotationSeed`) and strictly account-scoped recent activity cooldown (`selectRecentCompletedActivityIdsForUser`, max `-15`).
+  - **Verification Results:**
+    - Move & Companion test suites: 289 passed, 0 failed across 7 files.
+    - Full test suite: 1,836 passed, 1 known pre-existing month-boundary failure in `src/routes/_authenticated/-moments-kept.test.tsx`.
+    - TypeScript check (`bun x tsc --noEmit`): passed with 0 errors.
+    - Production build (`bun run build`): passed cleanly.
+    - Manual recommendation switching and exercise completion verification: passed.
+    - 3,600-context simulation: all 20 activities reachable as top recommendations under appropriate simulated contexts.
+  - **Documented Limitations:**
+    - Onboarding `profile.goals`, `availableEquipment`, and `preferredDurationSeconds` remain uncollected in `MoveScreen` UI (only active when explicitly supplied in context).
+    - Recency cooldown requires `session.userId === activeUserId`; legacy un-owned local sessions without a `userId` do not trigger recency penalties.
+    - Existing non-blocking month-boundary test failure in `src/routes/_authenticated/-moments-kept.test.tsx` remains unchanged (journal code untouched).

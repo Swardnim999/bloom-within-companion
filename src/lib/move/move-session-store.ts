@@ -581,6 +581,52 @@ export function getMovementSessionsForExport(userId?: string | null): CompletedM
 }
 
 /**
+ * Pure selector returning deduplicated, most-recent-first completed activity IDs
+ * strictly scoped to the specified authenticated user ID.
+ * Never mixes un-owned or cross-account sessions and safely ignores malformed entries.
+ */
+export function selectRecentCompletedActivityIdsForUser(
+  sessions: readonly CompletedMoveSession[],
+  userId?: string | null,
+  referenceNow: number = Date.now(),
+  lookbackMs: number = 48 * 60 * 60 * 1000,
+  limit: number = 3,
+): string[] {
+  if (!userId || typeof userId !== "string" || !userId.trim()) {
+    return [];
+  }
+  const cleanUserId = userId.trim();
+  const safeNow = Number.isFinite(referenceNow) && referenceNow > 0 ? referenceNow : Date.now();
+  const maxLimit = Math.max(0, Math.floor(limit));
+  if (maxLimit === 0) return [];
+
+  const latestByActivity = new Map<string, number>();
+
+  for (const s of sessions) {
+    if (!s || typeof s !== "object") continue;
+    if (s.userId !== cleanUserId) continue;
+    if (typeof s.activityId !== "string" || !s.activityId.trim()) continue;
+    if (typeof s.completedAt !== "number" || !Number.isFinite(s.completedAt) || s.completedAt <= 0) {
+      continue;
+    }
+    // Reject far-future corrupted timestamps and entries outside lookback window
+    if (s.completedAt > safeNow + 60_000) continue;
+    if (safeNow - s.completedAt > lookbackMs) continue;
+
+    const actId = s.activityId.trim();
+    const prev = latestByActivity.get(actId);
+    if (prev === undefined || s.completedAt > prev) {
+      latestByActivity.set(actId, s.completedAt);
+    }
+  }
+
+  return Array.from(latestByActivity.entries())
+    .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
+    .slice(0, maxLimit)
+    .map(([activityId]) => activityId);
+}
+
+/**
  * Clears all local move session records (e.g. on logout or account switch).
  */
 export function clearLocalMoveSessions(): void {

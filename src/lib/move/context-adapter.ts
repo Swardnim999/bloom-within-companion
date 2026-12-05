@@ -38,6 +38,8 @@ export interface BuildMoveContextParams {
   readonly availableEquipment?: readonly EquipmentItem[];
   readonly preferredDurationSeconds?: number | null;
   readonly limitations?: readonly string[];
+  readonly recentActivityIds?: readonly string[];
+  readonly rotationSeed?: string | number | null;
 }
 
 /**
@@ -156,6 +158,8 @@ export function buildMoveContext(params: BuildMoveContextParams = {}): MoveRecom
     ageGroup: group,
     userAge: age,
     limitations: params.limitations,
+    recentActivityIds: params.recentActivityIds,
+    rotationSeed: params.rotationSeed,
   };
 }
 
