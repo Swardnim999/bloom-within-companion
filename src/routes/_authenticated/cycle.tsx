@@ -26,6 +26,7 @@ import {
   X,
   NotebookPen,
   Check,
+  RefreshCw,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -37,11 +38,14 @@ import {
   kindFor as sharedKindFor,
   cycleDayFor as sharedCycleDayFor,
   phaseLabel as sharedPhaseLabel,
-  periodStatusFor as sharedPeriodStatusFor,
   heroFor as sharedHeroFor,
   fertileWindow as sharedFertileWindow,
   type DayKind as SharedDayKind,
 } from "@/lib/cycle";
+import { useAffirmation, resolveCycleAffirmationCategory } from "@/lib/affirmations";
+import { buildGentleForTodayCards, type GentleCardRoute } from "@/lib/gentle-for-today";
+import { useCompletedMoveSessions } from "@/lib/move";
+import { getCachedUserId } from "@/lib/session";
 import {
   getNotesFor,
   setNotesFor,
@@ -161,6 +165,29 @@ function CycleScreen() {
     month: "long",
   });
   const hero = sharedHeroFor(profile);
+  const completedMoveSessions = useCompletedMoveSessions();
+  const cachedUserId = getCachedUserId();
+  const gentleCards = useMemo(
+    () =>
+      buildGentleForTodayCards({
+        kind: hero.kind,
+        hasCycleData: Boolean(profile.lastPeriod),
+        profile,
+        symptoms: todaySymptoms,
+        mood,
+        completedSessions: completedMoveSessions,
+        userId: cachedUserId,
+      }),
+    [hero.kind, profile, todaySymptoms, mood, completedMoveSessions, cachedUserId],
+  );
+  const cycleAffirmationCategory = resolveCycleAffirmationCategory(
+    hero.kind,
+    Boolean(profile.lastPeriod),
+  );
+  const cycleAffirmation = useAffirmation({
+    surface: "cycle",
+    category: cycleAffirmationCategory,
+  });
   const daysToNext = Math.max(0, cycleLength - cycleDay);
   const fertile = sharedFertileWindow(profile);
   const fertileLabel = useMemo(() => {
@@ -204,7 +231,7 @@ function CycleScreen() {
     const kind = getKind(selectedDate);
     const cd = getCycleDayFor(selectedDate);
     const dateObj = new Date(viewYear, viewMonth, selectedDate);
-    return { kind, cycleDay: cd, dateObj, ...buildDayPlaceholder(selectedDate, kind, cd) };
+    return { kind, cycleDay: cd, dateObj, phaseLabel: sharedPhaseLabel(kind, cd) };
   }, [selectedDate, viewYear, viewMonth]);
 
   // Is the selected date in the future (strictly after today)?
@@ -710,24 +737,25 @@ function CycleScreen() {
           <p className="px-1 text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
             Gentle for today
           </p>
-          <RecCard
-            icon={<Leaf className="h-4 w-4" />}
-            title="Nourish with warmth"
-            body="Sip ginger or raspberry leaf tea to honor your hormonal peak."
-            tone="from-blush/40 to-peach/30"
-          />
-          <RecCard
-            icon={<Wind className="h-4 w-4" />}
-            title="Slow flow movement"
-            body="A 15-minute candlelit stretch will soften tension in your hips."
-            tone="from-lavender/40 to-secondary/30"
-          />
-          <RecCard
-            icon={<Sparkles className="h-4 w-4" />}
-            title="Romance yourself"
-            body="Light a soy candle, journal a desire, and let pleasure feel sacred."
-            tone="from-peach/40 to-blush/30"
-          />
+          {gentleCards.map((card) => (
+            <RecCard
+              key={card.key}
+              icon={
+                card.key === "nourish" ? (
+                  <Leaf className="h-4 w-4" />
+                ) : card.key === "move" ? (
+                  <Wind className="h-4 w-4" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )
+              }
+              title={card.title}
+              body={card.body}
+              tone={card.tone}
+              to={card.to}
+              search={card.search}
+            />
+          ))}
         </motion.section>
 
         {/* Affirmation */}
@@ -738,7 +766,14 @@ function CycleScreen() {
           custom={7}
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-lavender p-6 shadow-float"
         >
-          <Sparkles className="absolute right-5 top-5 h-4 w-4 text-secondary-foreground/70" />
+          <button
+            type="button"
+            onClick={cycleAffirmation.refresh}
+            className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/65 transition hover:text-secondary-foreground"
+            aria-label="Another affirmation"
+          >
+            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
+          </button>
           <Flower2
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/25"
             strokeWidth={1}
@@ -746,9 +781,18 @@ function CycleScreen() {
           <p className="text-[11px] uppercase tracking-[0.22em] text-secondary-foreground/70">
             Cycle affirmation
           </p>
-          <p className="mt-3 font-display text-lg italic leading-snug text-secondary-foreground">
-            "I trust the wisdom of my rhythms — every phase is a gift."
-          </p>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={`${cycleAffirmationCategory}-${cycleAffirmation.index}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] as const }}
+              className="mt-3 font-display text-lg italic leading-snug text-secondary-foreground"
+            >
+              "{cycleAffirmation.text}"
+            </motion.p>
+          </AnimatePresence>
         </motion.section>
       </main>
 
@@ -1169,71 +1213,6 @@ const MOOD_OPTIONS = [
   { label: "Low", icon: Frown },
 ] as const;
 
-// Placeholder past-day symptoms drawn only from the unified catalog.
-const SYMPTOM_POOL: Record<DayKind, string[]> = {
-  period: ["cramps", "fatigue", "tender breasts", "headache", "bloating"],
-  fertile: ["calm", "joyful", "hopeful", "gentle movement"],
-  ovulation: ["joyful", "hopeful", "calm", "gentle movement"],
-  predicted: ["bloating", "cravings", "fatigue", "tender"],
-  follicular: ["calm", "hopeful", "gentle movement", "restful sleep"],
-  luteal: ["bloating", "cravings", "fatigue", "tender"],
-  none: ["calm", "restful sleep", "hydrated", "mindful breath"],
-};
-
-const NOTES_POOL: Record<DayKind, string[]> = {
-  period: [
-    "Honoring my body with rest and a warm bath tonight.",
-    "Slow morning, lots of tea, soft music.",
-    "Wrapped in a blanket, journaling quietly.",
-  ],
-  fertile: [
-    "Feeling open and creative — said yes to a long walk.",
-    "Magnetic energy today. Cooked a beautiful dinner.",
-  ],
-  ovulation: ["Full bloom. Glowing from the inside.", "Light, radiant, and softly powerful."],
-  predicted: [
-    "Drawing inward — extra gentle with myself this week.",
-    "Soft cravings; slowed down on purpose.",
-  ],
-  none: [
-    "Steady, gentle day. Grateful for the small things.",
-    "Quiet productivity and a good morning stretch.",
-    "Long walk, deep breath, peaceful mind.",
-  ],
-  follicular: ["A fresh chapter — light and curious.", "Reaching outward with soft courage today."],
-  luteal: [
-    "Inward season. Tenderness is welcome here.",
-    "Slower rhythms, warmer meals, kinder self-talk.",
-  ],
-};
-
-const phaseLabelFor = (kind: DayKind, cycleDay: number) => sharedPhaseLabel(kind, cycleDay);
-const periodStatusFor = (kind: DayKind) => sharedPeriodStatusFor(kind);
-
-function pick<T>(arr: readonly T[], seed: number) {
-  return arr[seed % arr.length];
-}
-
-function buildDayPlaceholder(date: number, kind: DayKind, cycleDay: number) {
-  const seed = date * 7 + cycleDay * 3;
-  const mood = pick(MOOD_OPTIONS, seed);
-  const symptomsAll = SYMPTOM_POOL[kind];
-  const count = (seed % 2) + 2;
-  const symptoms = Array.from(
-    { length: Math.min(count, symptomsAll.length) },
-    (_, i) => symptomsAll[(seed + i) % symptomsAll.length],
-  );
-  const note = pick(NOTES_POOL[kind], seed);
-  return {
-    mood: mood.label,
-    MoodIcon: mood.icon,
-    symptoms: Array.from(new Set(symptoms)),
-    note,
-    phaseLabel: phaseLabelFor(kind, cycleDay),
-    periodStatus: periodStatusFor(kind),
-  };
-}
-
 function InsightTile({
   icon,
   label,
@@ -1261,27 +1240,51 @@ function RecCard({
   title,
   body,
   tone,
+  to,
+  search,
 }: {
   icon: React.ReactNode;
   title: string;
   body: string;
   tone: string;
+  to?: GentleCardRoute;
+  search?: { activityId: string };
 }) {
-  return (
-    <motion.div
-      whileTap={{ scale: 0.98 }}
-      className={`glass relative flex items-start gap-3 overflow-hidden rounded-3xl p-4 shadow-soft`}
-    >
+  const inner = (
+    <>
       <div
         className={`pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br ${tone} opacity-70`}
       />
       <div className="relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-white/60 text-primary shadow-soft dark:bg-white/10">
         {icon}
       </div>
-      <div className="relative z-10">
+      <div className="relative z-10 min-w-0 flex-1">
         <p className="font-display text-sm font-medium">{title}</p>
         <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{body}</p>
       </div>
+      {to && (
+        <ChevronRight className="relative z-10 mt-1 h-4 w-4 shrink-0 text-muted-foreground/60" />
+      )}
+    </>
+  );
+
+  if (!to) {
+    return (
+      <div className="glass relative flex items-start gap-3 overflow-hidden rounded-3xl p-4 shadow-soft">
+        {inner}
+      </div>
+    );
+  }
+
+  return (
+    <motion.div whileTap={{ scale: 0.98 }}>
+      <Link
+        to={to}
+        search={search}
+        className="glass relative flex items-start gap-3 overflow-hidden rounded-3xl p-4 shadow-soft transition hover:brightness-[1.02]"
+      >
+        {inner}
+      </Link>
     </motion.div>
   );
 }

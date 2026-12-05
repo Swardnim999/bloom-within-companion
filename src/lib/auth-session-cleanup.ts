@@ -36,6 +36,7 @@ import {
   getNourishStorageKey,
 } from "@/lib/nourish/nourish-store";
 import { clearLocalMoveSessions, MOVE_SESSIONS_STORAGE_KEY } from "@/lib/move/move-session-store";
+import { clearLocalAffirmations } from "@/lib/affirmations";
 import { getLastKnownUserId, clearLastKnownUserId, setCachedUserId } from "@/lib/session";
 
 export const ACTIVE_USER_STORAGE_KEY = "bloom.active_user_id.v1";
@@ -165,6 +166,7 @@ export function clearAllLocalUserData(targetUserId?: string | null): void {
   clearLocalMoods();
   clearLocalSymptoms();
   clearLocalMoveSessions();
+  clearLocalAffirmations(userToClear);
   clearConversationStore();
   clearLocalNourish(userToClear);
   clearLastKnownUserId();

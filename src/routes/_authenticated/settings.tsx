@@ -7,15 +7,10 @@ import {
   Sun,
   Sparkles,
   Heart,
-  Wind,
-  Bell,
-  BellOff,
   ChevronLeft,
   Feather,
-  Fingerprint,
   Lock,
   Download,
-  Clock,
   Waves,
   LogOut,
   Trash2,
@@ -24,7 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { useSettings, type AffirmationFrequency, type ReminderTime } from "@/lib/settings-store";
+import { useSettings } from "@/lib/settings-store";
 import { downloadBloomArchive } from "@/lib/data-export";
 import { getLastKnownUserId } from "@/lib/session";
 import { clearAllLocalUserData } from "@/lib/auth-session-cleanup";
@@ -197,121 +192,12 @@ export function SettingsScreen() {
           </div>
         </motion.section>
 
-        {/* Notifications & reminders */}
+        {/* Privacy & safekeeping */}
         <motion.section
           variants={fadeUp}
           initial="hidden"
           animate="show"
           custom={4}
-          className="glass mt-4 rounded-3xl p-5 shadow-soft"
-        >
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Bell className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />
-            <span className="text-[11px] uppercase tracking-wider">Notifications & reminders</span>
-          </div>
-          <div className="mt-3 space-y-2">
-            <ComfortRow
-              icon={<Bell className="h-4 w-4" />}
-              label="Gentle reminders"
-              active={false}
-              disabled
-              hint="Not available in this web app yet"
-              onToggle={() => undefined}
-            />
-            <ComfortRow
-              icon={<Wind className="h-4 w-4" />}
-              label="Calming notifications"
-              active={false}
-              disabled
-              hint="Not available in this web app yet"
-              onToggle={() => undefined}
-            />
-            <ComfortRow
-              icon={<BellOff className="h-4 w-4" />}
-              label="Quiet hours"
-              hint="Not available in this web app yet"
-              active={false}
-              disabled
-              onToggle={() => undefined}
-            />
-          </div>
-
-          {/* Reminder time */}
-          <div className="mt-4 rounded-2xl bg-gradient-to-br from-peach/40 to-blush/30 p-3.5 shadow-soft dark:from-peach/20 dark:to-blush/10">
-            <div className="flex items-center gap-2">
-              <Clock className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                When to whisper
-              </p>
-            </div>
-            <div className="mt-2 flex gap-2">
-              {(["morning", "midday", "evening"] as ReminderTime[]).map((t) => {
-                const active = settings.reminderTime === t;
-                return (
-                  <motion.button
-                    key={t}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => undefined}
-                    disabled
-                    className={`relative flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium capitalize transition-all opacity-50 ${
-                      active
-                        ? "text-primary-foreground"
-                        : "bg-white/50 text-muted-foreground dark:bg-white/5"
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="reminder-pill"
-                        className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
-                      />
-                    )}
-                    <span className="relative z-10">{t}</span>
-                  </motion.button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Affirmation frequency */}
-          <div className="mt-3 rounded-2xl bg-gradient-to-br from-lavender/40 to-blush/30 p-3.5 shadow-soft dark:from-lavender/20 dark:to-blush/10">
-            <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-              Affirmation frequency
-            </p>
-            <div className="mt-2 flex gap-2">
-              {(["daily", "gentle", "quiet"] as AffirmationFrequency[]).map((f) => {
-                const active = settings.affirmationFrequency === f;
-                return (
-                  <motion.button
-                    key={f}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => undefined}
-                    disabled
-                    className={`relative flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium capitalize transition-all opacity-50 ${
-                      active
-                        ? "text-primary-foreground"
-                        : "bg-white/50 text-muted-foreground dark:bg-white/5"
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="affirm-pill"
-                        className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
-                      />
-                    )}
-                    <span className="relative z-10">{f}</span>
-                  </motion.button>
-                );
-              })}
-            </div>
-          </div>
-        </motion.section>
-
-        {/* Privacy & biometrics */}
-        <motion.section
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          custom={5}
           className="glass mt-4 rounded-3xl p-5 shadow-soft"
         >
           <div className="flex items-center gap-2 text-muted-foreground">
@@ -325,14 +211,6 @@ export function SettingsScreen() {
               hint="Hide sensitive content from previews"
               active={settings.privateMode}
               onToggle={() => change("privateMode", !settings.privateMode)}
-            />
-            <ComfortRow
-              icon={<Fingerprint className="h-4 w-4" />}
-              label="Biometric unlock"
-              hint="Not available in this web app yet"
-              active={false}
-              disabled
-              onToggle={() => undefined}
             />
           </div>
         </motion.section>

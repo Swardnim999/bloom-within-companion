@@ -22,10 +22,12 @@ import {
   Lock,
   X,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTodayMood } from "@/lib/mood-store";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
+import { useAffirmation } from "@/lib/affirmations";
 
 export const Route = createFileRoute("/_authenticated/journal")({
   component: JournalScreen,
@@ -113,14 +115,6 @@ const prompts = [
   "What does self-love look like for you today?",
 ];
 
-const affirmations = [
-  "I am allowed to take up space. My feelings are valid.",
-  "I choose to meet myself with kindness, not criticism.",
-  "My body is a home, not a project.",
-  "I bloom in my own time, and that is enough.",
-  "Rest is not a reward. It is a right.",
-];
-
 const MOOD_TONES: Record<string, string> = {
   blooming: "from-blush/70 to-petal/40",
   radiant: "from-peach/70 to-accent/40",
@@ -137,7 +131,7 @@ function JournalScreen() {
   const [entry, setEntry] = useState("");
   const [saved, setSaved] = useState(false);
   const [promptIndex, setPromptIndex] = useState(0);
-  const [affirmationIndex] = useState(() => Math.floor(Math.random() * affirmations.length));
+  const journalAffirmation = useAffirmation({ surface: "journal", category: "journal" });
   const { entries, hydrated, add, remove } = useJournalEntries();
   const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -345,17 +339,17 @@ function JournalScreen() {
           <div className="mt-3 space-y-2.5">
             <InsightRow
               icon={<Feather className="h-4 w-4" />}
-              text="Journaling during your luteal phase can ease emotional tension."
+              text="Slowing down to write a few honest lines can bring breathing room during busy or tender days."
               tone="from-blush/50 to-petal/30"
             />
             <InsightRow
               icon={<Heart className="h-4 w-4" />}
-              text="Naming your emotions reduces their intensity by up to 30%."
+              text="Putting feelings into words can make them feel a little gentler to hold."
               tone="from-lavender/50 to-secondary/30"
             />
             <InsightRow
               icon={<Flower2 className="h-4 w-4" />}
-              text="Your cycle influences creativity — ovulation is a peak for self-expression."
+              text="Noticing your changing rhythms over time helps you care for yourself with less guesswork."
               tone="from-peach/50 to-accent/30"
             />
           </div>
@@ -468,7 +462,14 @@ function JournalScreen() {
           custom={5}
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-lavender p-6 shadow-float"
         >
-          <Sparkles className="absolute right-5 top-5 h-4 w-4 text-secondary-foreground/60" />
+          <button
+            type="button"
+            onClick={journalAffirmation.refresh}
+            className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/65 transition hover:text-secondary-foreground"
+            aria-label="Another affirmation"
+          >
+            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
+          </button>
           <Flower2
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/25"
             strokeWidth={1}
@@ -477,9 +478,18 @@ function JournalScreen() {
             <Lock className="h-3 w-3" strokeWidth={1.6} />
             <span className="text-[10px] uppercase tracking-[0.22em]">For you</span>
           </div>
-          <p className="mt-3 font-display text-lg italic leading-snug text-secondary-foreground">
-            "{affirmations[affirmationIndex]}"
-          </p>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={journalAffirmation.index}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] as const }}
+              className="mt-3 font-display text-lg italic leading-snug text-secondary-foreground"
+            >
+              "{journalAffirmation.text}"
+            </motion.p>
+          </AnimatePresence>
         </motion.section>
       </main>
 

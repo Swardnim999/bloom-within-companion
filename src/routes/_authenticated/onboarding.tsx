@@ -9,6 +9,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { reportSaveFailure } from "@/lib/save-feedback";
 import {
+  ONBOARDING_STEPS,
+  canContinueOnboardingStep,
+  getNextOnboardingStepIndex,
+  getPrevOnboardingStepIndex,
+  type OnboardingAnswers as Answers,
+  type OnboardingStepKey as StepKey,
+} from "@/lib/onboarding-steps";
+import {
   CYCLE_MIN,
   CYCLE_MAX,
   CYCLE_DEFAULT,
@@ -33,68 +41,7 @@ export const Route = createFileRoute("/_authenticated/onboarding")({
   }),
 });
 
-type StepKey =
-  | "name"
-  | "dob"
-  | "lastPeriod"
-  | "cycleLength"
-  | "periodLength"
-  | "goals"
-  | "reminders";
-
-type Answers = {
-  name: string;
-  dob?: Date;
-  lastPeriod?: Date;
-  cycleLength?: string;
-  periodLength?: string;
-  goals: string[];
-  reminders?: "yes" | "not-now";
-};
-
-const STEPS: { key: StepKey; eyebrow: string; title: string; subtitle?: string }[] = [
-  {
-    key: "name",
-    eyebrow: "Hello",
-    title: "What should we call you?",
-    subtitle: "However feels most like you.",
-  },
-  {
-    key: "dob",
-    eyebrow: "About you",
-    title: "When were you born?",
-    subtitle: "So Bloom can grow with you.",
-  },
-  {
-    key: "lastPeriod",
-    eyebrow: "Your cycle",
-    title: "When did your last period start?",
-    subtitle: "An approximate date is perfectly okay.",
-  },
-  {
-    key: "cycleLength",
-    eyebrow: "Your cycle",
-    title: "How long is your cycle usually?",
-    subtitle: "From the first day to the next.",
-  },
-  {
-    key: "periodLength",
-    eyebrow: "Your cycle",
-    title: "How many days does your period usually last?",
-  },
-  {
-    key: "goals",
-    eyebrow: "Your intentions",
-    title: "What would you like Bloom Within to help you with?",
-    subtitle: "Choose anything that resonates.",
-  },
-  {
-    key: "reminders",
-    eyebrow: "One last thing",
-    title: "Would you like gentle reminders?",
-    subtitle: "Soft nudges, never noisy.",
-  },
-];
+const STEPS = ONBOARDING_STEPS;
 
 // Cycle length is selected as a specific number of days (CYCLE_MIN..CYCLE_MAX).
 const PERIOD_OPTIONS = ["2–3 days", "4–5 days", "6–7 days", "8+ days"];
@@ -114,28 +61,15 @@ function OnboardingFlow() {
   const step = STEPS[i];
   const isLast = i === STEPS.length - 1;
 
-  const canContinue = useMemo(() => {
-    switch (step.key) {
-      case "name":
-        return answers.name.trim().length > 0;
-      case "dob":
-        return !!answers.dob;
-      case "lastPeriod":
-        return !!answers.lastPeriod;
-      case "cycleLength":
-        return !!answers.cycleLength;
-      case "periodLength":
-        return !!answers.periodLength;
-      case "goals":
-        return answers.goals.length > 0;
-      case "reminders":
-        return !!answers.reminders;
-    }
-  }, [step.key, answers]);
+  const canContinue = useMemo(
+    () => canContinueOnboardingStep(step.key, answers),
+    [step.key, answers],
+  );
 
   const next = async () => {
     if (!canContinue || saving) return;
-    if (isLast) {
+    const nextIdx = getNextOnboardingStepIndex(i);
+    if (nextIdx === null) {
       setSaving(true);
       const result = await saveProfile({
         name: answers.name,
@@ -144,7 +78,6 @@ function OnboardingFlow() {
         cycleLength: answers.cycleLength,
         periodLength: answers.periodLength,
         goals: answers.goals,
-        reminders: answers.reminders,
       });
       if (!result.ok) {
         setSaving(false);
@@ -158,10 +91,17 @@ function OnboardingFlow() {
       }
       navigate({ to: "/dashboard" });
     } else {
-      setI((n) => n + 1);
+      setI(nextIdx);
     }
   };
-  const back = () => (i === 0 ? navigate({ to: "/sign-up" }) : setI((n) => n - 1));
+  const back = () => {
+    const prevIdx = getPrevOnboardingStepIndex(i);
+    if (prevIdx === null) {
+      navigate({ to: "/sign-up" });
+    } else {
+      setI(prevIdx);
+    }
+  };
 
   return (
     <div className="relative min-h-screen overflow-hidden">
@@ -442,45 +382,6 @@ function StepBody({
               >
                 {selected && <Check className="h-3 w-3" />}
               </span>
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  if (step === "reminders") {
-    const opts: { v: "yes" | "not-now"; label: string; hint: string }[] = [
-      { v: "yes", label: "Yes, gently", hint: "Soft daily check-ins." },
-      { v: "not-now", label: "Not now", hint: "You can change this anytime." },
-    ];
-    return (
-      <div className="flex flex-col gap-2.5">
-        {opts.map((o) => {
-          const selected = answers.reminders === o.v;
-          return (
-            <button
-              key={o.v}
-              onClick={() => setAnswers((a) => ({ ...a, reminders: o.v }))}
-              className={cn(
-                "flex items-center justify-between rounded-2xl px-4 py-3.5 text-left transition",
-                selected
-                  ? "bg-gradient-hero text-primary-foreground shadow-soft"
-                  : "border border-white/40 bg-white/40 text-foreground/85 dark:border-white/10 dark:bg-white/5",
-              )}
-            >
-              <div>
-                <p className="text-[14px] font-medium">{o.label}</p>
-                <p
-                  className={cn(
-                    "mt-0.5 text-[12px]",
-                    selected ? "text-primary-foreground/80" : "text-muted-foreground",
-                  )}
-                >
-                  {o.hint}
-                </p>
-              </div>
-              {selected && <Check className="h-4 w-4" />}
             </button>
           );
         })}

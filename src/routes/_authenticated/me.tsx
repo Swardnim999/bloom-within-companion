@@ -45,6 +45,7 @@ import {
   type Tally,
 } from "@/lib/emotional-patterns";
 import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
+import { useAffirmation } from "@/lib/affirmations";
 
 export const Route = createFileRoute("/_authenticated/me")({
   component: MeScreen,
@@ -79,50 +80,36 @@ const reflectionStyles = [
 
 type HabitKey = "hydration" | "journal" | "selfcare" | "rest";
 
-const habits: {
+const habitTemplates: {
   key: HabitKey;
   icon: typeof Droplets;
   label: string;
-  value: string;
   tone: string;
 }[] = [
   {
     key: "hydration",
     icon: Droplets,
     label: "Hydration",
-    value: "6 days",
     tone: "from-lavender/70 to-secondary/40",
   },
   {
     key: "journal",
     icon: BookHeart,
     label: "Journal moments",
-    value: "12",
     tone: "from-blush/70 to-petal/40",
   },
   {
     key: "selfcare",
     icon: Heart,
     label: "Self-care",
-    value: "9 check-ins",
     tone: "from-peach/70 to-accent/40",
   },
   {
     key: "rest",
     icon: Moon,
     label: "Restful days",
-    value: "5",
     tone: "from-secondary/70 to-lavender/40",
   },
-];
-
-const affirmations = [
-  "I bloom in my own time, and that is enough.",
-  "Rest is not a reward. It is a right.",
-  "I am allowed to take up space.",
-  "I trust the pace of my own becoming.",
-  "My softness is my strength.",
-  "I am learning to receive as easily as I give.",
 ];
 
 const emotionalPatterns: { phase: PhaseName; tone: string }[] = [
@@ -170,7 +157,7 @@ export function NourishSanctuaryCard() {
 export function MeScreen() {
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
   const [openPhase, setOpenPhase] = useState<PhaseName | null>(null);
-  const [index, setIndex] = useState(0);
+  const personalAffirmation = useAffirmation({ surface: "me", category: "personal" });
   const profile = useProfile();
   const [isHydrated, setIsHydrated] = useState(false);
 
@@ -198,7 +185,7 @@ export function MeScreen() {
   const reflections = supportedReflections.length
     ? supportedReflections
     : [{ ...reflectionStyles[0], text: NOT_ENOUGH_YET }];
-  const habitItems = habits.map((h) => {
+  const habitItems = habitTemplates.map((h) => {
     if (h.key === "journal") {
       return {
         ...h,
@@ -224,16 +211,13 @@ export function MeScreen() {
             : `${todaySelfCare} ${todaySelfCare === 1 ? "moment" : "moments"} today`,
       };
     }
-    if (h.key === "rest") {
-      return {
-        ...h,
-        value:
-          restfulDays.length === 0
-            ? "No restful days yet"
-            : `${restfulDays.length} ${restfulDays.length === 1 ? "restful day" : "restful days"}`,
-      };
-    }
-    return h;
+    return {
+      ...h,
+      value:
+        restfulDays.length === 0
+          ? "No restful days yet"
+          : `${restfulDays.length} ${restfulDays.length === 1 ? "restful day" : "restful days"}`,
+    };
   });
 
   return (
@@ -458,7 +442,8 @@ export function MeScreen() {
           <Flower2 className="absolute -bottom-4 -left-4 h-24 w-24 text-white/20" strokeWidth={1} />
 
           <button
-            onClick={() => setIndex((i) => (i + 1) % affirmations.length)}
+            type="button"
+            onClick={personalAffirmation.refresh}
             className="absolute right-3 top-3 p-1 text-accent-foreground/60 transition hover:text-accent-foreground"
             aria-label="Another affirmation"
           >
@@ -467,14 +452,14 @@ export function MeScreen() {
 
           <AnimatePresence mode="wait">
             <motion.p
-              key={index}
+              key={personalAffirmation.index}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] as const }}
               className="pt-5 font-display text-[15px] italic leading-relaxed text-accent-foreground"
             >
-              &ldquo;{affirmations[index]}&rdquo;
+              &ldquo;{personalAffirmation.text}&rdquo;
             </motion.p>
           </AnimatePresence>
         </motion.section>
@@ -492,7 +477,7 @@ const habitMeta: Record<
 > = {
   hydration: {
     title: "Your hydration, gently held",
-    subtitle: "7-day flow · current streak 4 days",
+    subtitle: "Your hydration story starts with one glass",
     tone: "from-lavender/60 to-secondary/30",
     icon: Droplets,
   },
@@ -916,6 +901,28 @@ function PhaseSheet({ insight, onClose }: { insight: PhaseInsight | null; onClos
                     <p className="mt-1.5 text-[12px] italic text-foreground/85">
                       {insight.journalSummary}
                     </p>
+                  </div>
+
+                  <div className="mt-3 rounded-2xl bg-white/55 p-4 shadow-soft dark:bg-white/5">
+                    <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                      Movement in this phase
+                    </p>
+                    <p className="mt-1.5 text-[12px] italic text-foreground/85">
+                      {insight.movementSummary}
+                    </p>
+                    {insight.movementActivities.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {insight.movementActivities.map((item) => (
+                          <span
+                            key={item.label}
+                            className="inline-flex items-center gap-1 rounded-full bg-white/75 px-2.5 py-1 text-[11px] text-foreground/85 shadow-soft dark:bg-white/10"
+                          >
+                            <span>{item.label}</span>
+                            <span className="text-[10px] text-muted-foreground">· {item.count}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {insight.gentleInsight && (

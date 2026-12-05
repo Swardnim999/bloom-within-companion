@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   Sparkles,
   Flower2,
@@ -18,6 +18,7 @@ import {
   Wind,
   Moon,
   CloudRain,
+  RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTodayMood, todayKey } from "@/lib/mood-store";
@@ -26,6 +27,7 @@ import { useWaterFor } from "@/lib/daily-log-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
 import { useProfile, displayName } from "@/lib/profile-store";
 import { heroFor, fertileWindow } from "@/lib/cycle";
+import { useAffirmation } from "@/lib/affirmations";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 14 },
@@ -58,6 +60,7 @@ function HomeDashboard() {
   const [water, setWater] = useWaterFor(todayKey());
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
+  const dailyAffirmation = useAffirmation({ surface: "home", category: "daily" });
   const name = displayName(profile, "love");
   const [today, setToday] = useState<Date | null>(null);
   useEffect(() => {
@@ -404,7 +407,14 @@ function HomeDashboard() {
           custom={7}
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-peach p-6 shadow-float"
         >
-          <Sparkles className="absolute right-5 top-5 h-4 w-4 text-accent-foreground/60" />
+          <button
+            type="button"
+            onClick={dailyAffirmation.refresh}
+            className="absolute right-4 top-4 z-10 p-1 text-accent-foreground/60 transition hover:text-accent-foreground"
+            aria-label="Another affirmation"
+          >
+            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
+          </button>
           <Flower2
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/30"
             strokeWidth={1}
@@ -412,9 +422,18 @@ function HomeDashboard() {
           <p className="text-[11px] uppercase tracking-[0.22em] text-accent-foreground/70">
             Daily affirmation
           </p>
-          <p className="mt-3 font-display text-lg italic leading-snug text-accent-foreground">
-            "My body is wise. I move at the pace of my own bloom."
-          </p>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={dailyAffirmation.index}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] as const }}
+              className="mt-3 font-display text-lg italic leading-snug text-accent-foreground"
+            >
+              "{dailyAffirmation.text}"
+            </motion.p>
+          </AnimatePresence>
         </motion.section>
       </main>
 

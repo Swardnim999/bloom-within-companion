@@ -41,3 +41,20 @@
     - Onboarding `profile.goals`, `availableEquipment`, and `preferredDurationSeconds` remain uncollected in `MoveScreen` UI (only active when explicitly supplied in context).
     - Recency cooldown requires `session.userId === activeUserId`; legacy un-owned local sessions without a `userId` do not trigger recency penalties.
     - Existing non-blocking month-boundary test failure in `src/routes/_authenticated/-moments-kept.test.tsx` remains unchanged (journal code untouched).
+- [x] **Bloom Within — Final Functional Polish & Placeholder Cleanup** (Status: Complete & Verified)
+  - **Verified Capabilities:**
+    - **Shared Affirmation System (`src/lib/affirmations.ts`):** Created a local library of 60 unique affirmations across 8 categories (daily, menstrual, follicular, ovulation, luteal, unknown cycle phase, personal, and journal) while preserving suitable existing affirmations.
+    - **Four Affirmation Surfaces:** Added functional `RefreshCw` buttons, anti-repeat cycling, deterministic daily local-calendar rotation, SSR/hydration safety, and user-scoped same-day bounded localStorage persistence (`bloom.affirmations.v1.<userId>`) across Home, Cycle (phase-aware with neutral fallback), Me, and Journal, cleared automatically on sign-out/account switch (`src/lib/auth-session-cleanup.ts`).
+    - **Gentle for Today (`src/lib/gentle-for-today.ts`, `src/routes/_authenticated/cycle.tsx`):** Replaced static cards and unsupported hormonal wording with phase-aware nourishment guidance linked to `/nourish`, live safety-checked Move & Flow recommendations linked to `/move?activityId=...` (with a calm non-interactive rest fallback when unavailable), and non-prescriptive self-care reflections linked to `/journal`.
+    - **Emotional Patterns Movement Integration (`src/lib/emotional-patterns.ts`, `src/routes/_authenticated/me.tsx`):** Integrated strictly user-scoped, deduplicated completed Move & Flow sessions over the 120-day lookback into `PhaseSheet`, showing completed session counts, total recorded minutes, and top activities without double-counting auto-logged `"gentle movement"` wellness tags.
+    - **Placeholder & Dead Prototype Cleanup:** Hid unavailable notification/reminder/biometric controls in Settings (`src/routes/_authenticated/settings.tsx`) while preserving functional settings and backward-compatible storage schemas, removed the inactive reminders step from Onboarding (`src/lib/onboarding-steps.ts`, `src/routes/_authenticated/onboarding.tsx`), softened static `Gentle insight` editorial copy in Journal, and removed dead `buildDayPlaceholder`/`SYMPTOM_POOL`/`NOTES_POOL` and prototype `habits`/hydration placeholder text.
+  - **Verification Results:**
+    - Targeted functional polish tests: 19 passed, 0 failed across 4 new test files (`affirmations.test.ts`, `gentle-for-today.test.ts`, `emotional-patterns.test.ts`, `-polish-audit.test.tsx`).
+    - Full test suite (`bun test`): 1,855 passed, 1 known pre-existing month-boundary failure in `src/routes/_authenticated/-moments-kept.test.tsx`.
+    - TypeScript check (`bun x tsc --noEmit`): passed with 0 errors.
+    - Production build (`bun run build`): succeeded cleanly.
+    - Manual verification of affirmation refresh/persistence, Gentle for Today navigation, Emotional Patterns movement insights, and Settings cleanup passed.
+  - **Documented Limitations:**
+    - Notifications/reminders and biometric unlock fields remain preserved in backend/storage schemas (`settings-store.ts`, `profile-store.ts`) for backward compatibility while hidden from web UI.
+    - Journal, mood, hydration, and symptom active caches continue using shared keys cleared via `handleAuthUserTransition` on sign-out/account switch, whereas Move & Flow sessions and affirmations are directly user-scoped.
+    - Existing non-blocking month-boundary test failure in `src/routes/_authenticated/-moments-kept.test.tsx` remains documented and untouched.

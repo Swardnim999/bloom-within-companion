@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { kindFor } from "@/lib/cycle";
 import { categorizeSymptom } from "@/lib/symptom-catalog";
 import type { DerivedProfile } from "@/lib/profile-store";
+import {
+  MOVE_SESSIONS_EVENT,
+  readAllMoveSessions,
+  type CompletedMoveSession,
+} from "@/lib/move/move-session-store";
+import { getCachedUserId } from "@/lib/session";
 
 /**
  * Emotional patterns.
@@ -26,6 +32,7 @@ const EVENTS = [
   "bloom-notes-change",
   "bloom-period-change",
   "bloom-profile-change",
+  MOVE_SESSIONS_EVENT,
 ];
 
 const LOOKBACK_DAYS = 120;
@@ -51,6 +58,10 @@ export type PhaseInsight = {
   symptoms: Tally[];
   wellness: Tally[];
   journalSummary: string;
+  movementSessionCount: number;
+  movementTotalSeconds: number;
+  movementActivities: Tally[];
+  movementSummary: string;
   gentleInsight: string | null;
 };
 
@@ -67,9 +78,18 @@ function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
-function dayKeyOf(ts: number): string {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+function parseDayKeyToStartOfDay(dateKey: string): number | null {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateKey.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const d = new Date(year, month - 1, day);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+    return null;
+  }
+  return d.getTime();
 }
 
 function titleCase(s: string): string {
@@ -95,6 +115,11 @@ function phaseOf(date: Date, profile: DerivedProfile): PhaseName | null {
     default:
       return null;
   }
+}
+
+function dayKeyOf(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
 function topOf(counts: Map<string, number>, limit = 3): Tally[] {
@@ -128,6 +153,9 @@ type Bucket = {
   calmMoodDays: number;
   brightMoodDays: number;
   recentDays: number[];
+  movementSessions: number;
+  movementTotalSeconds: number;
+  movementActivities: Map<string, number>;
 };
 
 function emptyBucket(): Bucket {
@@ -141,6 +169,9 @@ function emptyBucket(): Bucket {
     calmMoodDays: 0,
     brightMoodDays: 0,
     recentDays: [],
+    movementSessions: 0,
+    movementTotalSeconds: 0,
+    movementActivities: new Map(),
   };
 }
 
@@ -161,11 +192,64 @@ export interface PhaseInsightSourceData {
   water?: Record<string, number>;
   notes?: Record<string, string>;
   journalDayKeys?: Set<string>;
+  moveSessions?: readonly CompletedMoveSession[];
+  userId?: string | null;
+}
+
+function collectValidUserMoveSessionsByDay(
+  sessions: readonly CompletedMoveSession[],
+  activeUserId: string | null,
+  oldestAllowedDayStart: number,
+  todayDayStart: number,
+  nowMs: number,
+): Map<string, CompletedMoveSession[]> {
+  const byDay = new Map<string, CompletedMoveSession[]>();
+  if (!activeUserId) return byDay;
+
+  const seenSessionIds = new Set<string>();
+  for (const session of sessions) {
+    if (!session || typeof session !== "object") continue;
+    if (typeof session.id !== "string" || !session.id.trim()) continue;
+    if (typeof session.userId !== "string" || session.userId.trim() !== activeUserId) continue;
+    if (typeof session.activityId !== "string" || !session.activityId.trim()) continue;
+    if (typeof session.activityName !== "string" || !session.activityName.trim()) continue;
+    if (
+      typeof session.durationSeconds !== "number" ||
+      !Number.isFinite(session.durationSeconds) ||
+      session.durationSeconds <= 0
+    ) {
+      continue;
+    }
+    if (
+      typeof session.completedAt !== "number" ||
+      !Number.isFinite(session.completedAt) ||
+      session.completedAt <= 0 ||
+      session.completedAt > nowMs + 60_000
+    ) {
+      continue;
+    }
+
+    const cleanId = session.id.trim();
+    if (seenSessionIds.has(cleanId)) continue;
+    seenSessionIds.add(cleanId);
+
+    const parsedDateKeyDay =
+      typeof session.dateKey === "string" ? parseDayKeyToStartOfDay(session.dateKey) : null;
+    const sessionDayStart = parsedDateKeyDay ?? startOfDay(new Date(session.completedAt));
+    if (sessionDayStart < oldestAllowedDayStart || sessionDayStart > todayDayStart) continue;
+
+    const key = dayKeyOf(sessionDayStart);
+    const listForDay = byDay.get(key) ?? [];
+    listForDay.push(session);
+    byDay.set(key, listForDay);
+  }
+  return byDay;
 }
 
 export function computePhaseInsightsFromRecords(
   profile: DerivedProfile,
   sourceData?: PhaseInsightSourceData,
+  userId?: string | null,
 ): Record<PhaseName, PhaseInsight> {
   const buckets: Record<PhaseName, Bucket> = {
     Follicular: emptyBucket(),
@@ -180,6 +264,7 @@ export function computePhaseInsightsFromRecords(
     let water: Record<string, number> = {};
     let notes: Record<string, string> = {};
     let journalDayKeys = new Set<string>();
+    let rawMoveSessions: readonly CompletedMoveSession[] = [];
 
     if (sourceData?.records) {
       for (const rec of sourceData.records) {
@@ -192,12 +277,23 @@ export function computePhaseInsightsFromRecords(
         if (typeof rec.waterGlasses === "number") water[key] = rec.waterGlasses;
         if (rec.note) notes[key] = rec.note;
       }
-    } else if (sourceData?.moods || sourceData?.symptoms || sourceData?.water) {
+      if (sourceData.moveSessions) {
+        rawMoveSessions = sourceData.moveSessions;
+      } else if (typeof window !== "undefined") {
+        rawMoveSessions = readAllMoveSessions();
+      }
+    } else if (
+      sourceData?.moods ||
+      sourceData?.symptoms ||
+      sourceData?.water ||
+      sourceData?.moveSessions
+    ) {
       moods = sourceData.moods ?? {};
       symptoms = sourceData.symptoms ?? {};
       water = sourceData.water ?? {};
       notes = sourceData.notes ?? {};
       journalDayKeys = sourceData.journalDayKeys ?? new Set();
+      rawMoveSessions = sourceData.moveSessions ?? [];
     } else if (typeof window !== "undefined") {
       moods = read<Record<string, string>>(MOOD_KEY, {});
       symptoms = read<Record<string, string[]>>(SYMPTOMS_KEY, {});
@@ -207,9 +303,27 @@ export function computePhaseInsightsFromRecords(
       for (const entry of journal) {
         if (entry?.createdAt) journalDayKeys.add(dayKeyOf(entry.createdAt));
       }
+      rawMoveSessions = readAllMoveSessions();
     }
 
-    const today = startOfDay(new Date());
+    const nowMs = Date.now();
+    const today = startOfDay(new Date(nowMs));
+    const oldestAllowedDayStart = today - (LOOKBACK_DAYS - 1) * 86400000;
+    const activeUserId =
+      (userId !== undefined
+        ? userId
+        : sourceData?.userId !== undefined
+          ? sourceData.userId
+          : getCachedUserId())?.trim() || null;
+
+    const moveSessionsByDay = collectValidUserMoveSessionsByDay(
+      rawMoveSessions,
+      activeUserId,
+      oldestAllowedDayStart,
+      today,
+      nowMs,
+    );
+
     for (let i = 0; i < LOOKBACK_DAYS; i++) {
       const dayStart = today - i * 86400000;
       const key = dayKeyOf(dayStart);
@@ -219,9 +333,15 @@ export function computePhaseInsightsFromRecords(
       const glasses = water[key] ?? 0;
       const note = (notes[key] ?? "").trim();
       const journaled = journalDayKeys.has(key);
+      const dayMoveSessions = moveSessionsByDay.get(key) ?? [];
 
       const hasCheckIn =
-        Boolean(mood) || daySymptoms.length > 0 || glasses > 0 || note.length > 0 || journaled;
+        Boolean(mood) ||
+        daySymptoms.length > 0 ||
+        glasses > 0 ||
+        note.length > 0 ||
+        journaled ||
+        dayMoveSessions.length > 0;
       if (!hasCheckIn) continue;
 
       const phase = phaseOf(new Date(dayStart), profile);
@@ -237,8 +357,18 @@ export function computePhaseInsightsFromRecords(
         if (BRIGHT_MOODS.includes(m)) b.brightMoodDays += 1;
       }
       for (const s of daySymptoms) {
-        if (categorizeSymptom(s) === "wellness") bump(b.wellness, s.toLowerCase());
-        else bump(b.symptoms, s.toLowerCase());
+        const normalized = s.toLowerCase();
+        // Avoid double-counting auto-tagged "gentle movement" when a real Move session is present for that day.
+        if (dayMoveSessions.length > 0 && normalized === "gentle movement") {
+          continue;
+        }
+        if (categorizeSymptom(s) === "wellness") bump(b.wellness, normalized);
+        else bump(b.symptoms, normalized);
+      }
+      for (const moveSession of dayMoveSessions) {
+        b.movementSessions += 1;
+        b.movementTotalSeconds += moveSession.durationSeconds;
+        bump(b.movementActivities, moveSession.activityName.trim());
       }
       if (journaled) b.journalDays += 1;
       if (glasses >= 6) b.hydratedDays += 1;
@@ -253,14 +383,23 @@ export function computePhaseInsightsFromRecords(
 export function computePhaseInsights(
   profile: DerivedProfile,
   sourceData?: PhaseInsightSourceData,
+  userId?: string | null,
 ): Record<PhaseName, PhaseInsight> {
-  return computePhaseInsightsFromRecords(profile, sourceData);
+  return computePhaseInsightsFromRecords(profile, sourceData, userId);
+}
+
+function topActivitiesOf(counts: Map<string, number>, limit = 3): Tally[] {
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([label, count]) => ({ label, count }));
 }
 
 function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   const moods = topOf(b.moods);
   const symptoms = topOf(b.symptoms);
   const wellness = topOf(b.wellness);
+  const movementActivities = topActivitiesOf(b.movementActivities);
   const hasData = b.days > 0;
 
   if (!hasData) {
@@ -274,6 +413,10 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
       symptoms: [],
       wellness: [],
       journalSummary: "No journal entries have been recorded during this phase yet.",
+      movementSessionCount: 0,
+      movementTotalSeconds: 0,
+      movementActivities: [],
+      movementSummary: "No movement sessions have been recorded during this phase yet.",
       gentleInsight: null,
     };
   }
@@ -323,6 +466,12 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
   if (b.journalDays >= 2) {
     sentences.push("You tend to reach for your journal during this phase.");
   }
+  if (b.movementSessions > 0) {
+    const totalMinutes = Math.max(1, Math.round(b.movementTotalSeconds / 60));
+    sentences.push(
+      `You moved through ${b.movementSessions} ${b.movementSessions === 1 ? "session" : "sessions"} (${totalMinutes} min total) during these days.`,
+    );
+  }
 
   /* ── journaling pattern ── */
   const recent = b.recentDays.length;
@@ -332,12 +481,20 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
       ? "No journal entries have been recorded during this phase yet."
       : `You journaled on ${recentJournalDays} of your last ${recent} ${recent === 1 ? "day" : "days"} in this phase.`;
 
+  /* ── movement pattern ── */
+  const movementSummary =
+    b.movementSessions === 0
+      ? "No movement sessions have been recorded during this phase yet."
+      : `You completed ${b.movementSessions} movement ${b.movementSessions === 1 ? "session" : "sessions"} (${Math.max(1, Math.round(b.movementTotalSeconds / 60))} min total) during this phase.`;
+
   /* ── gentle insight (only when the data supports it) ── */
   let gentleInsight: string | null = null;
   if (b.hydratedDays >= 2 && b.hydratedDays >= Math.ceil(b.days / 2)) {
     gentleInsight = "Hydration stays steady through most of your days in this phase.";
   } else if (wellness.length && b.calmMoodDays >= 2) {
     gentleInsight = `Your calmer days here often include ${wellness[0].label.toLowerCase()}.`;
+  } else if (b.movementSessions >= 2 && movementActivities.length > 0) {
+    gentleInsight = `${movementActivities[0].label} has been a familiar movement choice in this phase.`;
   } else if (wellness.length >= 1 && wellness[0].count >= 2) {
     gentleInsight = `${wellness[0].label} is the kindness you return to most in this phase.`;
   } else if (b.journalDays >= 2) {
@@ -354,11 +511,15 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
       `Your ${moods[0].label.toLowerCase()} days often include ${wellness[0].label.toLowerCase()}.`,
       `${wellness[0].label} shows up often on your ${moods[0].label.toLowerCase()} days.`,
     ]);
+  } else if (moods.length && movementActivities.length) {
+    cardNote = `${moods[0].label} days here often include ${movementActivities[0].label}.`;
   } else if (moods.length) {
     cardNote = variant([
       `${moods[0].label} is the mood you return to most here.`,
       `You've often checked in as ${moods[0].label.toLowerCase()} during this phase.`,
     ]);
+  } else if (movementActivities.length) {
+    cardNote = `You moved through ${movementActivities[0].label} during this phase.`;
   } else if (wellness.length) {
     cardNote = variant([
       `${wellness[0].label} appears often during this phase.`,
@@ -385,11 +546,18 @@ function buildInsight(phase: PhaseName, b: Bucket): PhaseInsight {
     symptoms,
     wellness,
     journalSummary,
+    movementSessionCount: b.movementSessions,
+    movementTotalSeconds: b.movementTotalSeconds,
+    movementActivities,
+    movementSummary,
     gentleInsight,
   };
 }
 
-export function usePhaseInsights(profile: DerivedProfile): Record<PhaseName, PhaseInsight> {
+export function usePhaseInsights(
+  profile: DerivedProfile,
+  userId?: string | null,
+): Record<PhaseName, PhaseInsight> {
   // Start from the empty (no-data) shape so SSR and first client render match;
   // real data lands in the effect below.
   const [insights, setInsights] = useState<Record<PhaseName, PhaseInsight>>(() => {
@@ -398,7 +566,7 @@ export function usePhaseInsights(profile: DerivedProfile): Record<PhaseName, Pha
     return out;
   });
   useEffect(() => {
-    const refresh = () => setInsights(computePhaseInsights(profile));
+    const refresh = () => setInsights(computePhaseInsights(profile, undefined, userId));
     refresh();
     EVENTS.forEach((e) => window.addEventListener(e, refresh));
     window.addEventListener("storage", refresh);
@@ -406,6 +574,6 @@ export function usePhaseInsights(profile: DerivedProfile): Record<PhaseName, Pha
       EVENTS.forEach((e) => window.removeEventListener(e, refresh));
       window.removeEventListener("storage", refresh);
     };
-  }, [profile]);
+  }, [profile, userId]);
   return insights;
 }
