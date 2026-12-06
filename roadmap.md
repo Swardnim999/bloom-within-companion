@@ -58,3 +58,21 @@
     - Notifications/reminders and biometric unlock fields remain preserved in backend/storage schemas (`settings-store.ts`, `profile-store.ts`) for backward compatibility while hidden from web UI.
     - Journal, mood, hydration, and symptom active caches continue using shared keys cleared via `handleAuthUserTransition` on sign-out/account switch, whereas Move & Flow sessions and affirmations are directly user-scoped.
     - Existing non-blocking month-boundary test failure in `src/routes/_authenticated/-moments-kept.test.tsx` remains documented and untouched.
+- [x] **Bloom Within — Professional Documentation Milestone** (Status: Complete & Verified)
+  - **Completed Documentation & Cleanup:**
+    - Replaced legacy `README.md` with portfolio- and interview-ready Bloom Within documentation verified against actual repository behavior, environment variables, commands, and v1.0 metrics.
+    - Authored concise engineering documentation under `docs/`: `ARCHITECTURE.md` (with Mermaid diagrams), `RECOMMENDATION_ENGINE.md`, `DATA_SYNC.md`, `SECURITY.md`, and `DEPLOYMENT.md`.
+    - Added safe `.env.example` template aligned with `.gitignore` protection rules.
+    - Cleaned outdated `@Lovable` Twitter handle, Lovable preview image URLs, and inconsistent `"Bloom"` branding in `src/routes/__root.tsx`.
+    - Documented mobile screenshot preparation recommendations (`Home`, `Cycle`, `Move & Flow`, `Bloom Companion`, `Nourish`, `Journal`) using demonstration data only.
+- [x] **Bloom Within — Product Showcase Screenshot Gallery** (Status: Complete & Verified)
+  - **Completed Showcase & Privacy Verification:**
+    - Inspected all 8 mobile screenshots (`docs/screenshots/01-home.png` through `08-light-mode.png`) and confirmed they use fictional demonstration data with no exposed emails, credentials, or real personal health records.
+    - Added the GitHub-compatible `Product Showcase` gallery (two rows of four clickable `180px` screenshots preserving natural aspect ratios, descriptive alt text/labels, mobile-first & theme summary, and demonstration-data disclosure) to `README.md` between `Project Overview` and `Key Features`.
+
+## Future Plans (Post-v1.0)
+
+1. [ ] **Motion and microinteraction polish** — refine page transitions, gentle state feedback, and reduced-motion ergonomics across primary wellness flows.
+2. [ ] **PWA installation** — add web app manifest, installability metadata, offline shell caching strategy, and mobile install prompts where appropriate.
+3. [ ] **Android application feasibility** — evaluate native vs. Capacitor/Trusted Web Activity packaging, on-device secure storage, native haptics, and notification feasibility.
+4. [ ] **Privacy review and private beta** — conduct independent security, privacy, and wellness-safety reviews, close remaining sync/cache isolation follow-ups, and launch controlled private beta testing.

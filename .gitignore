@@ -33,3 +33,6 @@ dist-ssr
 
 # Environment files
 .env
+
+# Supabase CLI temporary metadata
+supabase/.temp/

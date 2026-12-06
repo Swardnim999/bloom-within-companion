@@ -103,25 +103,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Bloom — gentle cycle & wellness companion" },
-      { name: "description", content: "A soft, intimate period and wellness companion." },
-      { name: "author", content: "Bloom" },
-      { property: "og:title", content: "Bloom — gentle cycle & wellness companion" },
-      { property: "og:description", content: "A soft, intimate period and wellness companion." },
+      { title: "Bloom Within — Cycle, Movement, Nourishment & Wellness Companion" },
+      {
+        name: "description",
+        content:
+          "A calm, privacy-conscious cycle, movement, nourishment, journaling, and wellness companion.",
+      },
+      { name: "author", content: "Bloom Within" },
+      { property: "og:title", content: "Bloom Within — Cycle, Movement, Nourishment & Wellness Companion" },
+      {
+        property: "og:description",
+        content:
+          "A calm, privacy-conscious cycle, movement, nourishment, journaling, and wellness companion.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:site", content: "@Lovable" },
-      { name: "twitter:title", content: "Bloom — gentle cycle & wellness companion" },
-      { name: "twitter:description", content: "A soft, intimate period and wellness companion." },
+      { name: "twitter:title", content: "Bloom Within — Cycle, Movement, Nourishment & Wellness Companion" },
       {
-        property: "og:image",
+        name: "twitter:description",
         content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8081ce88-46fa-4096-97c0-6d80e23c9359/id-preview-1de55fcb--b8dc440d-18f7-4c6b-ae5f-da3a494b5d9d.lovable.app-1779878155937.png",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8081ce88-46fa-4096-97c0-6d80e23c9359/id-preview-1de55fcb--b8dc440d-18f7-4c6b-ae5f-da3a494b5d9d.lovable.app-1779878155937.png",
+          "A calm, privacy-conscious cycle, movement, nourishment, journaling, and wellness companion.",
       },
     ],
     links: [
