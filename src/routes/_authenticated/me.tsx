@@ -133,7 +133,7 @@ export function NourishSanctuaryCard() {
         </div>
         <div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-petal">
+            <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-[oklch(0.50_0.14_8)] dark:text-petal">
               Nourish
             </span>
             <span className="inline-block h-1 w-1 rounded-full bg-petal/60" />
@@ -240,7 +240,7 @@ export function MeScreen() {
               Your sanctuary
             </p>
             <h1 className="mt-1 font-display text-2xl font-medium leading-tight">
-              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 A space for you
               </span>
             </h1>
@@ -279,25 +279,25 @@ export function MeScreen() {
             <div className="relative flex items-center gap-4">
               <motion.div
                 whileHover={{ scale: 1.04, rotate: 2 }}
-                className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-white/30 shadow-glow ring-1 ring-white/40 backdrop-blur-md"
+                className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-white/45 shadow-glow ring-1 ring-white/60 backdrop-blur-md dark:bg-white/25 dark:ring-white/35"
               >
-                <Flower2 className="h-8 w-8 text-white" strokeWidth={1.4} />
-                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/80 text-petal shadow-soft">
+                <Flower2 className="h-8 w-8 text-primary-foreground dark:text-white" strokeWidth={1.4} />
+                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/90 text-[oklch(0.50_0.14_8)] shadow-soft dark:text-rose-500">
                   <Heart className="h-2.5 w-2.5 fill-current" />
                 </span>
               </motion.div>
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-primary-foreground/85">
+                <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-primary-foreground/90">
                   Welcome back, gently
                 </p>
                 <p className="mt-1 font-display text-xl font-medium leading-tight text-primary-foreground">
                   Hi, {name}
                 </p>
-                <p className="mt-1 text-[12px] italic leading-snug text-primary-foreground/85">
+                <p className="mt-1 text-[12px] italic leading-snug text-primary-foreground/90">
                   Tap to tend to your details
                 </p>
               </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-primary-foreground/80 transition-transform group-hover:translate-x-0.5" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-primary-foreground/85 transition-transform group-hover:translate-x-0.5" />
             </div>
           </Link>
         </motion.section>
@@ -444,7 +444,7 @@ export function MeScreen() {
           <button
             type="button"
             onClick={personalAffirmation.refresh}
-            className="absolute right-3 top-3 p-1 text-accent-foreground/60 transition hover:text-accent-foreground"
+            className="absolute right-3 top-3 p-1 text-accent-foreground/80 transition hover:text-accent-foreground"
             aria-label="Another affirmation"
           >
             <RefreshCw className="h-4 w-4" strokeWidth={1.6} />

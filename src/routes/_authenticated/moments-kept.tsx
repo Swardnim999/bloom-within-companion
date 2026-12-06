@@ -173,7 +173,7 @@ export function MomentsKeptScreen() {
               Your reflections
             </p>
             <h1 className="mt-1 font-display text-2xl font-medium leading-tight">
-              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 Moments Kept
               </span>
             </h1>
@@ -339,7 +339,7 @@ export function MomentsKeptScreen() {
                       </button>
                       <button
                         onClick={() => handleDelete(openEntry.id)}
-                        className="rounded-full bg-rose-400/90 px-3 py-1.5 text-[11px] font-medium text-white shadow-soft"
+                        className="rounded-full bg-rose-600 px-3 py-1.5 text-[11px] font-medium text-white shadow-soft dark:bg-rose-500/90"
                       >
                         Release entry
                       </button>

@@ -26,8 +26,13 @@ export function BottomNav({ currentTab, className = "" }: BottomNavProps) {
       className={`fixed inset-x-0 bottom-0 z-20 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] pointer-events-none ${className}`}
       aria-label="Main Navigation"
     >
-      <div className="mx-auto flex max-w-md items-center justify-around px-5 pointer-events-auto">
-        <div className="glass relative flex w-full items-center justify-around rounded-full px-3 py-3 shadow-float">
+      {/* Integrated bottom scrim so scrolled content transitions softly behind the floating pill */}
+      <div
+        aria-hidden="true"
+        className="bloom-nav-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[calc(6.75rem+env(safe-area-inset-bottom,0px))]"
+      />
+      <div className="relative z-10 mx-auto flex max-w-md items-center justify-around px-5 pointer-events-auto">
+        <div className="bloom-nav-surface relative flex w-full items-center justify-around rounded-full px-2.5 py-2">
           {MAIN_NAV_ITEMS.map(({ icon: Icon, label, to, id }) => {
             const active = currentTab === id;
             return (
@@ -35,20 +40,23 @@ export function BottomNav({ currentTab, className = "" }: BottomNavProps) {
                 key={label}
                 to={to}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
+                className={`relative flex min-w-[3.25rem] flex-col items-center gap-0.5 rounded-full px-2.5 sm:px-3.5 py-1.5 transition-all ${
                   active
-                    ? "text-primary-foreground font-medium"
+                    ? "text-white font-semibold"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="nav-pill"
-                    className="absolute inset-0 -z-0 rounded-full bg-gradient-hero shadow-soft"
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className="bloom-nav-active-pill absolute inset-0 -z-0 rounded-full"
                   />
                 )}
-                <Icon className="relative z-10 h-4.5 w-4.5" strokeWidth={1.7} />
-                <span className="relative z-10 text-[10px]">{label}</span>
+                <Icon className="relative z-10 h-4.5 w-4.5" strokeWidth={active ? 2.1 : 1.75} />
+                <span className="relative z-10 text-[10px] leading-tight tracking-[0.01em]">
+                  {label}
+                </span>
               </Link>
             );
           })}

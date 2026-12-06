@@ -59,7 +59,7 @@ const moods = [
     key: "blooming",
     label: "Blooming",
     icon: Flower2,
-    tone: "from-blush/80 to-petal/60",
+    tone: "from-blush/80 to-petal/60 dark:from-blush/80 dark:to-primary/55",
     text: "rose",
   },
   {
@@ -80,14 +80,14 @@ const moods = [
     key: "tender",
     label: "Tender",
     icon: Heart,
-    tone: "from-rose-300/80 to-pink-300/60",
+    tone: "from-rose-300/80 to-pink-300/60 dark:from-rose-500/75 dark:to-pink-500/65",
     text: "pink",
   },
   {
     key: "reflective",
     label: "Reflective",
     icon: Moon,
-    tone: "from-indigo-300/80 to-lavender/60",
+    tone: "from-indigo-300/80 to-lavender/60 dark:from-indigo-500/75 dark:to-lavender/70",
     text: "indigo",
   },
   {
@@ -101,7 +101,7 @@ const moods = [
     key: "low",
     label: "Low",
     icon: Frown,
-    tone: "from-slate-300/80 to-slate-400/60",
+    tone: "from-slate-300/80 to-slate-400/60 dark:from-slate-500/75 dark:to-slate-600/65",
     text: "slate",
   },
 ];
@@ -179,7 +179,7 @@ function JournalScreen() {
           <div>
             <p className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">{today}</p>
             <h1 className="mt-1 font-display text-2xl font-medium leading-tight">
-              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 Your Journal
               </span>
             </h1>
@@ -219,18 +219,18 @@ function JournalScreen() {
                     whileTap={{ scale: 0.93 }}
                     whileHover={{ scale: active ? 1 : 1.04 }}
                     onClick={() => setMood(active ? null : key)}
-                    className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-all ${
+                    className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs transition-all ${
                       active
-                        ? `bg-gradient-to-br ${tone} text-white shadow-glow ring-1 ring-white/40`
-                        : "bg-white/25 text-primary-foreground/90 shadow-soft ring-1 ring-white/20 backdrop-blur-md dark:bg-white/10 dark:text-primary-foreground/85 dark:ring-white/10"
+                        ? `bg-gradient-to-br ${tone} text-foreground font-semibold shadow-glow ring-1 ring-primary/30 dark:text-white dark:ring-white/40`
+                        : "bg-white/45 font-medium text-primary-foreground/90 shadow-soft ring-1 ring-white/45 backdrop-blur-md dark:bg-white/10 dark:text-primary-foreground/85 dark:ring-white/10"
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <Icon className="h-3.5 w-3.5" strokeWidth={active ? 2 : 1.6} />
                     {label}
                     {active && (
                       <motion.span
                         layoutId="mood-active-ring"
-                        className="absolute inset-0 rounded-full ring-2 ring-white/30"
+                        className="absolute inset-0 rounded-full ring-2 ring-foreground/20 dark:ring-white/30"
                         transition={{ type: "spring", stiffness: 300, damping: 28 }}
                       />
                     )}
@@ -245,9 +245,9 @@ function JournalScreen() {
                   animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                   exit={{ opacity: 0, y: 4, filter: "blur(4px)" }}
                   transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                  className="mt-4 rounded-2xl bg-white/15 p-3.5 ring-1 ring-white/20 backdrop-blur-md dark:bg-black/20 dark:ring-white/10"
+                  className="mt-4 rounded-2xl bg-white/45 p-3.5 ring-1 ring-white/50 backdrop-blur-md dark:bg-black/25 dark:ring-white/15"
                 >
-                  <p className="text-[13px] font-light italic leading-relaxed text-primary-foreground/95">
+                  <p className="text-[13px] italic leading-relaxed text-primary-foreground">
                     {mood === "blooming" && "You are unfolding beautifully. Carry this feeling."}
                     {mood === "radiant" && "Your energy is magnetic today. Shine softly."}
                     {mood === "calm" && "Peace is not the absence of feeling — it is presence."}
@@ -314,7 +314,7 @@ function JournalScreen() {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 4 }}
-                  className="mt-3 flex items-center gap-2 text-[11px] text-petal"
+                  className="mt-3 flex items-center gap-2 text-[11px] font-medium text-[oklch(0.50_0.14_8)] dark:text-petal"
                 >
                   <Heart className="h-3 w-3 fill-current" />
                   Entry saved gently. Your words are safe here.
@@ -418,7 +418,7 @@ function JournalScreen() {
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => handleDelete(e.id)}
-                          className="rounded-full bg-rose-400/90 px-2.5 py-1 text-[10px] font-medium text-white shadow-soft"
+                          className="rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-medium text-white shadow-soft dark:bg-rose-500/90"
                         >
                           Release
                         </button>
@@ -465,7 +465,7 @@ function JournalScreen() {
           <button
             type="button"
             onClick={journalAffirmation.refresh}
-            className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/65 transition hover:text-secondary-foreground"
+            className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/80 transition hover:text-secondary-foreground"
             aria-label="Another affirmation"
           >
             <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
@@ -474,7 +474,7 @@ function JournalScreen() {
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/25"
             strokeWidth={1}
           />
-          <div className="flex items-center gap-2 text-secondary-foreground/70">
+          <div className="flex items-center gap-2 text-secondary-foreground/90">
             <Lock className="h-3 w-3" strokeWidth={1.6} />
             <span className="text-[10px] uppercase tracking-[0.22em]">For you</span>
           </div>
@@ -556,7 +556,7 @@ function JournalScreen() {
                       </button>
                       <button
                         onClick={() => handleDelete(openEntry.id)}
-                        className="rounded-full bg-rose-400/90 px-3 py-1.5 text-[11px] font-medium text-white shadow-soft"
+                        className="rounded-full bg-rose-600 px-3 py-1.5 text-[11px] font-medium text-white shadow-soft dark:bg-rose-500/90"
                       >
                         Release entry
                       </button>

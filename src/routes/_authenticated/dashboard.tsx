@@ -115,7 +115,7 @@ function HomeDashboard() {
             <h1 className="mt-2 font-display text-3xl font-medium leading-tight">
               {greeting},
               <br />
-              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 {name} ✿
               </span>
             </h1>
@@ -151,7 +151,7 @@ function HomeDashboard() {
                   cy="50"
                   r="42"
                   strokeWidth="6"
-                  className="fill-none stroke-white/30"
+                  className="fill-none stroke-foreground/15 dark:stroke-white/25"
                 />
                 <motion.circle
                   cx="50"
@@ -159,7 +159,7 @@ function HomeDashboard() {
                   r="42"
                   strokeWidth="6"
                   strokeLinecap="round"
-                  className="fill-none stroke-white"
+                  className="fill-none stroke-foreground/80 dark:stroke-white"
                   initial={{ pathLength: 0 }}
                   animate={{
                     pathLength: profile.lastPeriod ? profile.cycleDay / profile.cycleLengthDays : 0,
@@ -179,7 +179,7 @@ function HomeDashboard() {
             </motion.div>
 
             <div className="text-primary-foreground">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/25 px-3 py-1 text-[11px] backdrop-blur">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/45 px-3 py-1 text-[11px] backdrop-blur dark:bg-white/20">
                 <Sparkles className="h-3 w-3" />
                 {hero.label}
               </div>
@@ -276,7 +276,7 @@ function HomeDashboard() {
                   </span>
                   <span
                     className={`text-[10px] ${
-                      active ? "text-foreground" : "text-muted-foreground"
+                      active ? "font-medium text-foreground" : "text-muted-foreground"
                     }`}
                   >
                     {label}
@@ -297,7 +297,7 @@ function HomeDashboard() {
         >
           <div className="mb-3 flex items-center justify-between px-1">
             <h2 className="font-display text-base font-medium">Log symptoms</h2>
-            <Link to="/symptoms" className="text-[11px] text-petal">
+            <Link to="/symptoms" className="text-[11px] font-medium text-[oklch(0.50_0.14_8)] dark:text-petal">
               View all
             </Link>
           </div>
@@ -362,7 +362,7 @@ function HomeDashboard() {
             <motion.button
               whileTap={{ scale: 0.9 }}
               onClick={() => setWater(Math.min(8, water + 1))}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-lavender text-primary-foreground shadow-soft"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-lavender text-secondary-foreground shadow-soft"
               aria-label="Add a glass"
             >
               <Plus className="h-4 w-4" />
@@ -388,7 +388,7 @@ function HomeDashboard() {
                   >
                     <Droplet
                       className={`mb-1.5 h-3.5 w-3.5 ${
-                        filled ? "text-primary-foreground" : "text-muted-foreground/60"
+                        filled ? "text-secondary-foreground" : "text-muted-foreground/60"
                       }`}
                       fill={filled ? "currentColor" : "none"}
                     />
@@ -410,7 +410,7 @@ function HomeDashboard() {
           <button
             type="button"
             onClick={dailyAffirmation.refresh}
-            className="absolute right-4 top-4 z-10 p-1 text-accent-foreground/60 transition hover:text-accent-foreground"
+            className="absolute right-4 top-4 z-10 p-1 text-accent-foreground/80 transition hover:text-accent-foreground"
             aria-label="Another affirmation"
           >
             <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
@@ -419,7 +419,7 @@ function HomeDashboard() {
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/30"
             strokeWidth={1}
           />
-          <p className="text-[11px] uppercase tracking-[0.22em] text-accent-foreground/70">
+          <p className="text-[11px] uppercase tracking-[0.22em] text-accent-foreground/90">
             Daily affirmation
           </p>
           <AnimatePresence mode="wait">

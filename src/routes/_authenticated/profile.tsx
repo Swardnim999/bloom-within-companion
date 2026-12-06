@@ -100,7 +100,7 @@ function ProfileScreen() {
               Held with care
             </p>
             <h1 className="mt-1 font-display text-xl font-medium leading-tight">
-              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 Your profile
               </span>
             </h1>
@@ -394,7 +394,7 @@ function CycleDayPicker({
         </button>
         <div className="flex flex-1 flex-col items-center">
           <span className="font-display text-2xl font-medium leading-none">
-            <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+            <span className="bloom-heading-gradient">
               {days}
             </span>
           </span>

@@ -106,7 +106,7 @@ function SymptomsScreen() {
           <h1 className="font-display text-3xl font-medium leading-tight">
             How are you
             <br />
-            <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+            <span className="bloom-heading-gradient">
               feeling today?
             </span>
           </h1>

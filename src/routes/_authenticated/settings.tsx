@@ -112,7 +112,7 @@ export function SettingsScreen() {
               Tune your sanctuary
             </p>
             <h1 className="mt-1 font-display text-xl font-medium leading-tight">
-              <span className="bg-gradient-to-r from-petal to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 Settings
               </span>
             </h1>

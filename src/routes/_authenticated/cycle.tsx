@@ -451,7 +451,7 @@ function CycleScreen() {
                   cy="60"
                   r="52"
                   fill="none"
-                  stroke="oklch(1 0 0 / 0.25)"
+                  className="stroke-foreground/15 dark:stroke-white/25"
                   strokeWidth="6"
                 />
                 <motion.circle
@@ -459,7 +459,7 @@ function CycleScreen() {
                   cy="60"
                   r="52"
                   fill="none"
-                  stroke="white"
+                  className="stroke-foreground/80 dark:stroke-white"
                   strokeWidth="6"
                   strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 52}
@@ -483,7 +483,7 @@ function CycleScreen() {
             <div className="flex-1 text-primary-foreground">
               <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">{hero.label}</p>
               <p className="mt-2 font-display text-lg leading-snug">{hero.title}</p>
-              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] backdrop-blur">
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/45 px-3 py-1 text-[11px] backdrop-blur dark:bg-white/20">
                 <Sparkles className="h-3 w-3" />
                 {profile.lastPeriod
                   ? `Next period in ${daysToNext} days`
@@ -503,7 +503,7 @@ function CycleScreen() {
                       });
                       navigate({ to: "/companion" });
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-primary-foreground backdrop-blur transition hover:bg-white/25 active:scale-[0.98] focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/40 px-3 py-1 text-[11px] font-medium text-primary-foreground backdrop-blur transition hover:bg-white/60 active:scale-[0.98] focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50 dark:bg-white/15 dark:hover:bg-white/25 dark:focus-visible:ring-white/60"
                   >
                     <Flower2 className="h-3 w-3" strokeWidth={1.5} />
                     <span>Explore this phase with Bloom ✿</span>
@@ -652,7 +652,7 @@ function CycleScreen() {
                 key: "blooming",
                 label: "Blooming",
                 icon: Flower2,
-                tone: "from-blush/70 to-petal/50",
+                tone: "from-blush/70 to-petal/50 dark:from-blush/80 dark:to-primary/55",
               },
               { key: "radiant", label: "Radiant", icon: Sun, tone: "from-peach/70 to-accent/50" },
               { key: "calm", label: "Calm", icon: Wind, tone: "from-lavender/70 to-secondary/50" },
@@ -660,13 +660,13 @@ function CycleScreen() {
                 key: "tender",
                 label: "Tender",
                 icon: Heart,
-                tone: "from-rose-300/70 to-pink-300/50",
+                tone: "from-rose-300/70 to-pink-300/50 dark:from-rose-500/75 dark:to-pink-500/65",
               },
               {
                 key: "reflective",
                 label: "Reflective",
                 icon: Moon,
-                tone: "from-indigo-300/70 to-lavender/50",
+                tone: "from-indigo-300/70 to-lavender/50 dark:from-indigo-500/75 dark:to-lavender/70",
               },
               {
                 key: "heavy",
@@ -674,7 +674,12 @@ function CycleScreen() {
                 icon: CloudRain,
                 tone: "from-slate-400/70 to-slate-500/50",
               },
-              { key: "low", label: "Low", icon: Frown, tone: "from-slate-300/70 to-slate-400/50" },
+              {
+                key: "low",
+                label: "Low",
+                icon: Frown,
+                tone: "from-slate-300/70 to-slate-400/50 dark:from-slate-500/75 dark:to-slate-600/65",
+              },
             ].map(({ key, label, icon: Icon, tone }) => {
               const active = mood === key;
               return (
@@ -684,16 +689,16 @@ function CycleScreen() {
                   onClick={() => setMood(active ? null : key)}
                   className={`relative flex min-w-[68px] flex-col items-center gap-1.5 rounded-2xl border p-3 transition-all ${
                     active
-                      ? "border-transparent bg-gradient-to-br shadow-float"
+                      ? "border-primary/25 bg-gradient-to-br shadow-float dark:border-transparent"
                       : "glass border-white/30 shadow-soft dark:border-white/10"
                   } ${active ? tone : ""}`}
                 >
                   <Icon
-                    className={`h-5 w-5 ${active ? "text-white" : "text-muted-foreground"}`}
-                    strokeWidth={1.6}
+                    className={`h-5 w-5 ${active ? "text-foreground dark:text-white" : "text-muted-foreground"}`}
+                    strokeWidth={active ? 1.9 : 1.6}
                   />
                   <span
-                    className={`text-[10px] leading-tight ${active ? "font-medium text-white" : "text-muted-foreground"}`}
+                    className={`text-[10px] leading-tight ${active ? "font-semibold text-foreground dark:text-white" : "text-muted-foreground"}`}
                   >
                     {label}
                   </span>
@@ -769,7 +774,7 @@ function CycleScreen() {
           <button
             type="button"
             onClick={cycleAffirmation.refresh}
-            className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/65 transition hover:text-secondary-foreground"
+            className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/80 transition hover:text-secondary-foreground"
             aria-label="Another affirmation"
           >
             <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
@@ -778,7 +783,7 @@ function CycleScreen() {
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/25"
             strokeWidth={1}
           />
-          <p className="text-[11px] uppercase tracking-[0.22em] text-secondary-foreground/70">
+          <p className="text-[11px] uppercase tracking-[0.22em] text-secondary-foreground/90">
             Cycle affirmation
           </p>
           <AnimatePresence mode="wait">

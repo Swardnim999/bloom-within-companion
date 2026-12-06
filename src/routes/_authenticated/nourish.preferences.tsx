@@ -325,7 +325,7 @@ export function NourishPreferencesView({
               Nourish
             </span>
             <h1 className="mt-0.5 font-display text-xl font-medium tracking-tight text-foreground">
-              <span className="bg-gradient-to-r from-petal via-primary to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 How you like to eat
               </span>
             </h1>
@@ -392,11 +392,11 @@ export function NourishPreferencesView({
                       className={cn(
                         "flex h-4 w-4 items-center justify-center rounded-full border transition-all",
                         selected
-                          ? "border-white/80 bg-white/20"
+                          ? "border-primary-foreground/60 bg-white/45 dark:border-white/80 dark:bg-white/20"
                           : "border-muted-foreground/30 bg-transparent",
                       )}
                     >
-                      {selected && <Check className="h-2.5 w-2.5 text-white" strokeWidth={2.4} />}
+                      {selected && <Check className="h-2.5 w-2.5 text-primary-foreground" strokeWidth={2.4} />}
                     </span>
                   </div>
                   <p
@@ -702,11 +702,11 @@ export function NourishPreferencesView({
                     className={cn(
                       "flex h-4 w-4 items-center justify-center rounded-full border transition-all",
                       selected
-                        ? "border-white/80 bg-white/20"
+                        ? "border-primary-foreground/60 bg-white/45 dark:border-white/80 dark:bg-white/20"
                         : "border-muted-foreground/30 bg-transparent",
                     )}
                   >
-                    {selected && <Check className="h-2.5 w-2.5 text-white" strokeWidth={2.4} />}
+                    {selected && <Check className="h-2.5 w-2.5 text-primary-foreground" strokeWidth={2.4} />}
                   </span>
                 </button>
               );
@@ -762,11 +762,11 @@ export function NourishPreferencesView({
                     className={cn(
                       "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-all",
                       selected
-                        ? "border-white/80 bg-white/20"
+                        ? "border-primary-foreground/60 bg-white/45 dark:border-white/80 dark:bg-white/20"
                         : "border-muted-foreground/30 bg-transparent",
                     )}
                   >
-                    {selected && <Check className="h-2.5 w-2.5 text-white" strokeWidth={2.4} />}
+                    {selected && <Check className="h-2.5 w-2.5 text-primary-foreground" strokeWidth={2.4} />}
                   </span>
                 </button>
               );

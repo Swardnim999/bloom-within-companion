@@ -747,7 +747,7 @@ export function NourishView({
               {displayDate}
             </p>
             <h1 className="mt-0.5 font-display text-2xl font-medium tracking-tight text-foreground">
-              <span className="bg-gradient-to-r from-petal via-primary to-lavender bg-clip-text text-transparent">
+              <span className="bloom-heading-gradient">
                 Nourish
               </span>
             </h1>
