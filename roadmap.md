@@ -92,6 +92,18 @@
   - **Known Limitations & Baseline Records:**
     - Interactive cross-route `layoutId="nav-pill"` visual animation relies on manual acceptance rather than headless browser E2E automation.
     - Separate record: `src/lib/emotional-patterns.test.ts` exhibits two time-of-day-dependent failures before `11:59 AM` local time (`aggregates completed sessions by cycle phase...`, `strictly enforces user isolation...`), previously confirmed on untouched baseline `4f4b7f6` (`0 pass, 2 fail`) and left untouched.
+- [x] **Bloom in Motion — Phase 3: Living Hydration (`Home Dashboard`)** (Status: Complete & Verified)
+  - **Animation Design & Architecture:**
+    - Created reusable `HydrationGlassIndicator`, `HydrationGlassGrid`, and pure `resolveHydrationTransitionPlan()` in `src/components/hydration/HydrationGlassIndicator.tsx` paired with shared `LIVING_HYDRATION_TIMING` in `src/lib/motion/bloom-motion.ts`.
+    - Enhanced all eight rounded glass indicators in `src/routes/_authenticated/dashboard.tsx` while preserving card layout, copy (`{water} of 8 glasses · keep flowing`), `Add a glass` button, existing count bounds, and store behavior.
+    - Configured calibrated `ORGANIC_EASE` motion: tactile button press (`120ms`), bottom-up rose-lavender liquid rise (`650ms`) & natural fall on decrement (`580ms`), curved SVG meniscus wave & surface shimmer (`740ms`), droplet icon scale pulse (`380ms`), subtle finishing border ripple strictly on Glass 8 reaching daily goal (`780ms`), and immediate static indicator rendering under in-app or OS reduced motion.
+  - **Synchronization Safeguards:**
+    - Kept `setWaterFor()` persistence synchronous and completely decoupled from animation callbacks; per-glass `fillToken` & `goalToken` state updates in `useIsomorphicLayoutEffect` suppress animations on initial mount, unchanged re-renders (mood/symptoms/affirmation updates), date rollovers (`dateKey` change), wildcard `"bloom-water-change"` (`dateKey === "*"`) cloud reconciliations/account clears, and trusted cross-tab `storage` events.
+  - **Verification Results:**
+    - Targeted suite (`HydrationGlassIndicator.test.tsx`, `daily-log-store.test.ts`, `ambient-bloom.test.tsx`, `write-actions.test.ts`, `ambient-messages.test.ts`, `SignatureBloom.test.tsx`, `AuthenticatedNavContext.test.tsx`, `-navigation-refinement.test.tsx`, `-polish-audit.test.tsx`, `-move.test.tsx`, `-me.test.tsx`, `settings-store.test.ts`): `289` passed, `0` failed (`1,970` assertions).
+    - Full suite (`bun test` after `12:00 PM` local time): `1,884` passed, `0` failed (`13,765` assertions across `72` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed; manual visual/interactive review approved.
+  - **Known Limitations:**
+    - Known time-of-day baseline limitation in `src/lib/emotional-patterns.test.ts` (pre-noon `0 pass, 2 fail` on untouched baseline `4f4b7f6`) and month-boundary limitation in `src/routes/_authenticated/-moments-kept.test.tsx` remain preserved/documented separately; live DOM transitions on `HydrationGlassGrid` rely on unit/SSR plan tests + manual visual approval rather than browser E2E automation.
 
 ## Future Plans (Post-v1.0)
 

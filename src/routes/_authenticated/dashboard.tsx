@@ -2,7 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
-import { organicFadeUp } from "@/lib/motion/bloom-motion";
+import { HydrationGlassGrid } from "@/components/hydration/HydrationGlassIndicator";
+import { LIVING_HYDRATION_TIMING, ORGANIC_EASE, organicFadeUp, useBloomReducedMotion } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -52,8 +53,10 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 
 function HomeDashboard() {
   const { hasPersistentNav } = useAuthenticatedNav();
+  const prefersReducedMotion = useBloomReducedMotion();
   const [mood, setMood] = useTodayMood();
-  const [water, setWater] = useWaterFor(todayKey());
+  const waterDateKey = todayKey();
+  const [water, setWater] = useWaterFor(waterDateKey);
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const dailyAffirmation = useAffirmation({ surface: "home", category: "daily" });
@@ -356,7 +359,9 @@ function HomeDashboard() {
               <p className="text-xs text-muted-foreground">{water} of 8 glasses · keep flowing</p>
             </div>
             <motion.button
-              whileTap={{ scale: 0.9 }}
+              type="button"
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.91 }}
+              transition={{ duration: LIVING_HYDRATION_TIMING.pressDuration, ease: ORGANIC_EASE }}
               onClick={() => setWater(Math.min(8, water + 1))}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-lavender text-secondary-foreground shadow-soft"
               aria-label="Add a glass"
@@ -364,35 +369,11 @@ function HomeDashboard() {
               <Plus className="h-4 w-4" />
             </motion.button>
           </div>
-          <div className="mt-4 flex justify-between gap-1.5">
-            {Array.from({ length: 8 }).map((_, i) => {
-              const filled = i < water;
-              return (
-                <motion.button
-                  key={i}
-                  whileTap={{ scale: 0.85 }}
-                  onClick={() => setWater(i + 1)}
-                  className="flex-1"
-                  aria-label={`Glass ${i + 1}`}
-                >
-                  <div
-                    className={`flex h-12 items-end justify-center rounded-2xl transition-all ${
-                      filled
-                        ? "bg-gradient-to-b from-lavender/60 to-petal/70 shadow-soft"
-                        : "bg-white/50 dark:bg-white/5"
-                    }`}
-                  >
-                    <Droplet
-                      className={`mb-1.5 h-3.5 w-3.5 ${
-                        filled ? "text-secondary-foreground" : "text-muted-foreground/60"
-                      }`}
-                      fill={filled ? "currentColor" : "none"}
-                    />
-                  </div>
-                </motion.button>
-              );
-            })}
-          </div>
+          <HydrationGlassGrid
+            water={water}
+            dateKey={waterDateKey}
+            onSelectGlasses={(count) => setWater(count)}
+          />
         </motion.section>
 
         {/* Affirmation */}

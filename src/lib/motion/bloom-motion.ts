@@ -57,6 +57,21 @@ export const organicFadeUp = {
   }),
 } as const;
 
+export const LIVING_HYDRATION_TIMING = {
+  /** Tactile button tap feedback (target: 100–150ms). */
+  pressDuration: 0.12,
+  /** Liquid column rising from bottom (target: 600–700ms). */
+  liquidRiseDuration: 0.65,
+  /** Liquid column falling smoothly when decrementing count. */
+  liquidFallDuration: 0.58,
+  /** Curved water meniscus & gentle surface ripple (target: 700–800ms). */
+  rippleDuration: 0.74,
+  /** Slightly richer finishing ripple on reaching daily 8-glass goal (target: 700–800ms). */
+  goalRippleDuration: 0.78,
+  /** Brief scale pulse on the newly filled droplet icon (target: 300–450ms). */
+  dropletPulseDuration: 0.38,
+} as const;
+
 export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     if (document.documentElement.classList.contains("bloom-reduced-motion")) {
