@@ -2,7 +2,16 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
-import { organicFadeUp } from "@/lib/motion/bloom-motion";
+import {
+  EmotionalPulseIcon,
+  EmotionalPulseRipple,
+  useMoodSelectionPulse,
+} from "@/components/motion/EmotionalPulse";
+import {
+  EMOTIONAL_PULSE_TIMING,
+  ORGANIC_EASE,
+  organicFadeUp,
+} from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -27,7 +36,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useTodayMood } from "@/lib/mood-store";
+import { todayKey as moodTodayKey, useTodayMood } from "@/lib/mood-store";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
 import { useAffirmation } from "@/lib/affirmations";
 
@@ -124,6 +133,7 @@ const toneFor = (m: string | null) => (m && MOOD_TONES[m]) || "from-blush/60 to-
 function JournalScreen() {
   const { hasPersistentNav } = useAuthenticatedNav();
   const [mood, setMood] = useTodayMood();
+  const journalMoodPulse = useMoodSelectionPulse(mood, moodTodayKey());
   const [entry, setEntry] = useState("");
   const [saved, setSaved] = useState(false);
   const [promptIndex, setPromptIndex] = useState(0);
@@ -209,41 +219,95 @@ function JournalScreen() {
             <div className="mt-5 flex flex-wrap gap-2.5">
               {moods.map(({ key, label, icon: Icon, tone }) => {
                 const active = mood === key;
+                const isPulsing = journalMoodPulse.pulsedMoodKey === key;
                 return (
                   <motion.button
                     key={key}
-                    whileTap={{ scale: 0.93 }}
-                    whileHover={{ scale: active ? 1 : 1.04 }}
-                    onClick={() => setMood(active ? null : key)}
-                    className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs transition-all ${
-                      active
-                        ? `bg-gradient-to-br ${tone} text-foreground font-semibold shadow-glow ring-1 ring-primary/30 dark:text-white dark:ring-white/40`
-                        : "bg-white/45 font-medium text-primary-foreground/90 shadow-soft ring-1 ring-white/45 backdrop-blur-md dark:bg-white/10 dark:text-primary-foreground/85 dark:ring-white/10"
-                    }`}
+                    type="button"
+                    whileTap={
+                      journalMoodPulse.prefersReducedMotion ? undefined : { scale: 0.93 }
+                    }
+                    whileHover={
+                      journalMoodPulse.prefersReducedMotion || active ? undefined : { scale: 1.04 }
+                    }
+                    transition={{
+                      duration: EMOTIONAL_PULSE_TIMING.pressDuration,
+                      ease: ORGANIC_EASE,
+                    }}
+                    onClick={() => {
+                      const next = active ? null : key;
+                      journalMoodPulse.markMoodSelected(next);
+                      setMood(next);
+                    }}
+                    data-emotional-mood={key}
+                    aria-pressed={active}
+                    className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs transition-all duration-300 ${active
+                      ? `bg-gradient-to-br ${tone} text-foreground font-semibold shadow-glow ring-1 ring-primary/30 dark:text-white dark:ring-white/40`
+                      : "bg-white/45 font-medium text-primary-foreground/90 shadow-soft ring-1 ring-white/45 backdrop-blur-md dark:bg-white/10 dark:text-primary-foreground/85 dark:ring-white/10"
+                      }`}
                   >
-                    <Icon className="h-3.5 w-3.5" strokeWidth={active ? 2 : 1.6} />
+                    <EmotionalPulseRipple
+                      active={isPulsing}
+                      pulseToken={journalMoodPulse.pulseToken}
+                      prefersReducedMotion={journalMoodPulse.prefersReducedMotion}
+                      className="rounded-full border border-white/80 dark:border-white/60"
+                    />
+                    <EmotionalPulseIcon
+                      active={isPulsing}
+                      pulseToken={journalMoodPulse.pulseToken}
+                      prefersReducedMotion={journalMoodPulse.prefersReducedMotion}
+                    >
+                      <Icon className="h-3.5 w-3.5" strokeWidth={active ? 2 : 1.6} />
+                    </EmotionalPulseIcon>
                     {label}
                     {active && (
                       <motion.span
                         layoutId="mood-active-ring"
                         className="absolute inset-0 rounded-full ring-2 ring-foreground/20 dark:ring-white/30"
-                        transition={{ type: "spring", stiffness: 300, damping: 28 }}
+                        transition={
+                          journalMoodPulse.prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: "spring", stiffness: 300, damping: 28 }
+                        }
                       />
                     )}
                   </motion.button>
                 );
               })}
             </div>
-            <AnimatePresence>
+            <AnimatePresence initial={false}>
               {mood && (
                 <motion.div
-                  initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
-                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                  exit={{ opacity: 0, y: 4, filter: "blur(4px)" }}
-                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                  key="journal-reflection-card"
+                  data-emotional-reflection="journal"
+                  initial={
+                    journalMoodPulse.prefersReducedMotion ? false : { opacity: 0.72, y: 4 }
+                  }
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={journalMoodPulse.prefersReducedMotion ? undefined : { opacity: 0, y: 2 }}
+                  transition={
+                    journalMoodPulse.prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: EMOTIONAL_PULSE_TIMING.reflectionDuration, ease: ORGANIC_EASE }
+                  }
                   className="mt-4 rounded-2xl bg-white/45 p-3.5 ring-1 ring-white/50 backdrop-blur-md dark:bg-black/25 dark:ring-white/15"
                 >
-                  <p className="text-[13px] italic leading-relaxed text-primary-foreground">
+                  <motion.p
+                    key={mood}
+                    initial={
+                      journalMoodPulse.prefersReducedMotion ? false : { opacity: 0.72, y: 3 }
+                    }
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={
+                      journalMoodPulse.prefersReducedMotion
+                        ? { duration: 0 }
+                        : {
+                            duration: EMOTIONAL_PULSE_TIMING.reflectionDuration,
+                            ease: ORGANIC_EASE,
+                          }
+                    }
+                    className="flex min-h-[2.625rem] items-center text-[13px] italic leading-relaxed text-primary-foreground"
+                  >
                     {mood === "blooming" && "You are unfolding beautifully. Carry this feeling."}
                     {mood === "radiant" && "Your energy is magnetic today. Shine softly."}
                     {mood === "calm" && "Peace is not the absence of feeling — it is presence."}
@@ -252,7 +316,7 @@ function JournalScreen() {
                     {mood === "heavy" &&
                       "It's okay to feel the weight. You don't have to carry it alone."}
                     {mood === "low" && "Low days are part of the bloom. Be gentle with yourself."}
-                  </p>
+                  </motion.p>
                 </motion.div>
               )}
             </AnimatePresence>

@@ -2,7 +2,16 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
-import { organicFadeUp } from "@/lib/motion/bloom-motion";
+import {
+  EmotionalPulseIcon,
+  EmotionalPulseRipple,
+  useMoodSelectionPulse,
+} from "@/components/motion/EmotionalPulse";
+import {
+  EMOTIONAL_PULSE_TIMING,
+  ORGANIC_EASE,
+  organicFadeUp,
+} from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -101,6 +110,7 @@ function CycleScreen() {
   const { hasPersistentNav } = useAuthenticatedNav();
   const navigate = useNavigate();
   const [mood, setMood] = useTodayMood();
+  const cycleMoodPulse = useMoodSelectionPulse(mood, todayKey());
   const [todaySymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
@@ -143,6 +153,10 @@ function CycleScreen() {
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const isViewingCurrentMonth = viewYear === today.getFullYear() && viewMonth === today.getMonth();
+  const modalMoodKey = draft ? labelToMood(draft.mood) : null;
+  const modalContextKey =
+    selectedDate !== null ? `${viewYear}-${viewMonth + 1}-${selectedDate}` : "closed";
+  const modalMoodPulse = useMoodSelectionPulse(modalMoodKey, modalContextKey);
 
   // On-demand hydration for the visible calendar month (safe deduplication in store)
   useEffect(() => {
@@ -678,23 +692,43 @@ function CycleScreen() {
               },
             ].map(({ key, label, icon: Icon, tone }) => {
               const active = mood === key;
+              const isPulsing = cycleMoodPulse.pulsedMoodKey === key;
               return (
                 <motion.button
                   key={key}
-                  whileTap={{ scale: 0.94 }}
-                  onClick={() => setMood(active ? null : key)}
-                  className={`relative flex min-w-[68px] flex-col items-center gap-1.5 rounded-2xl border p-3 transition-all ${
-                    active
-                      ? "border-primary/25 bg-gradient-to-br shadow-float dark:border-transparent"
-                      : "glass border-white/30 shadow-soft dark:border-white/10"
-                  } ${active ? tone : ""}`}
+                  type="button"
+                  whileTap={cycleMoodPulse.prefersReducedMotion ? undefined : { scale: 0.94 }}
+                  transition={{ duration: EMOTIONAL_PULSE_TIMING.pressDuration, ease: ORGANIC_EASE }}
+                  onClick={() => {
+                    const next = active ? null : key;
+                    cycleMoodPulse.markMoodSelected(next);
+                    setMood(next);
+                  }}
+                  data-emotional-mood={key}
+                  aria-pressed={active}
+                  className={`relative flex min-w-[68px] flex-col items-center gap-1.5 rounded-2xl border p-3 transition-all duration-300 ${active
+                    ? "border-primary/25 bg-gradient-to-br shadow-float dark:border-transparent"
+                    : "glass border-white/30 shadow-soft dark:border-white/10"
+                    } ${active ? tone : ""}`}
                 >
-                  <Icon
-                    className={`h-5 w-5 ${active ? "text-foreground dark:text-white" : "text-muted-foreground"}`}
-                    strokeWidth={active ? 1.9 : 1.6}
+                  <EmotionalPulseRipple
+                    active={isPulsing}
+                    pulseToken={cycleMoodPulse.pulseToken}
+                    prefersReducedMotion={cycleMoodPulse.prefersReducedMotion}
+                    className="rounded-2xl border border-petal/70 dark:border-white/55"
                   />
+                  <EmotionalPulseIcon
+                    active={isPulsing}
+                    pulseToken={cycleMoodPulse.pulseToken}
+                    prefersReducedMotion={cycleMoodPulse.prefersReducedMotion}
+                  >
+                    <Icon
+                      className={`h-5 w-5 transition-colors duration-300 ${active ? "text-foreground dark:text-white" : "text-muted-foreground"}`}
+                      strokeWidth={active ? 1.9 : 1.6}
+                    />
+                  </EmotionalPulseIcon>
                   <span
-                    className={`text-[10px] leading-tight ${active ? "font-semibold text-foreground dark:text-white" : "text-muted-foreground"}`}
+                    className={`text-[10px] leading-tight transition-colors duration-300 ${active ? "font-semibold text-foreground dark:text-white" : "text-muted-foreground"}`}
                   >
                     {label}
                   </span>
@@ -702,29 +736,55 @@ function CycleScreen() {
                     <motion.span
                       layoutId="mood-glow"
                       className="absolute inset-0 -z-0 rounded-2xl opacity-30 blur-md"
-                      transition={{ type: "spring", stiffness: 300, damping: 25 }}
+                      transition={
+                        cycleMoodPulse.prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: "spring", stiffness: 300, damping: 25 }
+                      }
                     />
                   )}
                 </motion.button>
               );
             })}
           </div>
-          {mood && (
-            <motion.p
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-2 px-1 text-[11px] italic text-muted-foreground"
-            >
-              {mood === "blooming" && "You are in full bloom — carry this energy gently."}
-              {mood === "radiant" && "Your light is shining bright today."}
-              {mood === "calm" && "A peaceful day is a gift — breathe it in."}
-              {mood === "tender" && "Honor your softness; it is a kind of strength."}
-              {mood === "reflective" && "Stillness has its own quiet wisdom. Listen in."}
-              {mood === "heavy" &&
-                "It's okay to feel the weight. You don't have to carry it alone."}
-              {mood === "low" && "Rest is productive. Be tender with yourself."}
-            </motion.p>
-          )}
+          <AnimatePresence initial={false}>
+            {mood && (
+              <motion.div
+                key="cycle-reflection-container"
+                data-emotional-reflection="cycle"
+                initial={cycleMoodPulse.prefersReducedMotion ? false : { opacity: 0.72, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={cycleMoodPulse.prefersReducedMotion ? undefined : { opacity: 0, y: -2 }}
+                transition={
+                  cycleMoodPulse.prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: EMOTIONAL_PULSE_TIMING.reflectionDuration, ease: ORGANIC_EASE }
+                }
+                className="mt-2 px-1"
+              >
+                <motion.p
+                  key={mood}
+                  initial={cycleMoodPulse.prefersReducedMotion ? false : { opacity: 0.72, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    cycleMoodPulse.prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: EMOTIONAL_PULSE_TIMING.reflectionDuration, ease: ORGANIC_EASE }
+                  }
+                  className="min-h-[1.125rem] text-[11px] italic text-muted-foreground"
+                >
+                  {mood === "blooming" && "You are in full bloom — carry this energy gently."}
+                  {mood === "radiant" && "Your light is shining bright today."}
+                  {mood === "calm" && "A peaceful day is a gift — breathe it in."}
+                  {mood === "tender" && "Honor your softness; it is a kind of strength."}
+                  {mood === "reflective" && "Stillness has its own quiet wisdom. Listen in."}
+                  {mood === "heavy" &&
+                    "It's okay to feel the weight. You don't have to carry it alone."}
+                  {mood === "low" && "Rest is productive. Be tender with yourself."}
+                </motion.p>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.section>
 
         {/* Recommendations */}
@@ -878,11 +938,10 @@ function CycleScreen() {
                             <button
                               key={String(opt.key)}
                               onClick={() => handlePeriodToggle(opt.key)}
-                              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${
-                                active
-                                  ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
-                                  : "text-foreground/70"
-                              }`}
+                              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${active
+                                ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                                : "text-foreground/70"
+                                }`}
                             >
                               <Droplet className="h-3 w-3" strokeWidth={1.7} />
                               {opt.label}
@@ -899,20 +958,47 @@ function CycleScreen() {
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {MOOD_OPTIONS.map(({ label, icon: Icon }) => {
+                          const optionKey = labelToMood(label);
                           const active = draft.mood === label;
+                          const isPulsing =
+                            optionKey !== null && modalMoodPulse.pulsedMoodKey === optionKey;
                           return (
-                            <button
+                            <motion.button
                               key={label}
-                              onClick={() => setDraft({ ...draft, mood: label })}
-                              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${
-                                active
-                                  ? "bg-gradient-to-br from-lavender to-secondary text-secondary-foreground shadow-soft"
-                                  : "glass border border-white/40 text-foreground/70 dark:border-white/10"
-                              }`}
+                              type="button"
+                              whileTap={
+                                modalMoodPulse.prefersReducedMotion ? undefined : { scale: 0.94 }
+                              }
+                              transition={{
+                                duration: EMOTIONAL_PULSE_TIMING.pressDuration,
+                                ease: ORGANIC_EASE,
+                              }}
+                              onClick={() => {
+                                modalMoodPulse.markMoodSelected(optionKey);
+                                setDraft({ ...draft, mood: label });
+                              }}
+                              data-emotional-mood={optionKey ?? label}
+                              aria-pressed={active}
+                              className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all duration-300 ${active
+                                ? "bg-gradient-to-br from-lavender to-secondary text-secondary-foreground shadow-soft"
+                                : "glass border border-white/40 text-foreground/70 dark:border-white/10"
+                                }`}
                             >
-                              <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
+                              <EmotionalPulseRipple
+                                active={isPulsing}
+                                pulseToken={modalMoodPulse.pulseToken}
+                                prefersReducedMotion={modalMoodPulse.prefersReducedMotion}
+                                className="rounded-full border border-petal/70 dark:border-white/55"
+                              />
+                              <EmotionalPulseIcon
+                                active={isPulsing}
+                                pulseToken={modalMoodPulse.pulseToken}
+                                prefersReducedMotion={modalMoodPulse.prefersReducedMotion}
+                              >
+                                <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
+                              </EmotionalPulseIcon>
                               {label}
-                            </button>
+                            </motion.button>
                           );
                         })}
                       </div>
@@ -949,11 +1035,10 @@ function CycleScreen() {
                                             : [...draft.symptoms, s],
                                         })
                                       }
-                                      className={`rounded-full border px-3 py-1 text-[11px] transition-all ${
-                                        active
-                                          ? "border-transparent bg-gradient-to-br from-blush/70 to-peach/60 text-foreground shadow-soft"
-                                          : "glass border-white/40 text-foreground/70 dark:border-white/10"
-                                      }`}
+                                      className={`rounded-full border px-3 py-1 text-[11px] transition-all ${active
+                                        ? "border-transparent bg-gradient-to-br from-blush/70 to-peach/60 text-foreground shadow-soft"
+                                        : "glass border-white/40 text-foreground/70 dark:border-white/10"
+                                        }`}
                                     >
                                       {s}
                                     </button>
@@ -1181,17 +1266,16 @@ function DayCell({
       )}
 
       <span
-        className={`relative z-10 font-display text-[12px] tabular-nums ${
-          isPeriod
-            ? "font-medium text-primary-foreground"
-            : isOvulation
-              ? "font-medium text-accent-foreground"
-              : isFertile
-                ? "font-normal text-secondary-foreground dark:text-foreground"
-                : isPredicted
-                  ? "font-light text-primary/80 dark:text-primary"
-                  : "font-light text-foreground/65"
-        } ${isToday ? "font-semibold tracking-tight" : "tracking-wide"}`}
+        className={`relative z-10 font-display text-[12px] tabular-nums ${isPeriod
+          ? "font-medium text-primary-foreground"
+          : isOvulation
+            ? "font-medium text-accent-foreground"
+            : isFertile
+              ? "font-normal text-secondary-foreground dark:text-foreground"
+              : isPredicted
+                ? "font-light text-primary/80 dark:text-primary"
+                : "font-light text-foreground/65"
+          } ${isToday ? "font-semibold tracking-tight" : "tracking-wide"}`}
       >
         {date}
       </span>

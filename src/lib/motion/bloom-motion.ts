@@ -72,6 +72,19 @@ export const LIVING_HYDRATION_TIMING = {
   dropletPulseDuration: 0.38,
 } as const;
 
+export const EMOTIONAL_PULSE_TIMING = {
+  /** Tactile button press feedback (target: 100–150ms). */
+  pressDuration: 0.12,
+  /** Selected mood colour and ring settlement (target: 250–350ms). */
+  settleDuration: 0.28,
+  /** Brief icon scale pulse on newly selected mood (target: 300–400ms). */
+  iconPulseDuration: 0.34,
+  /** Single subtle expanding ripple around newly selected mood (target: 450–600ms). */
+  rippleDuration: 0.52,
+  /** Gentle mood-dependent reflection text transition (target: 200–300ms). */
+  reflectionDuration: 0.24,
+} as const;
+
 export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     if (document.documentElement.classList.contains("bloom-reduced-motion")) {

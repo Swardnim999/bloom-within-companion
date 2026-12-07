@@ -3,7 +3,18 @@ import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
 import { HydrationGlassGrid } from "@/components/hydration/HydrationGlassIndicator";
-import { LIVING_HYDRATION_TIMING, ORGANIC_EASE, organicFadeUp, useBloomReducedMotion } from "@/lib/motion/bloom-motion";
+import {
+  EmotionalPulseIcon,
+  EmotionalPulseRipple,
+  useMoodSelectionPulse,
+} from "@/components/motion/EmotionalPulse";
+import {
+  EMOTIONAL_PULSE_TIMING,
+  LIVING_HYDRATION_TIMING,
+  ORGANIC_EASE,
+  organicFadeUp,
+  useBloomReducedMotion,
+} from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -57,6 +68,7 @@ function HomeDashboard() {
   const [mood, setMood] = useTodayMood();
   const waterDateKey = todayKey();
   const [water, setWater] = useWaterFor(waterDateKey);
+  const moodPulse = useMoodSelectionPulse(mood, waterDateKey);
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const dailyAffirmation = useAffirmation({ surface: "home", category: "daily" });
@@ -257,24 +269,44 @@ function HomeDashboard() {
               { id: "low", icon: Frown, label: "Low" },
             ].map(({ id, icon: Icon, label }) => {
               const active = mood === id;
+              const isPulsing = moodPulse.pulsedMoodKey === id;
               return (
                 <motion.button
                   key={id}
-                  whileTap={{ scale: 0.88 }}
-                  onClick={() => setMood(id)}
+                  type="button"
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+                  transition={{ duration: EMOTIONAL_PULSE_TIMING.pressDuration, ease: ORGANIC_EASE }}
+                  onClick={() => {
+                    moodPulse.markMoodSelected(id);
+                    setMood(id);
+                  }}
+                  data-emotional-mood={id}
+                  aria-pressed={active}
                   className="flex flex-col items-center gap-1.5"
                 >
                   <span
-                    className={`flex h-11 w-11 items-center justify-center rounded-2xl transition-all ${
+                    className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition-all duration-300 ${
                       active
                         ? "bg-gradient-peach text-accent-foreground shadow-glow"
                         : "bg-white/60 text-muted-foreground dark:bg-white/5"
                     }`}
                   >
-                    <Icon className="h-4.5 w-4.5" strokeWidth={1.6} />
+                    <EmotionalPulseRipple
+                      active={isPulsing}
+                      pulseToken={moodPulse.pulseToken}
+                      prefersReducedMotion={prefersReducedMotion}
+                      className="rounded-2xl border border-petal/70 dark:border-peach/70"
+                    />
+                    <EmotionalPulseIcon
+                      active={isPulsing}
+                      pulseToken={moodPulse.pulseToken}
+                      prefersReducedMotion={prefersReducedMotion}
+                    >
+                      <Icon className="h-4.5 w-4.5" strokeWidth={1.6} />
+                    </EmotionalPulseIcon>
                   </span>
                   <span
-                    className={`text-[10px] ${
+                    className={`text-[10px] transition-colors duration-300 ${
                       active ? "font-medium text-foreground" : "text-muted-foreground"
                     }`}
                   >

@@ -104,6 +104,22 @@
     - Full suite (`bun test` after `12:00 PM` local time): `1,884` passed, `0` failed (`13,765` assertions across `72` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed; manual visual/interactive review approved.
   - **Known Limitations:**
     - Known time-of-day baseline limitation in `src/lib/emotional-patterns.test.ts` (pre-noon `0 pass, 2 fail` on untouched baseline `4f4b7f6`) and month-boundary limitation in `src/routes/_authenticated/-moments-kept.test.tsx` remain preserved/documented separately; live DOM transitions on `HydrationGlassGrid` rely on unit/SSR plan tests + manual visual approval rather than browser E2E automation.
+- [x] **Bloom in Motion — Phase 4: Emotional Pulse (`Mood Interactions`)** (Status: Complete & Verified)
+  - **Animation Design & Architecture:**
+    - Created pure `resolveMoodPulsePlan()`, `useMoodSelectionPulse()`, `EmotionalPulseRipple`, and `EmotionalPulseIcon` in `src/components/motion/EmotionalPulse.tsx`, backed by `EMOTIONAL_PULSE_TIMING` and `ORGANIC_EASE` (`[0.22, 1, 0.36, 1]`) in `src/lib/motion/bloom-motion.ts`.
+    - Integrated across all four existing mood selection surfaces while preserving existing layouts, colours, icons, reflection copy, and deselection behavior: Home (`src/routes/_authenticated/dashboard.tsx`), Cycle main picker and Cycle Day Sheet modal (`src/routes/_authenticated/cycle.tsx`), and Journal (`src/routes/_authenticated/journal.tsx`).
+    - Calibrated motion timings: tactile press feedback (`120ms`), selection settlement (`280ms` / `duration-300`), brief icon scale pulse (`340ms`), single subtle expanding border ripple (`520ms`), and subtle mood reflection swap (`240ms`).
+    - Refined reflection transitions in Journal and Cycle by removing `AnimatePresence mode="wait"` on mood-to-mood swaps: the latest selected mood's reflection displays immediately with a subtle `240ms` non-invisible (`0.72 -> 1` opacity) entrance and stabilized minimum text heights (`min-h-[2.625rem]` / `min-h-[1.125rem]`), eliminating blank reflection gaps, stale copy, and height jitter during rapid switching while preserving clean deselection transitions.
+  - **Synchronization & Accessibility Safeguards:**
+    - Preserved synchronous `mood-store` (`useTodayMood`, `useJournalEntries` draft state) persistence/sync inside click handlers without animation callbacks; `useMoodSelectionPulse` suppresses false pulses during initial mount, tab navigation, unchanged re-renders, deselection (`null`), date/day changes, trusted cross-tab `storage` updates, and wildcard `bloom-mood-change` (`dateKey === "*"`) account-switch/clear events.
+    - Enforced immediate static settled rendering (`initial={false}`, zero ripples/pulses/loops) when in-app Reduced Motion or OS `prefers-reduced-motion` is active, and removed animated blur filters.
+  - **Verification Results:**
+    - Manual acceptance checks passed: rapid Journal mood switching without blank reflection cards, smooth Cycle reflection updates, dark-mode and calendar day-sheet mood selection, and immediate static Reduced Motion behavior.
+    - Targeted suite (`EmotionalPulse.test.tsx`, `daily-log-store.test.ts`, `HydrationGlassIndicator.test.tsx`, `SignatureBloom.test.tsx`, `AuthenticatedNavContext.test.tsx`, `-navigation-refinement.test.tsx`, `-polish-audit.test.tsx`, `write-actions.test.ts`, `ambient-messages.test.ts`, `ambient-bloom.test.tsx`, `-move.test.tsx`, `-me.test.tsx`, `settings-store.test.ts`): `298` passed, `0` failed (`2,077` assertions across `13` files).
+    - Full test suite (`bun test`): `1,893` passed, `0` failed (`13,872` assertions across `73` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly.
+  - **Known Limitations & Baseline Records:**
+    - Previously documented pre-existing baseline failures in `src/lib/emotional-patterns.test.ts` (time-of-day dependent before `11:59 AM` local time on untouched baseline `4f4b7f6`) and `src/routes/_authenticated/-moments-kept.test.tsx` (month-boundary window during days 1–5) remain preserved separately and untouched.
+    - Runtime browser DOM animation playback relies on SSR/unit transition-plan coverage plus manual acceptance approval rather than headless browser E2E automation.
 
 ## Future Plans (Post-v1.0)
 
