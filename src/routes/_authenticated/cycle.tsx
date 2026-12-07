@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
+import { organicFadeUp } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -74,14 +76,7 @@ export const Route = createFileRoute("/_authenticated/cycle")({
   }),
 });
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 14 },
-  show: (i: number = 0) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
+const fadeUp = organicFadeUp;
 
 type DayKind = SharedDayKind;
 
@@ -103,6 +98,7 @@ function loadDayFromCache(dateKey: string): DayDraft | null {
 }
 
 function CycleScreen() {
+  const { hasPersistentNav } = useAuthenticatedNav();
   const navigate = useNavigate();
   const [mood, setMood] = useTodayMood();
   const [todaySymptoms] = useTodaySymptoms();
@@ -1098,8 +1094,8 @@ function CycleScreen() {
         )}
       </AnimatePresence>
 
-      {/* Bottom nav */}
-      <BottomNav currentTab="cycle" />
+      {/* Standalone fallback BottomNav when rendered outside persistent AuthenticatedLayoutShell */}
+      {!hasPersistentNav && <BottomNav currentTab="cycle" />}
     </div>
   );
 }

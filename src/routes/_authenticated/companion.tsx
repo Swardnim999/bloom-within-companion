@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
+import { FLUID_NAV_TIMING, ORGANIC_EASE, organicFadeUp } from "@/lib/motion/bloom-motion";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Sparkles,
@@ -78,20 +80,14 @@ export const Route = createFileRoute("/_authenticated/companion")({
   }),
 });
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 14 },
-  show: (i: number = 0) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
+const fadeUp = organicFadeUp;
 
 function formatTime(date: Date = new Date()) {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function CompanionScreen() {
+  const { hasPersistentNav } = useAuthenticatedNav();
   const navigate = useNavigate();
   const routeContext = Route.useRouteContext?.() as { userId?: string | null } | undefined;
   const userId = routeContext?.userId ?? getCachedUserId();
@@ -554,9 +550,9 @@ function CompanionScreen() {
         {messages.length === 0 ? (
           /* Empty / Welcome State - Tight vertical hierarchy */
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: FLUID_NAV_TIMING.contentDuration, ease: ORGANIC_EASE }}
             className="flex flex-col items-center text-center"
           >
             {/* 1. Cycle badge */}
@@ -830,8 +826,8 @@ function CompanionScreen() {
         </div>
       </div>
 
-      {/* Fixed Bottom Navigation Bar */}
-      <BottomNav />
+      {/* Standalone fallback BottomNav when rendered outside persistent AuthenticatedLayoutShell */}
+      {!hasPersistentNav && <BottomNav />}
     </div>
   );
 }

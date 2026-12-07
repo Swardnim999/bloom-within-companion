@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
+import { organicFadeUp } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -45,14 +47,7 @@ export const Route = createFileRoute("/_authenticated/journal")({
   }),
 });
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 14 },
-  show: (i: number = 0) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
+const fadeUp = organicFadeUp;
 
 const moods = [
   {
@@ -127,6 +122,7 @@ const MOOD_TONES: Record<string, string> = {
 const toneFor = (m: string | null) => (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
 function JournalScreen() {
+  const { hasPersistentNav } = useAuthenticatedNav();
   const [mood, setMood] = useTodayMood();
   const [entry, setEntry] = useState("");
   const [saved, setSaved] = useState(false);
@@ -577,8 +573,8 @@ function JournalScreen() {
         )}
       </AnimatePresence>
 
-      {/* Bottom nav */}
-      <BottomNav currentTab="journal" />
+      {/* Standalone fallback BottomNav when rendered outside persistent AuthenticatedLayoutShell */}
+      {!hasPersistentNav && <BottomNav currentTab="journal" />}
     </div>
   );
 }

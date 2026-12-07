@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
+import { organicFadeUp } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -29,14 +31,7 @@ import { useProfile, displayName } from "@/lib/profile-store";
 import { heroFor, fertileWindow } from "@/lib/cycle";
 import { useAffirmation } from "@/lib/affirmations";
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 14 },
-  show: (i: number = 0) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
+const fadeUp = organicFadeUp;
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: HomeDashboard,
@@ -56,6 +51,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 });
 
 function HomeDashboard() {
+  const { hasPersistentNav } = useAuthenticatedNav();
   const [mood, setMood] = useTodayMood();
   const [water, setWater] = useWaterFor(todayKey());
   const [symptoms, setSymptoms] = useTodaySymptoms();
@@ -437,8 +433,8 @@ function HomeDashboard() {
         </motion.section>
       </main>
 
-      {/* Bottom nav */}
-      <BottomNav currentTab="home" />
+      {/* Standalone fallback BottomNav when rendered outside persistent AuthenticatedLayoutShell */}
+      {!hasPersistentNav && <BottomNav currentTab="home" />}
     </div>
   );
 }

@@ -81,6 +81,17 @@
   - **Known Limitations:**
     - Automated unit/SSR checks verified markup, geometry, and preference switches cleanly, while live OS `prefers-reduced-motion` animation playback and rapid repeated completion toggling were not separately automated in headless browser E2E.
     - Pre-existing time-of-day issue in `src/lib/emotional-patterns.test.ts` (confirmed identically failing `0 pass, 2 fail` on untouched baseline `4f4b7f6`): `isoAndDayKey(0)` sets today's fixture timestamp to `12:00 PM` local time, which `emotional-patterns.ts` excludes as a future session when tests run before `11:59 AM` local time.
+- [x] **Bloom in Motion — Phase 2: Persistent Fluid Navigation (`Organic Bloom`)** (Status: Complete & Verified)
+  - **Implemented Architecture:**
+    - Mounted a single persistent `BottomNav` instance inside `src/routes/_authenticated/route.tsx` (`AuthenticatedLayoutShell` / `AuthenticatedLayoutCore`) backed by `AuthenticatedNavProvider` and `resolveAuthenticatedNavState()` (`src/components/navigation/AuthenticatedNavContext.tsx`).
+    - Wrapped `BottomNav` (`src/components/bottom-nav.tsx`) in `<LayoutGroup id="bloom-bottom-nav">`, removed the repeated `300ms` delay and `500ms` slide-up animation (`240ms` session reveal only), preserved spring `layoutId="nav-pill"` transfers across `/dashboard`, `/cycle`, `/move`, `/journal`, and `/me`, kept `/companion` visible without an active pill, unmounted `BottomNav` completely on secondary subroutes and `MoveScreen` `"player"` views via `useIsomorphicLayoutEffect` with unmount/route-leave cleanup, and preserved `!hasPersistentNav` standalone fallbacks for isolated component tests.
+    - Kept `<Outlet />` and `ScrollRestoration` unwrapped/stable and harmonized primary screen `fadeUp` content entrances (`280ms`, capped `25ms` stagger via `organicFadeUp` in `src/lib/motion/bloom-motion.ts`), snapping active-pill transitions immediately when in-app or OS reduced motion is active.
+  - **Verification Results:**
+    - Targeted suite (`AuthenticatedNavContext.test.tsx`, `-navigation-refinement.test.tsx`, `-move.test.tsx`, `-me.test.tsx`, `-polish-audit.test.tsx`, `SignatureBloom.test.tsx`, `move-session-store.test.ts`, `settings-store.test.ts`), TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check`: all passed.
+    - Manual acceptance checks passed for rapid/smooth tab switching across all 5 primary routes, light/dark themes, `/companion` input positioning & AI responses, Nourish meal-plan generation, hidden navigation during Move playback & `SignatureBloom` completion, browser Back/Forward, and Reduced Motion behavior.
+  - **Known Limitations & Baseline Records:**
+    - Interactive cross-route `layoutId="nav-pill"` visual animation relies on manual acceptance rather than headless browser E2E automation.
+    - Separate record: `src/lib/emotional-patterns.test.ts` exhibits two time-of-day-dependent failures before `11:59 AM` local time (`aggregates completed sessions by cycle phase...`, `strictly enforces user isolation...`), previously confirmed on untouched baseline `4f4b7f6` (`0 pass, 2 fail`) and left untouched.
 
 ## Future Plans (Post-v1.0)
 

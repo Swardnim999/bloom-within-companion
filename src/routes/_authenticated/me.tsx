@@ -2,6 +2,8 @@ import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
+import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
+import { organicFadeUp } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -63,14 +65,7 @@ export const Route = createFileRoute("/_authenticated/me")({
   }),
 });
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 14 },
-  show: (i: number = 0) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: 0.05 * i, duration: 0.6, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
+const fadeUp = organicFadeUp;
 
 const reflectionStyles = [
   { icon: Feather, tone: "from-blush/60 to-petal/30" },
@@ -155,6 +150,7 @@ export function NourishSanctuaryCard() {
 }
 
 export function MeScreen() {
+  const { hasPersistentNav } = useAuthenticatedNav();
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
   const [openPhase, setOpenPhase] = useState<PhaseName | null>(null);
   const personalAffirmation = useAffirmation({ surface: "me", category: "personal" });
@@ -465,8 +461,8 @@ export function MeScreen() {
         </motion.section>
       </main>
 
-      {/* Bottom nav */}
-      <BottomNav currentTab="me" />
+      {/* Standalone fallback BottomNav when rendered outside persistent AuthenticatedLayoutShell */}
+      {!hasPersistentNav && <BottomNav currentTab="me" />}
     </div>
   );
 }

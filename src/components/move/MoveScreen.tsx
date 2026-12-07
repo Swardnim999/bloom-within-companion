@@ -15,6 +15,7 @@ import { todayKey, useTodaySymptoms } from "@/lib/symptoms-store";
 import { useTodayMood } from "@/lib/mood-store";
 import { getCachedUserId } from "@/lib/session";
 import { BottomNav } from "@/components/bottom-nav";
+import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
 import { MoveHome, type FeelingOptionKey, type CategoryCardDef } from "./MoveHome";
 import { MoveCategory } from "./MoveCategory";
 import { MoveActivityDetail } from "./MoveActivityDetail";
@@ -68,6 +69,8 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
     return null;
   });
 
+  const { hasPersistentNav, setPlayerNavHidden } = useAuthenticatedNav();
+
   // Track handled target ID so in-app back navigation stays on home without bouncing back to detail
   const handledTargetIdRef = useRef<string | null>(initialHandoffActivity?.id ?? null);
 
@@ -95,6 +98,12 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
     }
     return null;
   });
+
+  // Synchronize player/completion navigation visibility synchronously before paint and always restore on unmount
+  useIsomorphicLayoutEffect(() => {
+    setPlayerNavHidden(currentView === "player");
+    return () => setPlayerNavHidden(false);
+  }, [currentView, setPlayerNavHidden]);
 
   // Scroll management: ensure view changes, opening a category, or selecting an activity
   // starts at the top of the content, while avoiding unnecessary scroll resets during
@@ -311,8 +320,8 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
         />
       )}
 
-      {/* Render Bottom Navigation for non-player views */}
-      {currentView !== "player" && <BottomNav currentTab="move" />}
+      {/* Render standalone BottomNav only when outside persistent AuthenticatedLayoutShell */}
+      {!hasPersistentNav && currentView !== "player" && <BottomNav currentTab="move" />}
     </div>
   );
 }

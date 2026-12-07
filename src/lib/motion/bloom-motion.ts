@@ -32,6 +32,31 @@ export const SIGNATURE_BLOOM_TIMING = {
   summaryCardDuration: 0.95,
 } as const;
 
+export const FLUID_NAV_TIMING = {
+  /** Shared persistent BottomNav initial session reveal (never replayed across tabs). */
+  navMountDuration: 0.24,
+  /** Spring active-pill transfer across tabs. */
+  pillSpring: { type: "spring", stiffness: 380, damping: 32 } as const,
+  /** Content section entrance duration (target: 250–320ms). */
+  contentDuration: 0.28,
+  /** Tight per-section stagger capped so pages settle cleanly inside ~380ms. */
+  sectionStagger: 0.025,
+  maxStaggerSteps: 4,
+} as const;
+
+export const organicFadeUp = {
+  hidden: { opacity: 0, y: 8 },
+  show: (i: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: {
+      delay: FLUID_NAV_TIMING.sectionStagger * Math.min(Math.max(i, 0), FLUID_NAV_TIMING.maxStaggerSteps),
+      duration: FLUID_NAV_TIMING.contentDuration,
+      ease: ORGANIC_EASE,
+    },
+  }),
+} as const;
+
 export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     if (document.documentElement.classList.contains("bloom-reduced-motion")) {
