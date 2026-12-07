@@ -69,6 +69,18 @@
   - **Completed Showcase & Privacy Verification:**
     - Inspected all 8 mobile screenshots (`docs/screenshots/01-home.png` through `08-light-mode.png`) and confirmed they use fictional demonstration data with no exposed emails, credentials, or real personal health records.
     - Added the GitHub-compatible `Product Showcase` gallery (two rows of four clickable `180px` screenshots preserving natural aspect ratios, descriptive alt text/labels, mobile-first & theme summary, and demonstration-data disclosure) to `README.md` between `Project Overview` and `Key Features`.
+- [x] **Bloom in Motion — Phase 1: Signature Bloom Celebration (`Move & Flow`)** (Status: Complete & Verified)
+  - **Implemented Organic Bloom Capabilities:**
+    - Created shared motion tokens and reactive SSR-safe reduced-motion helpers (`src/lib/motion/bloom-motion.ts`) combining `MotionConfigContext`, Motion's `useReducedMotion()`, `html.bloom-reduced-motion`, and OS `matchMedia("(prefers-reduced-motion: reduce)")`.
+    - Built purely presentational botanical SVG blossom `SignatureBloom` (`src/components/motion/SignatureBloom.tsx`) at `150px` (`maxWidth: 42vw` responsive mobile scaling) with React `useId()`-scoped gradients, nested radial positioning/animation groups, immediately visible central bud (`0.78` initial opacity), staggered 6 outer lavender-rose + 6 inner rose-peach (30° offset) petals unfolding outward, subtle expanding ripple (`1.32s`) + resting halo, theme-aware Light/Dark contrast tokens, and a fully open static blossom fallback for reduced motion.
+    - Integrated `SignatureBloom` and staggered ~`1.85s` text/card entrance into `src/components/move/MoveCompletion.tsx` while preserving immediately interactive **Done** / **Try another flow** controls, existing timer/persistence/dedupe behavior, `<MotionConfig reducedMotion={settings.reducedMotion ? "always" : "user"}>` (`src/routes/__root.tsx`), and `@media (prefers-reduced-motion: reduce)` CSS support (`src/styles.css`).
+  - **Verification Results:**
+    - Targeted suite (`SignatureBloom.test.tsx`, `-move.test.tsx`, `move.test.ts`, `move-session-store.test.ts`, `settings-store.test.ts`): `141` passed, `0` failed (`1,443` assertions in `865ms`).
+    - TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check`: passed cleanly (`exit 0`).
+    - Manual verification passed for dark-mode animation, light-mode petal contrast/appearance, immediate **Done** button interaction, static in-app Reduced Motion blossom, and movement session recording through Emotional Patterns.
+  - **Known Limitations:**
+    - Automated unit/SSR checks verified markup, geometry, and preference switches cleanly, while live OS `prefers-reduced-motion` animation playback and rapid repeated completion toggling were not separately automated in headless browser E2E.
+    - Pre-existing time-of-day issue in `src/lib/emotional-patterns.test.ts` (confirmed identically failing `0 pass, 2 fail` on untouched baseline `4f4b7f6`): `isoAndDayKey(0)` sets today's fixture timestamp to `12:00 PM` local time, which `emotional-patterns.ts` excludes as a future session when tests run before `11:59 AM` local time.
 
 ## Future Plans (Post-v1.0)
 

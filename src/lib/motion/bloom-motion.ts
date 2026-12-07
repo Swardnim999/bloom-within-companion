@@ -1,0 +1,117 @@
+import { useContext, useEffect, useState } from "react";
+import { MotionConfigContext, useReducedMotion } from "motion/react";
+
+/**
+ * Shared "Organic Bloom" motion design tokens and accessibility helpers.
+ *
+ * Calibrated for calm, breath-like botanical unfolding (~1.9s–2.0s total completion
+ * sequence) with zero confetti, bounce, or continuous looping.
+ */
+export const ORGANIC_EASE = [0.22, 1, 0.36, 1] as const;
+
+export const SIGNATURE_BLOOM_TIMING = {
+  auraDelay: 0,
+  auraDuration: 0.85,
+  rippleDelay: 0.08,
+  rippleDuration: 1.32,
+  restingHaloDelay: 0.5,
+  restingHaloDuration: 0.88,
+  outerPetalBaseDelay: 0.08,
+  outerPetalStagger: 0.085,
+  outerPetalDuration: 0.82,
+  innerPetalBaseDelay: 0.34,
+  innerPetalStagger: 0.075,
+  innerPetalDuration: 0.76,
+  pistilDelay: 0,
+  pistilDuration: 1.25,
+  headingDelay: 0.38,
+  headingDuration: 0.62,
+  subtitleDelay: 0.58,
+  subtitleDuration: 0.62,
+  summaryCardDelay: 0.9,
+  summaryCardDuration: 0.95,
+} as const;
+
+export function readDomReducedMotion(): boolean {
+  if (typeof document !== "undefined" && document.documentElement?.classList) {
+    if (document.documentElement.classList.contains("bloom-reduced-motion")) {
+      return true;
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    try {
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Reactively respects BOTH:
+ * 1. Motion's `<MotionConfig>` & OS `prefers-reduced-motion` via `useReducedMotion()`.
+ * 2. Bloom Within's in-app `html.bloom-reduced-motion` setting & `bloom-settings-change` events,
+ *    plus direct `matchMedia("(prefers-reduced-motion: reduce)")` changes.
+ *
+ * SSR-safe: initializes client-dom state only after mount to avoid hydration mismatches,
+ * while still honoring `<MotionConfig reducedMotion="always">` synchronously during SSR.
+ */
+export function useBloomReducedMotion(override?: boolean): boolean {
+  const motionConfig = useContext(MotionConfigContext);
+  const motionPrefersReduced = useReducedMotion();
+  const [domOrMediaReduced, setDomOrMediaReduced] = useState(false);
+
+  useEffect(() => {
+    const syncPreference = () => {
+      setDomOrMediaReduced(readDomReducedMotion());
+    };
+
+    syncPreference();
+
+    let mql: MediaQueryList | null = null;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      try {
+        mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+        mql.addEventListener?.("change", syncPreference);
+      } catch {
+        mql = null;
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("bloom-settings-change", syncPreference);
+    }
+
+    let observer: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+      observer = new MutationObserver(syncPreference);
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    }
+
+    return () => {
+      mql?.removeEventListener?.("change", syncPreference);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("bloom-settings-change", syncPreference);
+      }
+      observer?.disconnect();
+    };
+  }, []);
+
+  if (typeof override === "boolean") {
+    return override;
+  }
+
+  if (motionConfig?.reducedMotion === "always") {
+    return true;
+  }
+
+  if (motionConfig?.reducedMotion === "never") {
+    return domOrMediaReduced;
+  }
+
+  return Boolean(motionPrefersReduced) || domOrMediaReduced;
+}

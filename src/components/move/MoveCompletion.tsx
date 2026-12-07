@@ -1,6 +1,13 @@
 import React from "react";
-import { Flower2, HeartHandshake, Sparkles, RotateCcw, Check } from "lucide-react";
+import { motion } from "motion/react";
+import { Sparkles, RotateCcw, Check } from "lucide-react";
 import type { Activity } from "@/lib/move";
+import { SignatureBloom } from "@/components/motion/SignatureBloom";
+import {
+  ORGANIC_EASE,
+  SIGNATURE_BLOOM_TIMING,
+  useBloomReducedMotion,
+} from "@/lib/motion/bloom-motion";
 
 export interface MoveCompletionProps {
   activity: Activity;
@@ -10,27 +17,69 @@ export interface MoveCompletionProps {
 
 export function MoveCompletion({ activity, onDone, onTryAnother }: MoveCompletionProps) {
   const durationMinutes = Math.round(activity.durationSeconds / 60);
+  const prefersReducedMotion = useBloomReducedMotion();
 
   return (
-    <div className="relative min-h-screen flex flex-col justify-between px-5 pt-12 pb-10 max-w-md mx-auto text-center animate-in fade-in duration-500">
-      {/* Soft ambient background glow */}
+    <div className="relative min-h-screen flex flex-col justify-between px-5 pt-12 pb-10 max-w-md mx-auto text-center">
+      {/* Soft ambient background glow (static gradient orbs, zero continuous loop) */}
       <div className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 h-64 w-64 rounded-full bg-blush/50 blur-3xl" />
       <div className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 h-56 w-56 rounded-full bg-lavender/40 blur-3xl" />
 
       {/* Main Content */}
       <div className="relative z-10 flex flex-col items-center my-auto">
-        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 shadow-float border border-primary/20 mb-6 animate-pulse duration-1000">
-          <Flower2 className="h-10 w-10 text-primary" strokeWidth={1.7} />
+        <div className="mb-3 flex items-center justify-center">
+          <SignatureBloom size={150} />
         </div>
 
-        <h1 className="text-3xl font-semibold tracking-tight text-foreground">Flow complete 🌸</h1>
+        <motion.h1
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : {
+                  delay: SIGNATURE_BLOOM_TIMING.headingDelay,
+                  duration: SIGNATURE_BLOOM_TIMING.headingDuration,
+                  ease: ORGANIC_EASE,
+                }
+          }
+          className="text-3xl font-semibold tracking-tight text-foreground"
+        >
+          Flow complete 🌸
+        </motion.h1>
 
-        <p className="mt-3 text-base text-muted-foreground max-w-xs leading-relaxed">
+        <motion.p
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : {
+                  delay: SIGNATURE_BLOOM_TIMING.subtitleDelay,
+                  duration: SIGNATURE_BLOOM_TIMING.subtitleDuration,
+                  ease: ORGANIC_EASE,
+                }
+          }
+          className="mt-3 text-base text-muted-foreground max-w-xs leading-relaxed"
+        >
           Take a moment to notice how your body feels.
-        </p>
+        </motion.p>
 
         {/* Peaceful session recap */}
-        <div className="mt-8 w-full rounded-3xl border border-border/60 bg-card/70 p-5 shadow-soft backdrop-blur-sm">
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : {
+                  delay: SIGNATURE_BLOOM_TIMING.summaryCardDelay,
+                  duration: SIGNATURE_BLOOM_TIMING.summaryCardDuration,
+                  ease: ORGANIC_EASE,
+                }
+          }
+          className="mt-8 w-full rounded-3xl border border-border/60 bg-card/70 p-5 shadow-soft backdrop-blur-sm"
+        >
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground/80 mb-1">
             Session Summary
           </p>
@@ -45,10 +94,10 @@ export function MoveCompletion({ activity, onDone, onTryAnother }: MoveCompletio
             <Sparkles className="h-3.5 w-3.5" />
             <span>Gentle care for your day</span>
           </div>
-        </div>
+        </motion.div>
       </div>
 
-      {/* Action Buttons */}
+      {/* Action Buttons — immediately visible and interactive from first frame */}
       <div className="relative z-10 w-full flex flex-col gap-3 mt-8">
         <button
           type="button"

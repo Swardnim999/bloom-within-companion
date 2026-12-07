@@ -239,7 +239,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <MotionConfig reducedMotion={settings.reducedMotion ? "always" : "never"}>
+      <MotionConfig reducedMotion={settings.reducedMotion ? "always" : "user"}>
         <Outlet />
       </MotionConfig>
       <ScrollRestoration />
