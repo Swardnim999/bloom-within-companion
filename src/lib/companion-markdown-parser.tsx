@@ -3,6 +3,7 @@ import React from "react";
 export interface ListBlock {
   type: "ul" | "ol";
   items: string[];
+  start?: number;
 }
 
 export interface ParagraphBlock {
@@ -133,13 +134,26 @@ export function parseMarkdownBlocks(rawText: string): MarkdownBlock[] {
     }
 
     // Ordered numbered list item: starts with "1. ", "2. ", etc.
-    const olMatch = line.match(/^\s*\d+\.\s+(.*)$/);
+    const olMatch = line.match(/^\s*(\d+)\.\s+(.*)$/);
     if (olMatch) {
+      const itemNumber = Number.parseInt(olMatch[1], 10);
+      const itemText = olMatch[2];
       if (currentBlock && currentBlock.type === "ol") {
-        currentBlock.items.push(olMatch[1]);
+        const expectedNext = (currentBlock.start ?? 1) + currentBlock.items.length;
+        // If an unseparated block explicitly restarts at 1 after item 1+, start a new <ol>
+        if (itemNumber === 1 && expectedNext > 1) {
+          blocks.push(currentBlock);
+          currentBlock = { type: "ol", items: [itemText], start: 1 };
+        } else {
+          currentBlock.items.push(itemText);
+        }
       } else {
         if (currentBlock) blocks.push(currentBlock);
-        currentBlock = { type: "ol", items: [olMatch[1]] };
+        currentBlock = {
+          type: "ol",
+          items: [itemText],
+          start: Number.isFinite(itemNumber) && itemNumber > 0 ? itemNumber : 1,
+        };
       }
       continue;
     }

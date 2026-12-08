@@ -46,7 +46,11 @@ export function CompanionMarkdown({ text, className = "" }: CompanionMarkdownPro
 
         if (block.type === "ol") {
           return (
-            <ol key={`ol-${bIdx}`} className="my-1.5 list-decimal pl-5 space-y-1">
+            <ol
+              key={`ol-${bIdx}`}
+              start={block.start ?? 1}
+              className="my-1.5 list-decimal pl-5 space-y-1"
+            >
               {block.items.map((item, iIdx) => (
                 <li key={`ol-${bIdx}-${iIdx}`} className="leading-relaxed">
                   {renderMarkdownInline(item)}

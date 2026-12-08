@@ -73,6 +73,11 @@ export const MULTI_GLASS_HYDRATION_TRIGGERS =
 const CONVERSATIONAL_OR_SPECULATIVE_TRIGGERS = [
   /^(?:should\s+i|can\s+we|could\s+we|maybe|what\s+if|why|how\s+do\s+i|do\s+i\s+need\s+to)\b/i,
   /^i\s+(?:have|got|feel|am|'m|have\s+got)\s+/i, // Pure descriptions of feeling without imperative command
+  /^(?:don'?t|do\s+not|never|not|stop|cancel)\b/i, // Negated commands
+  /\b(?:don'?t|do\s+not|never)\s+(?:log|record|track|add|set|save)\b/i, // Polite or inline negated commands
+  /^["“‘'].*["”’']$/, // Quoted examples
+  /["“”]/, // Embedded double-quoted examples
+  /\b(?:for\s+example|example|such\s+as|e\.g\.)\b/i, // Illustrative examples
   /^water\.?$/i,
   /^mood\.?$/i,
   /^symptoms?\.?$/i,
@@ -152,15 +157,19 @@ function matchMoodIntent(text: string): CompanionActionProposal | null {
   for (const mood of MOOD_KEYS) {
     const moodPattern = new RegExp(
       // "Log that I'm feeling low", "Log that I am feeling low"
-      `^${POLITE_PREFIX}log\\s+that\\s+i(?:'m|\\s+am)\\s+feeling\\s+${mood}$` +
-        // "Log my mood as low", "Record my mood as low", "Track my mood as low", "Set my mood as low", "Save my mood as low"
-        `|^${POLITE_PREFIX}(?:log|record|track|set|save)\\s+(?:my\\s+)?mood\\s+(?:as|to)\\s+${mood}$` +
+      `^${POLITE_PREFIX}log\\s+that\\s+i(?:'m|\\s+am)\\s+feeling\\s+${mood}(?:\\s+today)?$` +
+        // "Log my mood as low", "Record my mood as low", "Set my mood to calm", "Save my mood as low"
+        `|^${POLITE_PREFIX}(?:log|record|track|set|save)\\s+(?:my\\s+)?mood\\s+(?:as|to)\\s+${mood}(?:\\s+today)?$` +
         // "Add low as my mood"
-        `|^${POLITE_PREFIX}add\\s+${mood}\\s+as\\s+(?:my\\s+)?mood$` +
+        `|^${POLITE_PREFIX}add\\s+${mood}\\s+as\\s+(?:my\\s+)?mood(?:\\s+today)?$` +
         // "Log mood as low", "Record mood as low"
-        `|^${POLITE_PREFIX}(?:log|record|track)\\s+mood\\s+as\\s+${mood}$` +
+        `|^${POLITE_PREFIX}(?:log|record|track)\\s+mood\\s+as\\s+${mood}(?:\\s+today)?$` +
+        // "Log calm mood", "Record calm mood", "Track tender mood", "Add reflective mood", "Log calm mood today"
+        `|^${POLITE_PREFIX}(?:log|record|track|add|set|save)\\s+(?:my\\s+)?${mood}\\s+mood(?:\\s+today)?$` +
+        // "Log mood calm", "Set my mood calm"
+        `|^${POLITE_PREFIX}(?:log|record|track|add|set|save)\\s+(?:my\\s+)?mood\\s+${mood}(?:\\s+today)?$` +
         // "Log low", "Record low", "Track low" (strictly with imperative verb)
-        `|^${POLITE_PREFIX}(?:log|record|track)\\s+${mood}$`,
+        `|^${POLITE_PREFIX}(?:log|record|track)\\s+${mood}(?:\\s+today)?$`,
       "i",
     );
 

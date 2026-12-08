@@ -85,6 +85,21 @@ export const EMOTIONAL_PULSE_TIMING = {
   reflectionDuration: 0.24,
 } as const;
 
+export const COMPANION_BREATHING_TIMING = {
+  /** Calm inhale-exhale breathing cycle during active response wait (target: 2.8–3.2s). */
+  cycleDuration: 3.0,
+  /** Gentle floral orb peak scale during active response wait (target: ~1.08). */
+  orbPeakScale: 1.08,
+  /** Subtle synchronized rose-lavender aura peak scale. */
+  auraPeakScale: 1.24,
+  /** Restrained outer halo peak scale. */
+  haloPeakScale: 1.16,
+  /** Pending-response indicator entrance duration (target: 180–240ms). */
+  indicatorEntranceDuration: 0.21,
+  /** Companion response arrival settlement duration (target: 180–240ms). */
+  responseSettleDuration: 0.22,
+} as const;
+
 export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     if (document.documentElement.classList.contains("bloom-reduced-motion")) {

@@ -2,6 +2,7 @@ import { describe, it, expect } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionMarkdown } from "./companion-markdown";
+import { parseMarkdownBlocks } from "@/lib/companion-markdown-parser";
 
 describe("CompanionMarkdown Component", () => {
   /* 1. Bold rendering */
@@ -169,5 +170,97 @@ Gentle and nourishing for your evening.`;
   it("returns null for empty text", () => {
     const html = renderToStaticMarkup(React.createElement(CompanionMarkdown, { text: "" }));
     expect(html).toBe("");
+  });
+
+  /* 13. Ordered list numbering preservation */
+  describe("Ordered list starting number preservation", () => {
+    it("renders ordinary consecutive numbered lists as a single <ol start='1'>", () => {
+      const text = "1. First\n2. Second\n3. Third\n4. Fourth\n5. Fifth";
+      const blocks = parseMarkdownBlocks(text);
+      expect(blocks).toEqual([
+        { type: "ol", start: 1, items: ["First", "Second", "Third", "Fourth", "Fifth"] },
+      ]);
+
+      const html = renderToStaticMarkup(React.createElement(CompanionMarkdown, { text }));
+      expect((html.match(/<ol\b/g) || []).length).toBe(1);
+      expect(html).toContain('start="1"');
+      expect((html.match(/<li\b/g) || []).length).toBe(5);
+    });
+
+    it("preserves numbers 1 through 5 across loose lists separated by blank lines", () => {
+      const text = [
+        "1. **Rest:** Take a quiet breath.",
+        "",
+        "2. **Hydrate:** Drink warm water.",
+        "",
+        "3. **Move:** Gentle shoulder rolls.",
+        "",
+        "4. **Nourish:** Warm balanced meal.",
+        "",
+        "5. **Reflect:** Journal one line.",
+      ].join("\n");
+
+      const blocks = parseMarkdownBlocks(text);
+      expect(blocks.map((b) => (b.type === "ol" ? b.start : null))).toEqual([1, 2, 3, 4, 5]);
+
+      const html = renderToStaticMarkup(React.createElement(CompanionMarkdown, { text }));
+      expect(html).toContain('<ol start="1"');
+      expect(html).toContain('<ol start="2"');
+      expect(html).toContain('<ol start="3"');
+      expect(html).toContain('<ol start="4"');
+      expect(html).toContain('<ol start="5"');
+    });
+
+    it("preserves numbering across lists separated by explanatory paragraphs", () => {
+      const text = [
+        "1. Morning check-in",
+        "Notice how your body feels first.",
+        "2. Evening wind-down",
+      ].join("\n");
+
+      const blocks = parseMarkdownBlocks(text);
+      expect(blocks).toEqual([
+        { type: "ol", start: 1, items: ["Morning check-in"] },
+        { type: "p", lines: ["Notice how your body feels first."] },
+        { type: "ol", start: 2, items: ["Evening wind-down"] },
+      ]);
+
+      const html = renderToStaticMarkup(React.createElement(CompanionMarkdown, { text }));
+      expect(html).toContain('<ol start="1"');
+      expect(html).toContain("<p");
+      expect(html).toContain('<ol start="2"');
+    });
+
+    it("preserves lists starting at a number other than one", () => {
+      const text = "3. Third priority\n4. Fourth priority";
+      const blocks = parseMarkdownBlocks(text);
+      expect(blocks).toEqual([
+        { type: "ol", start: 3, items: ["Third priority", "Fourth priority"] },
+      ]);
+
+      const html = renderToStaticMarkup(React.createElement(CompanionMarkdown, { text }));
+      expect(html).toContain('<ol start="3"');
+    });
+
+    it("keeps separate lists intentionally restarting at one distinct without concatenating", () => {
+      const spacedLists = "1. Alpha\n2. Beta\n\n1. Gamma\n2. Delta";
+      const spacedBlocks = parseMarkdownBlocks(spacedLists);
+      expect(spacedBlocks).toEqual([
+        { type: "ol", start: 1, items: ["Alpha", "Beta"] },
+        { type: "ol", start: 1, items: ["Gamma", "Delta"] },
+      ]);
+
+      const backToBackLists = "1. Alpha\n2. Beta\n1. Gamma\n2. Delta";
+      const backToBackBlocks = parseMarkdownBlocks(backToBackLists);
+      expect(backToBackBlocks).toEqual([
+        { type: "ol", start: 1, items: ["Alpha", "Beta"] },
+        { type: "ol", start: 1, items: ["Gamma", "Delta"] },
+      ]);
+
+      const html = renderToStaticMarkup(
+        React.createElement(CompanionMarkdown, { text: spacedLists }),
+      );
+      expect((html.match(/<ol start="1"/g) || []).length).toBe(2);
+    });
   });
 });

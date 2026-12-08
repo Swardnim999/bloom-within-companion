@@ -841,3 +841,72 @@ describe("Milestone 1J-F: Confirmed Period Lifecycle Write Actions", () => {
     }
   });
 });
+
+describe("Natural Mood-Logging Phrase Extensions & Safeguards", () => {
+  it("recognizes natural explicit mood commands across all canonical MOOD_KEYS with confirmation required", () => {
+    const naturalPhrases: { input: string; mood: MoodKey }[] = [
+      { input: "Log calm mood.", mood: "calm" },
+      { input: "Record calm mood.", mood: "calm" },
+      { input: "Set my mood to calm.", mood: "calm" },
+      { input: "Log calm mood today.", mood: "calm" },
+      { input: "Log my mood as calm.", mood: "calm" },
+      { input: "Track tender mood.", mood: "tender" },
+      { input: "Add reflective mood.", mood: "reflective" },
+      { input: "Save blooming mood.", mood: "blooming" },
+      { input: "Could you log radiant mood today?", mood: "radiant" },
+      { input: "Please set my heavy mood.", mood: "heavy" },
+      { input: "Log low mood.", mood: "low" },
+    ];
+
+    for (const { input, mood } of naturalPhrases) {
+      const proposal = matchWriteActionIntent(input);
+      expect(proposal).not.toBeNull();
+      expect(proposal?.action).toBe("log_today_mood");
+      expect(proposal?.requiresConfirmation).toBe(true);
+      if (proposal && proposal.action === "log_today_mood") {
+        expect(proposal.payload.mood).toBe(mood);
+        const ui = getWriteConfirmationPrompt(proposal);
+        expect(ui.confirmLabel).toBe("Log it");
+      }
+    }
+
+    // Verify uniform support across all canonical MOOD_KEYS
+    for (const key of MOOD_KEYS) {
+      const p = matchWriteActionIntent(`Log ${key} mood.`);
+      expect(p?.action).toBe("log_today_mood");
+      if (p?.action === "log_today_mood") {
+        expect(p.payload.mood).toBe(key);
+        expect(p.requiresConfirmation).toBe(true);
+      }
+    }
+  });
+
+  it("rejects conversational feelings, hypotheticals, negated commands, quoted examples, and non-today dates without mutating mood store", () => {
+    const blockedPhrases = [
+      "I feel calm",
+      "I feel calm today.",
+      "Should I log calm mood?",
+      "Could we set my mood to calm?",
+      "What if I log calm mood?",
+      "Maybe log calm mood",
+      "Don't log calm mood.",
+      "Do not log calm mood.",
+      "Please don't set my mood to calm",
+      "Never log heavy mood",
+      '"Log calm mood"',
+      "'Log calm mood'",
+      "For example, log calm mood",
+      "Log calm mood yesterday.",
+      "Record calm mood tomorrow.",
+    ];
+
+    const dateKey = dailyTodayKey();
+    const beforeMood = getMoodFor(dateKey);
+
+    for (const phrase of blockedPhrases) {
+      expect(matchWriteActionIntent(phrase)).toBeNull();
+    }
+
+    expect(getMoodFor(dateKey)).toBe(beforeMood);
+  });
+});

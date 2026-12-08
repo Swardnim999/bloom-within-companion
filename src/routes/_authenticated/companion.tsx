@@ -2,8 +2,15 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
-import { FLUID_NAV_TIMING, ORGANIC_EASE, organicFadeUp } from "@/lib/motion/bloom-motion";
-import { AnimatePresence, motion } from "motion/react";
+import {
+  COMPANION_BREATHING_TIMING,
+  FLUID_NAV_TIMING,
+  ORGANIC_EASE,
+  organicFadeUp,
+  useBloomReducedMotion,
+} from "@/lib/motion/bloom-motion";
+import { CompanionBreathing } from "@/components/motion/CompanionBreathing";
+import { motion } from "motion/react";
 import {
   Sparkles,
   Flower2,
@@ -88,6 +95,7 @@ function formatTime(date: Date = new Date()) {
 
 function CompanionScreen() {
   const { hasPersistentNav } = useAuthenticatedNav();
+  const prefersReducedMotion = useBloomReducedMotion();
   const navigate = useNavigate();
   const routeContext = Route.useRouteContext?.() as { userId?: string | null } | undefined;
   const userId = routeContext?.userId ?? getCachedUserId();
@@ -104,6 +112,8 @@ function CompanionScreen() {
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isUserNearBottomRef = useRef(true);
+  const pendingUserTurnScrollRef = useRef(false);
 
   const [today, setToday] = useState<Date | null>(null);
   useEffect(() => {
@@ -216,10 +226,37 @@ function CompanionScreen() {
     return prompts.slice(0, 4);
   }, [hero.kind, todayMood]);
 
-  // Auto-scroll to bottom of conversation
+  // Track whether the user is near the bottom so history reading is not interrupted
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isTyping]);
+    if (typeof window === "undefined") return;
+    const updateNearBottom = () => {
+      const doc = document.documentElement;
+      const scrollHeight = doc?.scrollHeight ?? 0;
+      const viewportBottom = (window.scrollY ?? 0) + (window.innerHeight ?? 0);
+      isUserNearBottomRef.current = scrollHeight - viewportBottom <= 240;
+    };
+    updateNearBottom();
+    window.addEventListener("scroll", updateNearBottom, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updateNearBottom);
+    };
+  }, []);
+
+  // Scroll to bottom when a pending turn starts (immediately) or when near bottom
+  useEffect(() => {
+    const forceScroll = pendingUserTurnScrollRef.current;
+    if (forceScroll) {
+      pendingUserTurnScrollRef.current = false;
+    }
+    if (!forceScroll && !isTyping && !isUserNearBottomRef.current) {
+      return;
+    }
+
+    messagesEndRef.current?.scrollIntoView({
+      behavior: isTyping || prefersReducedMotion ? "auto" : "smooth",
+      block: "end",
+    });
+  }, [messages, isTyping, prefersReducedMotion]);
 
   const handleSend = async (userText: string) => {
     const trimmed = userText.trim();
@@ -235,6 +272,7 @@ function CompanionScreen() {
         timestamp: formatTime(),
       };
 
+      pendingUserTurnScrollRef.current = true;
       setMessages((prev) => [...prev, userMessage]);
       setInput("");
 
@@ -408,6 +446,7 @@ function CompanionScreen() {
     const requestGen = getConversationGeneration();
 
     setPendingWriteProposal(null);
+    pendingUserTurnScrollRef.current = true;
     setIsTyping(true);
 
     try {
@@ -539,20 +578,24 @@ function CompanionScreen() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden">
+    <div className="relative min-h-screen overflow-x-clip">
       {/* Ambient glowing backdrop */}
       <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
       <div className="pointer-events-none absolute top-40 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
       <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
 
       {/* Main container */}
-      <main className="relative mx-auto flex w-full max-w-md flex-col px-5 pt-6 pb-36">
+      <main className="relative mx-auto flex w-full max-w-md flex-col px-5 pt-6 pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))]">
         {messages.length === 0 ? (
           /* Empty / Welcome State - Tight vertical hierarchy */
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: FLUID_NAV_TIMING.contentDuration, ease: ORGANIC_EASE }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: FLUID_NAV_TIMING.contentDuration, ease: ORGANIC_EASE }
+            }
             className="flex flex-col items-center text-center"
           >
             {/* 1. Cycle badge */}
@@ -568,8 +611,12 @@ function CompanionScreen() {
 
             {/* 3. Bloom emblem */}
             <motion.div
-              animate={{ scale: [1, 1.04, 1] }}
-              transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+              animate={prefersReducedMotion ? undefined : { scale: [1, 1.04, 1] }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 5, repeat: Infinity, ease: "easeInOut" }
+              }
               className="bg-gradient-hero shadow-glow relative mt-4 flex h-16 w-16 items-center justify-center rounded-full"
             >
               <div className="absolute inset-1.5 rounded-full border border-white/30" />
@@ -597,10 +644,14 @@ function CompanionScreen() {
                   return (
                     <motion.button
                       key={prompt.label}
-                      initial={{ opacity: 0, y: 8 }}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.05 * i, duration: 0.35 }}
-                      whileTap={{ scale: 0.98 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { delay: 0.05 * i, duration: 0.35 }
+                      }
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
                       onClick={() => handleSend(prompt.text)}
                       className="glass shadow-soft flex items-center justify-between rounded-2xl px-4 py-3 text-left transition-all hover:bg-white/60 dark:hover:bg-white/10 active:scale-[0.99]"
                     >
@@ -651,9 +702,16 @@ function CompanionScreen() {
                 return (
                   <motion.div
                     key={msg.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.99 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : {
+                            duration: COMPANION_BREATHING_TIMING.responseSettleDuration,
+                            ease: ORGANIC_EASE,
+                          }
+                    }
                     className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
                   >
                     <div
@@ -759,44 +817,19 @@ function CompanionScreen() {
                 );
               })}
 
-              {/* Typing visual foundation */}
-              {isTyping && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="flex flex-col items-start"
-                >
-                  <div className="glass shadow-soft flex items-center gap-2 rounded-2xl rounded-tl-xs px-4 py-3 text-xs text-muted-foreground">
-                    <Flower2 className="h-3.5 w-3.5 animate-spin text-primary" strokeWidth={1.5} />
-                    <span>Bloom is listening...</span>
-                    <span className="flex gap-1">
-                      <motion.span
-                        animate={{ opacity: [0.3, 1, 0.3] }}
-                        transition={{ duration: 1.2, repeat: Infinity, delay: 0 }}
-                        className="h-1.5 w-1.5 rounded-full bg-primary/70"
-                      />
-                      <motion.span
-                        animate={{ opacity: [0.3, 1, 0.3] }}
-                        transition={{ duration: 1.2, repeat: Infinity, delay: 0.2 }}
-                        className="h-1.5 w-1.5 rounded-full bg-primary/70"
-                      />
-                      <motion.span
-                        animate={{ opacity: [0.3, 1, 0.3] }}
-                        transition={{ duration: 1.2, repeat: Infinity, delay: 0.4 }}
-                        className="h-1.5 w-1.5 rounded-full bg-primary/70"
-                      />
-                    </span>
-                  </div>
-                </motion.div>
-              )}
-              <div ref={messagesEndRef} className="h-4" />
+              {/* Pending-response breathing foundation */}
+              <CompanionBreathing active={isTyping} reducedMotion={prefersReducedMotion} />
+              <div
+                ref={messagesEndRef}
+                className="h-4 scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom,0px))]"
+              />
             </div>
           </div>
         )}
       </main>
 
       {/* Floating Input Bar - Natural Bloom glass element above bottom nav */}
-      <div className="fixed inset-x-0 bottom-[92px] z-20">
+      <div className="fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] z-20">
         <div className="mx-auto max-w-md px-5">
           <form
             onSubmit={(e) => {
