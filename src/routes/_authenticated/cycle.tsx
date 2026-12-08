@@ -8,6 +8,12 @@ import {
   useMoodSelectionPulse,
 } from "@/components/motion/EmotionalPulse";
 import {
+  AffirmationLightWash,
+  AffirmationQuoteText,
+  AffirmationRefreshButton,
+  useAffirmationReveal,
+} from "@/components/motion/AffirmationReveal";
+import {
   EMOTIONAL_PULSE_TIMING,
   ORGANIC_EASE,
   organicFadeUp,
@@ -37,7 +43,6 @@ import {
   X,
   NotebookPen,
   Check,
-  RefreshCw,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -197,6 +202,10 @@ function CycleScreen() {
   const cycleAffirmation = useAffirmation({
     surface: "cycle",
     category: cycleAffirmationCategory,
+  });
+  const cycleAffirmationReveal = useAffirmationReveal({
+    index: cycleAffirmation.index,
+    scopeKey: `cycle:${cycleAffirmationCategory}:${todayKey()}`,
   });
   const daysToNext = Math.max(0, cycleLength - cycleDay);
   const fertile = sharedFertileWindow(profile);
@@ -827,33 +836,30 @@ function CycleScreen() {
           custom={7}
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-lavender p-6 shadow-float"
         >
-          <button
-            type="button"
-            onClick={cycleAffirmation.refresh}
+          <AffirmationLightWash
+            revealToken={cycleAffirmationReveal.revealToken}
+            prefersReducedMotion={cycleAffirmationReveal.prefersReducedMotion}
+          />
+          <AffirmationRefreshButton
+            onClick={() => cycleAffirmationReveal.triggerRefresh(cycleAffirmation.refresh)}
+            revealToken={cycleAffirmationReveal.revealToken}
+            prefersReducedMotion={cycleAffirmationReveal.prefersReducedMotion}
             className="absolute right-4 top-4 z-10 p-1 text-secondary-foreground/80 transition hover:text-secondary-foreground"
-            aria-label="Another affirmation"
-          >
-            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
-          </button>
+          />
           <Flower2
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/25"
             strokeWidth={1}
           />
-          <p className="text-[11px] uppercase tracking-[0.22em] text-secondary-foreground/90">
+          <p className="relative text-[11px] uppercase tracking-[0.22em] text-secondary-foreground/90">
             Cycle affirmation
           </p>
-          <AnimatePresence mode="wait">
-            <motion.p
-              key={`${cycleAffirmationCategory}-${cycleAffirmation.index}`}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] as const }}
-              className="mt-3 font-display text-lg italic leading-snug text-secondary-foreground"
-            >
-              "{cycleAffirmation.text}"
-            </motion.p>
-          </AnimatePresence>
+          <AffirmationQuoteText
+            revealToken={cycleAffirmationReveal.revealToken}
+            prefersReducedMotion={cycleAffirmationReveal.prefersReducedMotion}
+            className="relative mt-3 min-h-[3.25rem] font-display text-lg italic leading-snug text-secondary-foreground"
+          >
+            "{cycleAffirmation.text}"
+          </AffirmationQuoteText>
         </motion.section>
       </main>
 

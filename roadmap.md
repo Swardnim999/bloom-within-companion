@@ -137,6 +137,22 @@
     - Full test suite (`bun test`): `1,905` passed, `2` previously documented time-of-day baseline failures in `src/lib/emotional-patterns.test.ts` (`14,039` assertions across `74` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly.
   - **Known Limitations & Baseline Records:**
     - Pre-existing baseline failures in `src/lib/emotional-patterns.test.ts` (before `11:59 AM`, observed during this morning UTC run and confirmed on untouched baseline `4f4b7f6`) and `src/routes/_authenticated/-moments-kept.test.tsx` (days 1–5 month-boundary window) remain documented separately and untouched.
+- [x] **Bloom in Motion — Phase 6: Affirmation Reveal (`Home, Cycle, Journal & Me`)** (Status: Complete & Verified)
+  - **Animation Design & Architecture:**
+    - Created reusable `resolveAffirmationRevealPlan()`, `useAffirmationReveal()`, `AffirmationRefreshButton`, `AffirmationLightWash`, and `AffirmationQuoteText` in `src/components/motion/AffirmationReveal.tsx`, backed by `AFFIRMATION_REVEAL_TIMING` and `ORGANIC_EASE` (`[0.22, 1, 0.36, 1]`) in `src/lib/motion/bloom-motion.ts`.
+    - Integrated across all four existing affirmation surfaces while preserving each card's distinct layout, gradient, iconography, typography, and readability: Home (`src/routes/_authenticated/dashboard.tsx`), Cycle (`src/routes/_authenticated/cycle.tsx`), Journal (`src/routes/_authenticated/journal.tsx`), and Me (`src/routes/_authenticated/me.tsx`).
+    - Calibrated motion timings: `120ms` tactile refresh button feedback (`whileTap` scale + single icon turn returning static at `0deg`), `400ms` gentle upward text entrance (`5px` upward settle from `0.72` initial opacity without invisible text or clipping), and `760ms` decorative radial light wash across the card background without animated blur filters or loops.
+    - Eliminated `AnimatePresence mode="wait"` on all four affirmation cards so rapid consecutive refreshes replace the displayed quote immediately with zero blank frames or text flickering.
+  - **Persistence, Lifecycle & Accessibility Safeguards:**
+    - Preserved the existing 60-affirmation library, deterministic daily rotation, cycle-aware category selection, synchronous `useAffirmation.refresh()` persistence (`bloom.affirmations.v1.<userId>`), and cross-screen sync in `src/lib/affirmations.ts`.
+    - `resolveAffirmationRevealPlan()` suppresses unintended animations on initial mount, page navigation returns, cloud/storage hydration, trusted cross-tab `storage` updates, `clearLocalAffirmations` logout/account switching, date rollovers, and cycle-phase transitions.
+    - Enforced application and OS reduced-motion support (`useBloomReducedMotion`, `MotionConfig`), hiding decorative light wash and settling refreshed affirmations immediately in static state (`opacity: 1; transform: none`).
+  - **Verification Results:**
+    - Manual acceptance checks passed: Home, Cycle, Journal, and Me affirmation cards, gentle reveal and decorative light wash in light/dark themes, rapid refreshes without blank text or flicker, layout/readability preservation, persistent refresh selection across reloads, and immediate static Reduced Motion updates.
+    - Targeted suite (`AffirmationReveal.test.tsx`, `affirmations.test.ts`, `-polish-audit.test.tsx`, `-me.test.tsx`, `settings-store.test.ts`, `SignatureBloom.test.tsx`, `AuthenticatedNavContext.test.tsx`, `-navigation-refinement.test.tsx`, `HydrationGlassIndicator.test.tsx`, `EmotionalPulse.test.tsx`, `CompanionBreathing.test.tsx`, `companion-markdown.test.tsx`, `write-actions.test.ts`): `152` passed, `0` failed (`1,373` assertions across `13` files).
+    - Full test suite (`bun test`): `1,912` passed, `2` previously documented morning-window baseline failures in `src/lib/emotional-patterns.test.ts` (`14,138` assertions across `75` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly.
+  - **Known Limitations & Baseline Records:**
+    - Pre-existing baseline failures in `src/lib/emotional-patterns.test.ts` (before `11:59 AM`, observed during this run and confirmed on untouched baseline `4f4b7f6`) and `src/routes/_authenticated/-moments-kept.test.tsx` (days 1–5 month-boundary window) remain documented separately and untouched.
 
 ## Future Plans (Post-v1.0)
 

@@ -4,6 +4,12 @@ import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { BottomNav } from "@/components/bottom-nav";
 import { useAuthenticatedNav } from "@/components/navigation/AuthenticatedNavContext";
 import { organicFadeUp } from "@/lib/motion/bloom-motion";
+import {
+  AffirmationLightWash,
+  AffirmationQuoteText,
+  AffirmationRefreshButton,
+  useAffirmationReveal,
+} from "@/components/motion/AffirmationReveal";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -20,7 +26,6 @@ import {
   Droplets,
   Feather,
   ChevronRight,
-  RefreshCw,
   Settings as SettingsIcon,
   UtensilsCrossed,
 } from "lucide-react";
@@ -47,7 +52,7 @@ import {
   type Tally,
 } from "@/lib/emotional-patterns";
 import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
-import { useAffirmation } from "@/lib/affirmations";
+import { getLocalAffirmationDateKey, useAffirmation } from "@/lib/affirmations";
 
 export const Route = createFileRoute("/_authenticated/me")({
   component: MeScreen,
@@ -154,6 +159,10 @@ export function MeScreen() {
   const [openHabit, setOpenHabit] = useState<HabitKey | null>(null);
   const [openPhase, setOpenPhase] = useState<PhaseName | null>(null);
   const personalAffirmation = useAffirmation({ surface: "me", category: "personal" });
+  const personalAffirmationReveal = useAffirmationReveal({
+    index: personalAffirmation.index,
+    scopeKey: `me:personal:${getLocalAffirmationDateKey()}`,
+  });
   const profile = useProfile();
   const [isHydrated, setIsHydrated] = useState(false);
 
@@ -433,31 +442,28 @@ export function MeScreen() {
           custom={5}
           className="relative mt-5 overflow-hidden rounded-3xl bg-gradient-peach p-6 text-center shadow-float"
         >
+          <AffirmationLightWash
+            revealToken={personalAffirmationReveal.revealToken}
+            prefersReducedMotion={personalAffirmationReveal.prefersReducedMotion}
+          />
           <Star className="absolute left-6 top-6 h-3 w-3 text-white/60" />
           <Star className="absolute right-8 top-10 h-2 w-2 text-white/70" />
           <Flower2 className="absolute -bottom-4 -left-4 h-24 w-24 text-white/20" strokeWidth={1} />
 
-          <button
-            type="button"
-            onClick={personalAffirmation.refresh}
-            className="absolute right-3 top-3 p-1 text-accent-foreground/80 transition hover:text-accent-foreground"
-            aria-label="Another affirmation"
-          >
-            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
-          </button>
+          <AffirmationRefreshButton
+            onClick={() => personalAffirmationReveal.triggerRefresh(personalAffirmation.refresh)}
+            revealToken={personalAffirmationReveal.revealToken}
+            prefersReducedMotion={personalAffirmationReveal.prefersReducedMotion}
+            className="absolute right-3 top-3 z-10 p-1 text-accent-foreground/80 transition hover:text-accent-foreground"
+          />
 
-          <AnimatePresence mode="wait">
-            <motion.p
-              key={personalAffirmation.index}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] as const }}
-              className="pt-5 font-display text-[15px] italic leading-relaxed text-accent-foreground"
-            >
-              &ldquo;{personalAffirmation.text}&rdquo;
-            </motion.p>
-          </AnimatePresence>
+          <AffirmationQuoteText
+            revealToken={personalAffirmationReveal.revealToken}
+            prefersReducedMotion={personalAffirmationReveal.prefersReducedMotion}
+            className="relative min-h-[3rem] pt-5 font-display text-[15px] italic leading-relaxed text-accent-foreground"
+          >
+            &ldquo;{personalAffirmation.text}&rdquo;
+          </AffirmationQuoteText>
         </motion.section>
       </main>
 

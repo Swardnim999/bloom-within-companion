@@ -9,6 +9,12 @@ import {
   useMoodSelectionPulse,
 } from "@/components/motion/EmotionalPulse";
 import {
+  AffirmationLightWash,
+  AffirmationQuoteText,
+  AffirmationRefreshButton,
+  useAffirmationReveal,
+} from "@/components/motion/AffirmationReveal";
+import {
   EMOTIONAL_PULSE_TIMING,
   LIVING_HYDRATION_TIMING,
   ORGANIC_EASE,
@@ -16,7 +22,7 @@ import {
   useBloomReducedMotion,
 } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import {
   Sparkles,
   Flower2,
@@ -32,7 +38,6 @@ import {
   Wind,
   Moon,
   CloudRain,
-  RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTodayMood, todayKey } from "@/lib/mood-store";
@@ -72,6 +77,10 @@ function HomeDashboard() {
   const [symptoms, setSymptoms] = useTodaySymptoms();
   const profile = useProfile();
   const dailyAffirmation = useAffirmation({ surface: "home", category: "daily" });
+  const dailyAffirmationReveal = useAffirmationReveal({
+    index: dailyAffirmation.index,
+    scopeKey: `home:daily:${waterDateKey}`,
+  });
   const name = displayName(profile, "love");
   const [today, setToday] = useState<Date | null>(null);
   useEffect(() => {
@@ -285,11 +294,10 @@ function HomeDashboard() {
                   className="flex flex-col items-center gap-1.5"
                 >
                   <span
-                    className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition-all duration-300 ${
-                      active
-                        ? "bg-gradient-peach text-accent-foreground shadow-glow"
-                        : "bg-white/60 text-muted-foreground dark:bg-white/5"
-                    }`}
+                    className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition-all duration-300 ${active
+                      ? "bg-gradient-peach text-accent-foreground shadow-glow"
+                      : "bg-white/60 text-muted-foreground dark:bg-white/5"
+                      }`}
                   >
                     <EmotionalPulseRipple
                       active={isPulsing}
@@ -306,9 +314,8 @@ function HomeDashboard() {
                     </EmotionalPulseIcon>
                   </span>
                   <span
-                    className={`text-[10px] transition-colors duration-300 ${
-                      active ? "font-medium text-foreground" : "text-muted-foreground"
-                    }`}
+                    className={`text-[10px] transition-colors duration-300 ${active ? "font-medium text-foreground" : "text-muted-foreground"
+                      }`}
                   >
                     {label}
                   </span>
@@ -352,11 +359,10 @@ function HomeDashboard() {
                               whileTap={{ scale: 0.94 }}
                               key={s}
                               onClick={() => toggleSymptom(s)}
-                              className={`shrink-0 rounded-full px-4 py-2 text-xs capitalize transition-all ${
-                                active
-                                  ? "bg-primary text-primary-foreground shadow-soft"
-                                  : "glass text-foreground"
-                              }`}
+                              className={`shrink-0 rounded-full px-4 py-2 text-xs capitalize transition-all ${active
+                                ? "bg-primary text-primary-foreground shadow-soft"
+                                : "glass text-foreground"
+                                }`}
                             >
                               {active ? "✓ " : "+ "}
                               {s}
@@ -416,33 +422,30 @@ function HomeDashboard() {
           custom={7}
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-peach p-6 shadow-float"
         >
-          <button
-            type="button"
-            onClick={dailyAffirmation.refresh}
+          <AffirmationLightWash
+            revealToken={dailyAffirmationReveal.revealToken}
+            prefersReducedMotion={dailyAffirmationReveal.prefersReducedMotion}
+          />
+          <AffirmationRefreshButton
+            onClick={() => dailyAffirmationReveal.triggerRefresh(dailyAffirmation.refresh)}
+            revealToken={dailyAffirmationReveal.revealToken}
+            prefersReducedMotion={dailyAffirmationReveal.prefersReducedMotion}
             className="absolute right-4 top-4 z-10 p-1 text-accent-foreground/80 transition hover:text-accent-foreground"
-            aria-label="Another affirmation"
-          >
-            <RefreshCw className="h-4 w-4" strokeWidth={1.6} />
-          </button>
+          />
           <Flower2
             className="absolute -bottom-3 -right-3 h-24 w-24 text-white/30"
             strokeWidth={1}
           />
-          <p className="text-[11px] uppercase tracking-[0.22em] text-accent-foreground/90">
+          <p className="relative text-[11px] uppercase tracking-[0.22em] text-accent-foreground/90">
             Daily affirmation
           </p>
-          <AnimatePresence mode="wait">
-            <motion.p
-              key={dailyAffirmation.index}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] as const }}
-              className="mt-3 font-display text-lg italic leading-snug text-accent-foreground"
-            >
-              "{dailyAffirmation.text}"
-            </motion.p>
-          </AnimatePresence>
+          <AffirmationQuoteText
+            revealToken={dailyAffirmationReveal.revealToken}
+            prefersReducedMotion={dailyAffirmationReveal.prefersReducedMotion}
+            className="relative mt-3 min-h-[3.25rem] font-display text-lg italic leading-snug text-accent-foreground"
+          >
+            "{dailyAffirmation.text}"
+          </AffirmationQuoteText>
         </motion.section>
       </main>
 

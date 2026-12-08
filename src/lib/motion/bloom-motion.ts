@@ -100,6 +100,19 @@ export const COMPANION_BREATHING_TIMING = {
   responseSettleDuration: 0.22,
 } as const;
 
+export const AFFIRMATION_REVEAL_TIMING = {
+  /** Tactile refresh button press feedback (target: 100–150ms). */
+  pressDuration: 0.12,
+  /** Gentle upward affirmation text reveal & settle (target: 350–480ms). */
+  textEntranceDuration: 0.4,
+  /** Restrained starting text opacity so copy is never invisible (~0.65–0.8). */
+  textInitialOpacity: 0.72,
+  /** Subtle upward text displacement in px (target: 4–6px). */
+  textOffsetY: 5,
+  /** Soft light wash across card background (target: 650–900ms). */
+  lightWashDuration: 0.76,
+} as const;
+
 export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     if (document.documentElement.classList.contains("bloom-reduced-motion")) {
