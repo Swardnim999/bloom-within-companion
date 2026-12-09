@@ -153,10 +153,30 @@
     - Full test suite (`bun test`): `1,912` passed, `2` previously documented morning-window baseline failures in `src/lib/emotional-patterns.test.ts` (`14,138` assertions across `75` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly.
   - **Known Limitations & Baseline Records:**
     - Pre-existing baseline failures in `src/lib/emotional-patterns.test.ts` (before `11:59 AM`, observed during this run and confirmed on untouched baseline `4f4b7f6`) and `src/routes/_authenticated/-moments-kept.test.tsx` (days 1–5 month-boundary window) remain documented separately and untouched.
+- [x] **Bloom in Motion — Phase 7: Ambient Motion (`Persistent AmbientBackdrop`)** (Status: Complete & Verified)
+  - **Architecture & Motion Design:**
+    - Mounted a single persistent `PersistentAmbientBackdrop` / `AmbientBackdrop` (`src/components/motion/AmbientBackdrop.tsx`) once inside `AuthenticatedLayoutCore` (`src/routes/_authenticated/route.tsx`) as an `aria-hidden`, `pointer-events-none` sibling ahead of `<Outlet />` and `<PersistentBottomNav />`, preserving component identity without wrapping fixed navigation or Companion inputs in transformed ancestors.
+    - Rendered two blur-free radial-gradient atmospheric layers (`blush` upper-left and `lavender-peach` mid-right/lower field via `--blush`, `--lavender`, `--peach` CSS tokens), suppressing duplicate screen-local `blur-3xl` glow `<div>`s when `hasAmbientBackdrop` is active while preserving standalone fallbacks (`dashboard.tsx`, `cycle.tsx`, `MoveScreen.tsx`, `journal.tsx`, `me.tsx`, `companion.tsx`).
+    - Added explicit pathname-based ownership (`resolveAuthenticatedBackdropState()` and `normalizeAuthenticatedPathname()` in `src/components/navigation/AuthenticatedNavContext.tsx`) across `/dashboard`, `/cycle`, `/move`, `/journal`, `/me`, and `/companion` independent of `BottomNav` visibility, keeping secondary routes (`/onboarding`, `/profile`, `/settings`, `/symptoms`, `/moments-kept`, `/nourish*`) free of duplicated backdrops.
+    - Calibrated one-shot `1.05s` route-continuity transitions (`AMBIENT_MOTION_TIMING` and `ORGANIC_EASE` in `src/lib/motion/bloom-motion.ts`) with maximum `12px` displacement (`transform` + `opacity` only), gentler Comfort Mode behavior (`8px` displacement, `0.86` opacity scale), and zero continuous background animation loops, `requestAnimationFrame` loops, or animated blur filters.
+  - **Edge Refinement & Safeguards:**
+    - Added `64px` (`-inset-16`) overscan on Layer 2 (`lavender-peach`) with adjusted gradient origins (`calc(100% - 5rem) 22rem` lavender, `50% calc(100% - 13rem)` peach, fading to `transparent 100%`) and expanded Layer 1 (`-top-48 -left-36 h-[34rem] w-[34rem] rounded-full`) inside `overflow-hidden`, eliminating visible rectangular boundaries along dark-mode Cycle and Journal edges without introducing horizontal scrollbars.
+    - Removed permanent `will-change-transform` declarations from resting backdrop layers.
+    - Enforced static rendering under in-app and OS Reduced Motion (`useBloomReducedMotion`, `MotionConfig`, zero displacement), hidden document states (`visibilitychange` / `html.bloom-hidden`), initial mount, unchanged re-renders, and Move flow playback/completion (`isPlayerActive`).
+  - **Verification Results:**
+    - Manual acceptance checks passed: dark-mode Cycle and Journal desktop backgrounds free of rectangular edges, mobile layout rendering, rapid navigation without backdrop clipping, and light-mode display without horizontal scrolling.
+    - Targeted suite (`AmbientBackdrop.test.tsx`, `AuthenticatedNavContext.test.tsx`, `-navigation-refinement.test.tsx`, `-move.test.tsx`, `-me.test.tsx`, `-polish-audit.test.tsx`, `ambient-bloom.test.tsx`, `SignatureBloom.test.tsx`, `HydrationGlassIndicator.test.tsx`, `EmotionalPulse.test.tsx`, `CompanionBreathing.test.tsx`, `AffirmationReveal.test.tsx`, `settings-store.test.ts`): `161` passed, `0` failed (`1,133` assertions across `13` files).
+    - Full test suite (`bun test` after `12:00 PM` local time): `1,932` passed, `0` failed (`14,376` assertions across `76` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly.
+  - **Known Limitations & Baseline Records:**
+    - Measured battery consumption and GPU profiling on target Android/mobile hardware remain pending integrated performance testing; architectural layer reductions and omission of continuous loops/blur filters are verified by code inspection and unit assertions without claiming unmeasured hardware metrics.
+    - Pre-existing baseline failures in `src/lib/emotional-patterns.test.ts` (before `11:59 AM`, confirmed on untouched baseline `4f4b7f6`) and `src/routes/_authenticated/-moments-kept.test.tsx` (days 1–5 month-boundary window) remain documented separately and untouched.
 
 ## Future Plans (Post-v1.0)
 
-1. [ ] **Motion and microinteraction polish** — refine page transitions, gentle state feedback, and reduced-motion ergonomics across primary wellness flows.
+1. [x] **Organic Bloom motion implementation phases (7/7 completed)** — Signature Bloom, Fluid Navigation, Living Hydration, Emotional Pulse, Companion Breathing, Affirmation Reveal, and Ambient Motion implemented and committed locally.
+   - [ ] **Integrated E2E & cross-screen motion regression testing**
+   - [ ] **Measured GPU, frame-time, and battery performance profiling**
+   - [ ] **Remaining end-to-end assistive-technology & OS accessibility checks**
 2. [ ] **PWA installation** — add web app manifest, installability metadata, offline shell caching strategy, and mobile install prompts where appropriate.
 3. [ ] **Android application feasibility** — evaluate native vs. Capacitor/Trusted Web Activity packaging, on-device secure storage, native haptics, and notification feasibility.
-4. [ ] **Privacy review and private beta** — conduct independent security, privacy, and wellness-safety reviews, close remaining sync/cache isolation follow-ups, and launch controlled private beta testing.
+4. [ ] **Privacy review, private beta & production deployment** — conduct independent security, privacy, and wellness-safety reviews, close remaining sync/cache isolation follow-ups, launch controlled private beta testing, and execute production deployment.

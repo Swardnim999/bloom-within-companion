@@ -42,8 +42,12 @@ mock.module("@tanstack/react-query", () => ({
   }),
 }));
 
-const { resolveAuthenticatedNavState, AuthenticatedNavProvider, useAuthenticatedNav } =
-  await import("./AuthenticatedNavContext");
+const {
+  resolveAuthenticatedBackdropState,
+  resolveAuthenticatedNavState,
+  AuthenticatedNavProvider,
+  useAuthenticatedNav,
+} = await import("./AuthenticatedNavContext");
 const { BottomNav } = await import("@/components/bottom-nav");
 const { AuthenticatedLayoutCore } = await import("@/routes/_authenticated/route");
 const { Route: DashboardRoute } = await import("@/routes/_authenticated/dashboard");
@@ -164,6 +168,35 @@ describe("Bloom in Motion Phase 2 — Fluid Navigation Architecture", () => {
         });
       }
     });
+
+    it("resolves explicit AmbientBackdrop ownership independently from BottomNav visibility", () => {
+      for (const path of ["/dashboard", "/cycle", "/move", "/journal", "/me", "/companion"]) {
+        expect(resolveAuthenticatedBackdropState(path)).toEqual({
+          hasAmbientBackdrop: true,
+          normalizedPath: path,
+        });
+      }
+
+      expect(resolveAuthenticatedBackdropState("/move/?activityId=abc")).toEqual({
+        hasAmbientBackdrop: true,
+        normalizedPath: "/move",
+      });
+
+      for (const secondary of [
+        "/onboarding",
+        "/profile",
+        "/settings",
+        "/symptoms",
+        "/moments-kept",
+        "/nourish",
+        "/nourish/preferences",
+      ]) {
+        expect(resolveAuthenticatedBackdropState(secondary)).toEqual({
+          hasAmbientBackdrop: false,
+          normalizedPath: secondary,
+        });
+      }
+    });
   });
 
   describe("2. Single Persistent BottomNav Guarantee & Standalone Compatibility", () => {
@@ -262,6 +295,9 @@ describe("Bloom in Motion Phase 2 — Fluid Navigation Architecture", () => {
         const ctx = useAuthenticatedNav();
         return React.createElement("span", {
           "data-persistent": String(ctx.hasPersistentNav),
+          "data-backdrop": String(ctx.hasAmbientBackdrop),
+          "data-player": String(ctx.isPlayerActive),
+          "data-pathname": ctx.pathname,
           "data-visible": String(ctx.visible),
           "data-tab": ctx.currentTab ?? "none",
         });
@@ -276,6 +312,9 @@ describe("Bloom in Motion Phase 2 — Fluid Navigation Architecture", () => {
       );
 
       expect(html).toContain('data-persistent="true"');
+      expect(html).toContain('data-backdrop="true"');
+      expect(html).toContain('data-player="false"');
+      expect(html).toContain('data-pathname="/journal"');
       expect(html).toContain('data-visible="true"');
       expect(html).toContain('data-tab="journal"');
     });

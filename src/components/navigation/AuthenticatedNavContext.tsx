@@ -6,6 +6,11 @@ export interface AuthenticatedNavResolution {
   currentTab: NavTab | undefined;
 }
 
+export interface AuthenticatedBackdropResolution {
+  hasAmbientBackdrop: boolean;
+  normalizedPath: string;
+}
+
 const PRIMARY_TAB_BY_PATH: Readonly<Record<string, NavTab>> = {
   "/dashboard": "home",
   "/cycle": "cycle",
@@ -16,10 +21,34 @@ const PRIMARY_TAB_BY_PATH: Readonly<Record<string, NavTab>> = {
 
 const COMPLEMENTARY_VISIBLE_NAV_PATHS = new Set<string>(["/companion"]);
 
-function normalizePathname(pathname: string): string {
+const AMBIENT_BACKDROP_PATHS = new Set<string>([
+  "/dashboard",
+  "/cycle",
+  "/move",
+  "/journal",
+  "/me",
+  "/companion",
+]);
+
+export function normalizeAuthenticatedPathname(pathname: string): string {
   if (!pathname) return "/";
   const clean = pathname.split("?")[0]?.split("#")[0]?.replace(/\/+$/, "") || "/";
   return clean.startsWith("/") ? clean : `/${clean}`;
+}
+
+/**
+ * Resolves explicit persistent AmbientBackdrop ownership for an authenticated path.
+ * Independent of BottomNav `visible` so Move player/completion hides the nav bar without
+ * re-spawning duplicate screen-local glows or losing backdrop ownership.
+ */
+export function resolveAuthenticatedBackdropState(
+  pathname: string,
+): AuthenticatedBackdropResolution {
+  const normalizedPath = normalizeAuthenticatedPathname(pathname);
+  return {
+    hasAmbientBackdrop: AMBIENT_BACKDROP_PATHS.has(normalizedPath),
+    normalizedPath,
+  };
 }
 
 /**
@@ -35,7 +64,7 @@ export function resolveAuthenticatedNavState(
   pathname: string,
   isPlayerActive = false,
 ): AuthenticatedNavResolution {
-  const clean = normalizePathname(pathname);
+  const clean = normalizeAuthenticatedPathname(pathname);
 
   if (clean === "/move") {
     return isPlayerActive
@@ -57,6 +86,9 @@ export function resolveAuthenticatedNavState(
 
 export interface AuthenticatedNavContextValue {
   hasPersistentNav: boolean;
+  hasAmbientBackdrop: boolean;
+  isPlayerActive: boolean;
+  pathname: string;
   visible: boolean;
   currentTab: NavTab | undefined;
   setPlayerNavHidden: (hidden: boolean) => void;
@@ -64,6 +96,9 @@ export interface AuthenticatedNavContextValue {
 
 const DEFAULT_NAV_CONTEXT: AuthenticatedNavContextValue = {
   hasPersistentNav: false,
+  hasAmbientBackdrop: false,
+  isPlayerActive: false,
+  pathname: "/",
   visible: false,
   currentTab: undefined,
   setPlayerNavHidden: () => {},
@@ -89,14 +124,29 @@ export function AuthenticatedNavProvider({
     [pathname, playerNavHidden],
   );
 
+  const backdropResolution = useMemo(
+    () => resolveAuthenticatedBackdropState(pathname),
+    [pathname],
+  );
+
   const value = useMemo<AuthenticatedNavContextValue>(
     () => ({
       hasPersistentNav: true,
+      hasAmbientBackdrop: backdropResolution.hasAmbientBackdrop,
+      isPlayerActive: playerNavHidden,
+      pathname: backdropResolution.normalizedPath,
       visible: resolution.visible,
       currentTab: resolution.currentTab,
       setPlayerNavHidden,
     }),
-    [resolution.visible, resolution.currentTab, setPlayerNavHidden],
+    [
+      backdropResolution.hasAmbientBackdrop,
+      backdropResolution.normalizedPath,
+      playerNavHidden,
+      resolution.visible,
+      resolution.currentTab,
+      setPlayerNavHidden,
+    ],
   );
 
   return (

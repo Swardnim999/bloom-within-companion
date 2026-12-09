@@ -113,6 +113,19 @@ export const AFFIRMATION_REVEAL_TIMING = {
   lightWashDuration: 0.76,
 } as const;
 
+export const AMBIENT_MOTION_TIMING = {
+  /** One-shot route-continuity transition settle duration (target: 900–1200ms). */
+  routeTransitionDuration: 1.05,
+  /** Maximum focal displacement per route settle in px (target: ~8–14px). */
+  maxDisplacementPx: 12,
+  /** Gentler focal displacement when Comfort Mode is active. */
+  comfortDisplacementPx: 8,
+  /** Restrained initial opacity during route continuity cross-settle (never dark/hidden). */
+  settleInitialOpacity: 0.9,
+  /** Softer atmospheric opacity multiplier in Comfort Mode. */
+  comfortOpacityScale: 0.86,
+} as const;
+
 export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     if (document.documentElement.classList.contains("bloom-reduced-motion")) {

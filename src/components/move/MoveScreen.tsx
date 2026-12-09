@@ -69,7 +69,7 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
     return null;
   });
 
-  const { hasPersistentNav, setPlayerNavHidden } = useAuthenticatedNav();
+  const { hasPersistentNav, hasAmbientBackdrop, setPlayerNavHidden } = useAuthenticatedNav();
 
   // Track handled target ID so in-app back navigation stays on home without bouncing back to detail
   const handledTargetIdRef = useRef<string | null>(initialHandoffActivity?.id ?? null);
@@ -273,10 +273,14 @@ export function MoveScreen(props: MoveScreenProps = {}): React.ReactElement {
 
   return (
     <div className="relative min-h-screen overflow-x-clip text-foreground antialiased selection:bg-primary/20">
-      {/* Ambient background glows matching global Bloom pages */}
-      <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
-      <div className="pointer-events-none absolute top-48 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
-      <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+      {/* Ambient background glows matching global Bloom pages (standalone fallback) */}
+      {!hasAmbientBackdrop && (
+        <>
+          <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
+          <div className="pointer-events-none absolute top-48 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
+          <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+        </>
+      )}
 
       {currentView === "home" && (
         <MoveHome

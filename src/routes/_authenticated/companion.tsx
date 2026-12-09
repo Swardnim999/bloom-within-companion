@@ -94,7 +94,7 @@ function formatTime(date: Date = new Date()) {
 }
 
 function CompanionScreen() {
-  const { hasPersistentNav } = useAuthenticatedNav();
+  const { hasPersistentNav, hasAmbientBackdrop } = useAuthenticatedNav();
   const prefersReducedMotion = useBloomReducedMotion();
   const navigate = useNavigate();
   const routeContext = Route.useRouteContext?.() as { userId?: string | null } | undefined;
@@ -579,10 +579,14 @@ function CompanionScreen() {
 
   return (
     <div className="relative min-h-screen overflow-x-clip">
-      {/* Ambient glowing backdrop */}
-      <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
-      <div className="pointer-events-none absolute top-40 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
-      <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+      {/* Ambient glowing backdrop (standalone fallback when persistent backdrop is inactive) */}
+      {!hasAmbientBackdrop && (
+        <>
+          <div className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl" />
+          <div className="pointer-events-none absolute top-40 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
+          <div className="pointer-events-none absolute bottom-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+        </>
+      )}
 
       {/* Main container */}
       <main className="relative mx-auto flex w-full max-w-md flex-col px-5 pt-6 pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))]">

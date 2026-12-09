@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect, CatchBoundary, useRouterState } from
 import { getSessionState } from "@/lib/session";
 import { AmbientBloomContainer } from "@/components/ambient-bloom";
 import { BottomNav } from "@/components/bottom-nav";
+import { PersistentAmbientBackdrop } from "@/components/motion/AmbientBackdrop";
 import {
   AuthenticatedNavProvider,
   useAuthenticatedNav,
@@ -23,6 +24,7 @@ export function AuthenticatedLayoutCore({
 }) {
   return (
     <AuthenticatedNavProvider pathname={pathname}>
+      <PersistentAmbientBackdrop />
       {children ?? <Outlet />}
       <CatchBoundary
         getResetKey={() => "ambient-bloom"}
