@@ -169,7 +169,18 @@
     - Full test suite (`bun test` after `12:00 PM` local time): `1,932` passed, `0` failed (`14,376` assertions across `76` files); TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly.
   - **Known Limitations & Baseline Records:**
     - Measured battery consumption and GPU profiling on target Android/mobile hardware remain pending integrated performance testing; architectural layer reductions and omission of continuous loops/blur filters are verified by code inspection and unit assertions without claiming unmeasured hardware metrics.
-    - Pre-existing baseline failures in `src/lib/emotional-patterns.test.ts` (before `11:59 AM`, confirmed on untouched baseline `4f4b7f6`) and `src/routes/_authenticated/-moments-kept.test.tsx` (days 1–5 month-boundary window) remain documented separately and untouched.
+    - Previously documented time-of-day (`src/lib/emotional-patterns.test.ts`) and month-boundary (`src/routes/_authenticated/-moments-kept.test.tsx`) test-fixture limitations are now **Resolved** in Release Readiness Phase 1 below.
+- [x] **Release Readiness — Phase 1: Test Reliability (`emotional-patterns.test.ts` & `-moments-kept.test.tsx`)** (Status: Complete & Verified)
+  - **Resolved Fixture Limitations (Test-Only Corrections, Zero Production Changes):**
+    - Replaced wall-clock-dependent fixture assumptions with deterministic `bun:test` `setSystemTime()` reference clocks (`2026-06-15T10:30:00` default in `src/lib/emotional-patterns.test.ts`; `2026-06-15T14:00:00` default in `src/routes/_authenticated/-moments-kept.test.tsx`) and `afterEach(() => setSystemTime())` restoration after every test so mocked system clocks never leak into unrelated tests.
+    - Clamped same-day completed session fixture timestamps in `src/lib/emotional-patterns.test.ts` into `[startOfDay, referenceNow]` so pre-noon test runs do not generate future timestamps, while preserving explicit future-session exclusion, stale-session (>120 days) exclusion, missing-cycle handling, duplicate-ID dedupe, and strict user-isolation assertions.
+    - Added representative date/time boundary coverage across early morning, pre-noon (`11:58`), afternoon, evening, day `1` and day `5` month boundaries, end-of-month (`Jan 31`, `Mar 31`), and year boundaries (`Dec 31` / `Jan 1`).
+  - **Timezone & Final Automated Verification:**
+    - Verified both affected files independently across timezones: `America/New_York` (`10 pass, 0 fail`), `UTC` (`3 pass, 0 fail` and `7 pass, 0 fail`), and `Asia/Kolkata` (`10 pass, 0 fail`).
+    - Full test suite (`bun test`): `1,934 passed, 0 failed` (`14,414` assertions across `76` files) under both `TZ=UTC` and `TZ=Asia/Kolkata`.
+    - TypeScript check (`bun x tsc --noEmit`), production build (`bun run build`), and `git diff --check` all passed cleanly (`exit 0`).
+  - **Outstanding Investigation:**
+    - Filtered/randomized multi-file test runs combining TanStack Router route-registration tests after `mock.module("@tanstack/react-router", ...)` files (for example `-polish-audit.test.tsx` loaded after `-me.test.tsx` / `-moments-kept.test.tsx`) can trigger `SyntaxError: Export named 'useRouter' not found` due to shared Bun module-mock order sensitivity. Left untouched in this task and tracked as an open investigation (requires separate baseline verification before attributing origin).
 
 ## Future Plans (Post-v1.0)
 

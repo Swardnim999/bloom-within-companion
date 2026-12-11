@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, mock, setSystemTime } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -43,8 +43,11 @@ mock.module("@/lib/profile-store", () => ({
 
 const { MomentsKeptScreen } = await import("./moments-kept");
 
+const DEFAULT_REFERENCE_TIME = new Date("2026-06-15T14:00:00");
+
 describe("Milestone B1 — Moments Kept UI Pagination", () => {
   beforeEach(() => {
+    setSystemTime(DEFAULT_REFERENCE_TIME);
     mockJournalState = {
       entries: [
         {
@@ -68,6 +71,10 @@ describe("Milestone B1 — Moments Kept UI Pagination", () => {
       loadMoreError: null,
       loadOlder: async () => ({ loaded: 0, hasMore: false }),
     };
+  });
+
+  afterEach(() => {
+    setSystemTime();
   });
 
   it("1. hides 'Load older moments' button when hasMore is false", () => {
@@ -141,5 +148,84 @@ describe("Milestone B1 — Moments Kept UI Pagination", () => {
 
     expect(html).toContain("No moments yet. Your first words will bloom here, gently.");
     expect(html).not.toContain("Load older moments");
+  });
+
+  it("7. renders deterministic month-grouping across early morning, pre-noon, evening, month boundaries, and year boundaries", () => {
+    const sameMonthCases = [
+      new Date("2026-06-15T00:25:00"),
+      new Date("2026-06-15T11:58:00"),
+      new Date("2026-06-15T22:30:00"),
+      new Date("2026-03-31T23:30:00"),
+    ];
+
+    for (const ref of sameMonthCases) {
+      setSystemTime(ref);
+      const firstOfMonth = new Date(ref.getFullYear(), ref.getMonth(), 1, 9, 0, 0).getTime();
+      mockJournalState.entries = [
+        {
+          id: "curr-ref",
+          createdAt: ref.getTime(),
+          mood: "calm",
+          text: "Current month entry",
+        },
+        {
+          id: "curr-start",
+          createdAt: firstOfMonth,
+          mood: "tender",
+          text: "First day of same month entry",
+        },
+      ];
+      const html = renderToStaticMarkup(React.createElement(MomentsKeptScreen));
+      expect(html).toContain("Current month entry");
+      expect(html).toContain("First day of same month entry");
+    }
+
+    // Days 1–5 of a month: current-month entries expand while entries 5 days earlier collapse under the prior month header
+    for (const dayStr of ["2026-05-01T08:30:00", "2026-05-05T11:45:00"]) {
+      const ref = new Date(dayStr);
+      setSystemTime(ref);
+      mockJournalState.entries = [
+        {
+          id: "may-entry",
+          createdAt: ref.getTime(),
+          mood: "calm",
+          text: "May reflection visible",
+        },
+        {
+          id: "apr-entry",
+          createdAt: ref.getTime() - 86400000 * 5,
+          mood: "reflective",
+          text: "April reflection collapsed by default",
+        },
+      ];
+      const html = renderToStaticMarkup(React.createElement(MomentsKeptScreen));
+      expect(html).toContain("May 2026");
+      expect(html).toContain("April 2026");
+      expect(html).toContain("May reflection visible");
+      expect(html).not.toContain("April reflection collapsed by default");
+    }
+
+    // Year boundary: Jan 1 keeps January 2027 expanded and December 2026 grouped cleanly in its own prior-month header
+    const jan1 = new Date("2027-01-01T00:15:00");
+    setSystemTime(jan1);
+    mockJournalState.entries = [
+      {
+        id: "jan-2027",
+        createdAt: jan1.getTime(),
+        mood: "hopeful",
+        text: "New year morning reflection",
+      },
+      {
+        id: "dec-2026",
+        createdAt: new Date("2026-12-31T23:50:00").getTime(),
+        mood: "calm",
+        text: "Year end reflection",
+      },
+    ];
+    const janHtml = renderToStaticMarkup(React.createElement(MomentsKeptScreen));
+    expect(janHtml).toContain("January 2027");
+    expect(janHtml).toContain("December 2026");
+    expect(janHtml).toContain("New year morning reflection");
+    expect(janHtml).not.toContain("Year end reflection");
   });
 });
