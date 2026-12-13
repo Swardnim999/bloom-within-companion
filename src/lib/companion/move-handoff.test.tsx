@@ -1,24 +1,9 @@
-import { describe, it, expect, beforeEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useRouterMock } from "@/test/router-mock";
 
-import * as actualRouter from "@tanstack/react-router";
-
-// Mock @tanstack/react-router
-mock.module("@tanstack/react-router", () => ({
-  ...actualRouter,
-  createFileRoute: () => () => ({ component: () => null }),
-  Link: ({
-    to,
-    children,
-    ...props
-  }: {
-    to: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href: to, ...props }, children),
-  useNavigate: () => () => {},
-}));
+useRouterMock();
 
 import {
   setMoveHandoff,

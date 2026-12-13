@@ -1,23 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useRouterMock } from "@/test/router-mock";
 
-// Mock @tanstack/react-router before importing the route module
-mock.module("@tanstack/react-router", () => ({
-  createFileRoute: () => () => ({ component: () => null }),
-  Link: ({
-    to,
-    children,
-    ...props
-  }: {
-    to: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href: to, ...props }, children),
-  useNavigate: () => () => {},
-}));
+useRouterMock();
 
-// Dynamically import me module after mocking router
+// Dynamically import me module after registering shared router mock
 const { MeScreen, NourishSanctuaryCard } = await import("./me");
 
 describe("MeScreen — Nourish Navigation & Feature Entry", () => {

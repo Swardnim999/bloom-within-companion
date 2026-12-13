@@ -1,19 +1,9 @@
-import { describe, it, expect, mock } from "bun:test";
+import { describe, it, expect } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useRouterMock } from "@/test/router-mock";
 
-// Mock @tanstack/react-router
-mock.module("@tanstack/react-router", () => ({
-  Link: ({
-    to,
-    children,
-    ...props
-  }: {
-    to: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href: to, ...props }, children),
-}));
+useRouterMock();
 
 import { CompanionEntryButton } from "./companion-entry-button";
 

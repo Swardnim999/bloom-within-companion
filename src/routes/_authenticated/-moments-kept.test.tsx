@@ -1,45 +1,81 @@
 import { describe, it, expect, beforeEach, afterEach, mock, setSystemTime } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useRouterMock } from "@/test/router-mock";
+import * as actualJournalStoreNamespace from "@/lib/journal-store";
+import * as actualProfileStoreNamespace from "@/lib/profile-store";
 
-// Mock @tanstack/react-router
-mock.module("@tanstack/react-router", () => ({
-  createFileRoute: () => () => ({ component: () => null }),
-  Link: ({
-    to,
-    children,
-    ...props
-  }: {
-    to: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href: to, ...props }, children),
-}));
+useRouterMock();
 
-// Mockable journal state
-let mockJournalState = {
-  entries: [] as Array<{
+const GENUINE_JOURNAL_SYMBOL = Symbol.for("bloom.test.genuineJournalStore");
+const GENUINE_PROFILE_SYMBOL = Symbol.for("bloom.test.genuineProfileStore");
+const STORE_MOCK_REGISTERED_SYMBOL = Symbol.for("bloom.test.momentsKeptStoresRegistered");
+
+const globalRegistry = globalThis as Record<symbol, unknown>;
+if (!globalRegistry[GENUINE_JOURNAL_SYMBOL] && "countCurrentMonthJournalDays" in actualJournalStoreNamespace) {
+  globalRegistry[GENUINE_JOURNAL_SYMBOL] = Object.freeze({ ...actualJournalStoreNamespace });
+}
+if (!globalRegistry[GENUINE_PROFILE_SYMBOL] && "displayName" in actualProfileStoreNamespace) {
+  globalRegistry[GENUINE_PROFILE_SYMBOL] = Object.freeze({ ...actualProfileStoreNamespace });
+}
+
+const GENUINE_JOURNAL_STORE =
+  (globalRegistry[GENUINE_JOURNAL_SYMBOL] as typeof actualJournalStoreNamespace | undefined) ??
+  actualJournalStoreNamespace;
+const GENUINE_PROFILE_STORE =
+  (globalRegistry[GENUINE_PROFILE_SYMBOL] as typeof actualProfileStoreNamespace | undefined) ??
+  actualProfileStoreNamespace;
+
+// Mockable journal state scoped per test via activeJournalOverride
+type MockJournalState = {
+  entries: Array<{
     id: string;
     createdAt: number;
     mood: string | null;
     text: string;
-  }>,
+  }>;
+  hydrated: boolean;
+  add: () => Promise<null>;
+  remove: () => Promise<void>;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreError: string | null;
+  loadOlder: () => Promise<{ loaded: number; hasMore: boolean }>;
+};
+
+let mockJournalState: MockJournalState = {
+  entries: [],
   hydrated: true,
   add: async () => null,
   remove: async () => {},
   hasMore: false,
   loadingMore: false,
-  loadMoreError: null as string | null,
+  loadMoreError: null,
   loadOlder: async () => ({ loaded: 0, hasMore: false }),
 };
 
-mock.module("@/lib/journal-store", () => ({
-  useJournalEntries: () => mockJournalState,
-}));
+let activeJournalOverride: (() => MockJournalState) | null = null;
+let activeProfileOverride: (() => { profile: null }) | null = null;
 
-mock.module("@/lib/profile-store", () => ({
-  useProfile: () => ({ profile: null }),
-}));
+if (!globalRegistry[STORE_MOCK_REGISTERED_SYMBOL]) {
+  mock.module("@/lib/journal-store", () => ({
+    ...GENUINE_JOURNAL_STORE,
+    useJournalEntries: () =>
+      activeJournalOverride
+        ? activeJournalOverride()
+        : GENUINE_JOURNAL_STORE.useJournalEntries(),
+  }));
+
+  mock.module("@/lib/profile-store", () => ({
+    ...GENUINE_PROFILE_STORE,
+    useProfile: () =>
+      activeProfileOverride
+        ? activeProfileOverride()
+        : GENUINE_PROFILE_STORE.useProfile(),
+  }));
+
+  globalRegistry[STORE_MOCK_REGISTERED_SYMBOL] = true;
+}
 
 const { MomentsKeptScreen } = await import("./moments-kept");
 
@@ -48,6 +84,8 @@ const DEFAULT_REFERENCE_TIME = new Date("2026-06-15T14:00:00");
 describe("Milestone B1 — Moments Kept UI Pagination", () => {
   beforeEach(() => {
     setSystemTime(DEFAULT_REFERENCE_TIME);
+    activeJournalOverride = () => mockJournalState;
+    activeProfileOverride = () => ({ profile: null });
     mockJournalState = {
       entries: [
         {
@@ -74,6 +112,8 @@ describe("Milestone B1 — Moments Kept UI Pagination", () => {
   });
 
   afterEach(() => {
+    activeJournalOverride = null;
+    activeProfileOverride = null;
     setSystemTime();
   });
 

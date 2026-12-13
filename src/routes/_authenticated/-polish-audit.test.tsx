@@ -1,38 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useRouterMock } from "@/test/router-mock";
+import { useQueryClientMock } from "@/test/query-mock";
 
-import * as actualRouter from "@tanstack/react-router";
-
-mock.module("@tanstack/react-router", () => ({
-  ...actualRouter,
-  createFileRoute: () => (config: Record<string, unknown>) => ({ ...config, options: config }),
-  Link: ({
-    to,
-    search,
-    children,
-    ...props
-  }: {
-    to: string;
-    search?: Record<string, string>;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => {
-    const query =
-      search && Object.keys(search).length > 0
-        ? `?${new URLSearchParams(search).toString()}`
-        : "";
-    return React.createElement("a", { href: `${to}${query}`, ...props }, children);
-  },
-  useNavigate: () => () => {},
-}));
-
-mock.module("@tanstack/react-query", () => ({
-  useQueryClient: () => ({
-    cancelQueries: async () => {},
-    clear: () => {},
-  }),
-}));
+useRouterMock();
+useQueryClientMock();
 
 const { Route: DashboardRoute } = await import("./dashboard");
 const { Route: CycleRoute } = await import("./cycle");

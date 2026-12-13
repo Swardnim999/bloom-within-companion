@@ -1,46 +1,20 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { MotionConfig } from "motion/react";
-import * as actualRouter from "@tanstack/react-router";
+import { useRouterMock } from "@/test/router-mock";
+import { useQueryClientMock } from "@/test/query-mock";
 
 let mockedPathname = "/dashboard";
 
-mock.module("@tanstack/react-router", () => ({
-  ...actualRouter,
-  createFileRoute: () => (config: Record<string, unknown>) => ({ ...config, options: config }),
-  Outlet: () => React.createElement("div", { "data-testid": "router-outlet" }),
-  CatchBoundary: ({ children }: { children?: React.ReactNode }) =>
-    React.createElement(React.Fragment, null, children),
-  useRouterState: ({
-    select,
-  }: {
-    select?: (state: { location: { pathname: string } }) => unknown;
-  }) => {
-    const state = { location: { pathname: mockedPathname } };
-    return select ? select(state) : state;
-  },
-  useLocation: () => ({ pathname: mockedPathname }),
-  Link: ({
-    to,
-    children,
-    ...props
-  }: {
-    to: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href: to, ...props }, children),
-  useNavigate: () => () => {},
+useRouterMock(() => ({
+  pathname: mockedPathname,
+  stubOutlet: true,
+  stubCatchBoundary: true,
 }));
-
-mock.module("@tanstack/react-query", () => ({
-  useQueryClient: () => ({
-    cancelQueries: async () => {},
-    clear: () => {},
-  }),
-}));
+useQueryClientMock();
 
 const {
   AmbientBackdrop,

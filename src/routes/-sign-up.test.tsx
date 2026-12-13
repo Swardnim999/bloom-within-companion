@@ -1,27 +1,16 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { useRouterMock } from "@/test/router-mock";
+
+useRouterMock();
+
 import { supabase } from "@/integrations/supabase/client";
 import {
   handleSignUpSubmission,
   SignUpScreen,
   type SignUpScreenProps,
 } from "./sign-up";
-
-// Mock @tanstack/react-router Link & useNavigate for static rendering tests
-mock.module("@tanstack/react-router", () => ({
-  createFileRoute: () => () => ({ component: () => null }),
-  Link: ({
-    to,
-    children,
-    ...props
-  }: {
-    to: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href: to, ...props }, children),
-  useNavigate: () => () => {},
-}));
 
 describe("Milestone B3 Task B — Sign-Up Email Verification UX", () => {
   const originalSignUp = supabase.auth.signUp;
