@@ -49,8 +49,8 @@ export function getPendingProfile(userId: string): Profile | null {
     const p = rec.profile;
     return {
       name: p.name ?? "",
-      dob: p.dob ? new Date(p.dob) : undefined,
-      lastPeriod: p.lastPeriod ? new Date(p.lastPeriod) : undefined,
+      dob: p.dob ? fromDateOnly(p.dob) : undefined,
+      lastPeriod: p.lastPeriod ? fromDateOnly(p.lastPeriod) : undefined,
       cycleLength: p.cycleLength,
       periodLength: p.periodLength,
       goals: p.goals ?? [],
@@ -290,8 +290,8 @@ function readRaw(): Profile | null {
     const p = JSON.parse(raw);
     return {
       name: p.name ?? "",
-      dob: p.dob ? new Date(p.dob) : undefined,
-      lastPeriod: p.lastPeriod ? new Date(p.lastPeriod) : undefined,
+      dob: p.dob ? fromDateOnly(p.dob) : undefined,
+      lastPeriod: p.lastPeriod ? fromDateOnly(p.lastPeriod) : undefined,
       cycleLength: p.cycleLength,
       periodLength: p.periodLength,
       goals: p.goals ?? [],
@@ -325,13 +325,24 @@ function writeLocal(p: Profile): boolean {
   }
 }
 
+export type SaveProfileOptions = {
+  /** Roll back optimistic local cache/pending writes if cloud persistence fails. */
+  rollbackOnFailure?: boolean;
+};
+
 /**
  * Saves the profile locally (so nothing the user typed is ever lost) and
  * confirms the backend write. Callers should only show success / navigate
  * away when the returned result is ok.
  */
-export async function saveProfile(p: Profile): Promise<SaveResult> {
+export async function saveProfile(
+  p: Profile,
+  options?: SaveProfileOptions,
+): Promise<SaveResult> {
   const previous = readProfile();
+  const hadRawBefore =
+    typeof window !== "undefined" && window.localStorage.getItem(KEY) !== null;
+
   const written = writeLocal(p);
   if (!written) {
     const failure = saveFailed("error", "Storage quota exceeded. Unable to save profile.");
@@ -340,11 +351,41 @@ export async function saveProfile(p: Profile): Promise<SaveResult> {
   }
 
   const userId = await currentUserId();
+  const previousPendingRaw =
+    typeof window !== "undefined" && userId
+      ? window.localStorage.getItem(PENDING_PROFILE_KEY(userId))
+      : null;
+
+  const restorePreviousState = () => {
+    if (typeof window === "undefined") return;
+    if (hadRawBefore) {
+      writeLocal(previous);
+    } else {
+      try {
+        window.localStorage.removeItem(KEY);
+        window.dispatchEvent(new Event(EVENT));
+      } catch {
+        /* ignore */
+      }
+    }
+    if (userId) {
+      try {
+        if (previousPendingRaw !== null) {
+          window.localStorage.setItem(PENDING_PROFILE_KEY(userId), previousPendingRaw);
+        } else {
+          window.localStorage.removeItem(PENDING_PROFILE_KEY(userId));
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
   const timestamp = Date.now();
   if (userId) {
     const pendingRecorded = setPendingProfile(userId, p, timestamp);
     if (!pendingRecorded) {
-      writeLocal(previous);
+      restorePreviousState();
       const failure = saveFailed("error", "Storage quota exceeded. Unable to queue profile.");
       reportSaveFailure("profile", failure);
       return failure;
@@ -354,6 +395,9 @@ export async function saveProfile(p: Profile): Promise<SaveResult> {
   if (result.ok) {
     if (userId) clearPendingProfile(userId, timestamp);
   } else {
+    if (options?.rollbackOnFailure) {
+      restorePreviousState();
+    }
     reportSaveFailure("profile", result);
   }
   return result;
@@ -369,7 +413,20 @@ export function clearProfile(userId?: string | null) {
   } catch {}
 }
 
-function toDateOnly(d?: Date): string | null {
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Computes exact signed integer calendar-day difference (`date - anchor`)
+ * using UTC calendar coordinates so daylight-saving transitions never cause 1-day drift.
+ */
+export function calendarDayDiff(date: Date, anchor: Date): number {
+  const utcDate = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const utcAnchor = Date.UTC(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
+  const diff = Math.round((utcDate - utcAnchor) / MS_PER_DAY);
+  return diff === 0 ? 0 : diff;
+}
+
+export function toDateOnly(d?: Date): string | null {
   if (!d) return null;
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -377,12 +434,24 @@ function toDateOnly(d?: Date): string | null {
   return `${y}-${m}-${day}`;
 }
 
-function fromDateOnly(s: string | null): Date | undefined {
+export function fromDateOnly(s: string | null | undefined): Date | undefined {
   if (!s) return undefined;
-  // Treat as local date, not UTC midnight
-  const [y, m, d] = s.split("-").map((n) => parseInt(n, 10));
-  if (!y || !m || !d) return undefined;
-  return new Date(y, m - 1, d);
+  const trimmed = s.trim();
+  const dateOnlyMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const y = parseInt(dateOnlyMatch[1], 10);
+    const m = parseInt(dateOnlyMatch[2], 10);
+    const d = parseInt(dateOnlyMatch[3], 10);
+    if (!y || m < 1 || m > 12 || d < 1 || d > 31) return undefined;
+    // Construct local calendar date rather than UTC midnight.
+    const parsed = new Date(y, m - 1, d);
+    if (parsed.getFullYear() !== y || parsed.getMonth() !== m - 1 || parsed.getDate() !== d) {
+      return undefined;
+    }
+    return parsed;
+  }
+  const dt = new Date(trimmed);
+  return Number.isNaN(dt.getTime()) ? undefined : dt;
 }
 
 export async function pushProfileToCloud(p: Profile, targetUserId?: string): Promise<SaveResult> {
@@ -678,23 +747,32 @@ export async function hydrateProfileFromCloud(): Promise<{
   }
 }
 
-export function derive(p: Profile | null): DerivedProfile {
+export function derive(p: Profile | null, referenceDate: Date = new Date()): DerivedProfile {
   const base: Profile = p ?? { name: "", goals: [] };
   const cycleLengthDays = parseCycleLength(base.cycleLength);
   const periodLengthDays = parsePeriodLength(base.periodLength);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+  );
   let cycleDay = 1;
   let nextPeriodDate = new Date(today);
   if (base.lastPeriod) {
-    const lp = new Date(base.lastPeriod);
-    lp.setHours(0, 0, 0, 0);
-    const diff = Math.floor((today.getTime() - lp.getTime()) / 86400000);
+    const lp = new Date(
+      base.lastPeriod.getFullYear(),
+      base.lastPeriod.getMonth(),
+      base.lastPeriod.getDate(),
+    );
+    const diff = calendarDayDiff(today, lp);
     const positive = ((diff % cycleLengthDays) + cycleLengthDays) % cycleLengthDays;
     cycleDay = positive + 1;
-    nextPeriodDate = new Date(lp);
     const cyclesPassed = Math.floor(diff / cycleLengthDays) + 1;
-    nextPeriodDate.setDate(lp.getDate() + cyclesPassed * cycleLengthDays);
+    nextPeriodDate = new Date(
+      lp.getFullYear(),
+      lp.getMonth(),
+      lp.getDate() + cyclesPassed * cycleLengthDays,
+    );
   }
   return {
     ...base,

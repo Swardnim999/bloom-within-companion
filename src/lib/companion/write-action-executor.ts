@@ -33,6 +33,7 @@ import {
 } from "@/lib/daily-log-store";
 import { readProfile, saveProfile, derive } from "@/lib/profile-store";
 import { kindFor } from "@/lib/cycle";
+import { isSameCalendarDate } from "@/lib/cycle-day-sheet";
 
 /* ─── 1. Execution Lock (Single-Flight Guard) ───────────────────────────── */
 
@@ -195,12 +196,21 @@ export async function executeCompanionWriteAction(
 
       case "log_period_end": {
         const dateKey = dailyLogTodayKey(today);
+        const currentProfile = readProfile();
+
+        if (isSameCalendarDate(today, currentProfile.lastPeriod)) {
+          return {
+            action: "log_period_end",
+            status: "error",
+            error:
+              "Today is your current cycle start date, so I can't mark it as not on your period. Keep this start date or update your cycle start date in Cycle or Profile first.",
+          };
+        }
 
         // 1. Clear onPeriod flag in daily log store (emits emitPeriodEnded naturally)
         setOnPeriodFor(dateKey, false);
 
         // 2. Canonical cycle engine derivation: do NOT hard-code phase: "follicular"!
-        const currentProfile = readProfile();
         let derivedPhase: string | null = null;
         let derivedCycleDay: number | null = null;
         if (currentProfile.lastPeriod) {

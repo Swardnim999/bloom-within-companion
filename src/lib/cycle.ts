@@ -2,7 +2,13 @@
 // All screens (Dashboard, Cycle, Calendar day sheet, Journal cycle context,
 // hero cards, next-period predictions, fertile window) derive from here.
 
-import type { DerivedProfile } from "@/lib/profile-store";
+import {
+  calendarDayDiff,
+  CYCLE_DEFAULT,
+  type DerivedProfile,
+} from "@/lib/profile-store";
+
+export { calendarDayDiff };
 
 export type DayKind =
   | "period"
@@ -18,29 +24,31 @@ export type DayKind =
 const FERTILE_OFFSETS = [-4, -3, -2, 1, 2] as const;
 
 function startOfDay(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 /** Local calendar date for cycle day 1 of the current cycle. */
-export function currentPeriodStart(profile: DerivedProfile): Date | null {
+export function currentPeriodStart(
+  profile: DerivedProfile,
+  referenceDate: Date = new Date(),
+): Date | null {
   if (!profile.lastPeriod) return null;
-  const today = startOfDay(new Date());
-  const d = new Date(today);
-  d.setDate(today.getDate() - (profile.cycleDay - 1));
-  return startOfDay(d);
+  const today = startOfDay(referenceDate);
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() - (profile.cycleDay - 1));
 }
 
-/** Days from cycle-day-1 anchor to the given date (can be negative). */
+/** Days from cycle-day-1 anchor to the given calendar date (can be negative). */
 function diffFromAnchor(date: Date, anchor: Date): number {
-  const d = startOfDay(date);
-  return Math.floor((d.getTime() - anchor.getTime()) / 86400000);
+  return calendarDayDiff(date, anchor);
 }
 
 /** Cycle day (1..cycleLengthDays) for any date. Returns null without lastPeriod. */
-export function cycleDayFor(date: Date, profile: DerivedProfile): number | null {
-  const anchor = currentPeriodStart(profile);
+export function cycleDayFor(
+  date: Date,
+  profile: DerivedProfile,
+  referenceDate: Date = new Date(),
+): number | null {
+  const anchor = currentPeriodStart(profile, referenceDate);
   if (!anchor) return null;
   const diff = diffFromAnchor(date, anchor);
   const pos =
@@ -48,26 +56,38 @@ export function cycleDayFor(date: Date, profile: DerivedProfile): number | null 
   return pos + 1;
 }
 
-/** Kind of day for the calendar / hero. */
-export function kindFor(date: Date, profile: DerivedProfile): DayKind {
-  const anchor = currentPeriodStart(profile);
+/** Kind of day for the calendar / hero (estimated cycle model). */
+export function kindFor(
+  date: Date,
+  profile: DerivedProfile,
+  referenceDate: Date = new Date(),
+): DayKind {
+  const anchor = currentPeriodStart(profile, referenceDate);
   if (!anchor) return "none";
   const { cycleLengthDays, periodLengthDays } = profile;
   const diff = diffFromAnchor(date, anchor);
+  const isBeforeRecordedLastPeriod = Boolean(
+    profile.lastPeriod && calendarDayDiff(date, startOfDay(profile.lastPeriod)) < 0,
+  );
   const pos = ((diff % cycleLengthDays) + cycleLengthDays) % cycleLengthDays;
   if (pos < periodLengthDays) {
-    // Actual period only for the current cycle; other cycles are predictions.
-    return diff >= 0 && diff < cycleLengthDays ? "period" : "predicted";
+    // Only project future cycles as "predicted"; never paint past dates prior to the recorded anchor as predicted.
+    if (diff < 0 || isBeforeRecordedLastPeriod) return "none";
+    return diff < cycleLengthDays ? "period" : "predicted";
   }
   const ovulationOffset = cycleLengthDays - 14;
   if (pos === ovulationOffset) return "ovulation";
   if (FERTILE_OFFSETS.some((o) => ovulationOffset + o === pos)) return "fertile";
-  if (pos <= 13) return "follicular";
+  if (pos < ovulationOffset) return "follicular";
   return "luteal";
 }
 
 /** Human-readable phase label — same wording everywhere. */
-export function phaseLabel(kind: DayKind, cycleDay: number | null): string {
+export function phaseLabel(
+  kind: DayKind,
+  cycleDay: number | null,
+  cycleLengthDays: number = CYCLE_DEFAULT,
+): string {
   switch (kind) {
     case "period":
       return "Menstrual phase";
@@ -81,10 +101,12 @@ export function phaseLabel(kind: DayKind, cycleDay: number | null): string {
       return "Follicular phase";
     case "luteal":
       return "Luteal phase";
-    default:
+    default: {
       if (cycleDay == null) return "—";
-      if (cycleDay <= 13) return "Follicular phase";
+      const ovulationDay = Math.max(1, cycleLengthDays - 14 + 1);
+      if (cycleDay < ovulationDay) return "Follicular phase";
       return "Luteal phase";
+    }
   }
 }
 
@@ -96,26 +118,29 @@ export function periodStatusFor(kind: DayKind): string {
     case "predicted":
       return "Predicted period";
     case "ovulation":
-      return "Ovulating today";
+      return "Estimated ovulation";
     case "fertile":
-      return "High fertility";
+      return "Estimated fertile window";
     default:
       return "No bleeding";
   }
 }
 
 /** Hero card copy for today — respects "On your period" during period days. */
-export function heroFor(profile: DerivedProfile): {
+export function heroFor(
+  profile: DerivedProfile,
+  referenceDate: Date = new Date(),
+): {
   kind: DayKind;
   cycleDay: number | null;
   label: string;
   title: string;
   subtitle: string;
 } {
-  const today = new Date();
-  const cd = cycleDayFor(today, profile);
-  const kind = kindFor(today, profile);
-  const label = phaseLabel(kind, cd);
+  const today = startOfDay(referenceDate);
+  const cd = cycleDayFor(today, profile, today);
+  const kind = kindFor(today, profile, today);
+  const label = phaseLabel(kind, cd, profile.cycleLengthDays);
   let title = "Your cycle awaits";
   let subtitle = "Add your last period to begin.";
   switch (kind) {
@@ -128,12 +153,12 @@ export function heroFor(profile: DerivedProfile): {
       subtitle = "Slow down and prepare a soft landing.";
       break;
     case "ovulation":
-      title = "You are at your most radiant.";
-      subtitle = "Energy peaks today — shine gently.";
+      title = "Estimated ovulation day.";
+      subtitle = "Estimated peak energy — shine gently.";
       break;
     case "fertile":
-      title = "You are in your fertile window.";
-      subtitle = "Energy is rising — be kind to yourself.";
+      title = "Estimated fertile window.";
+      subtitle = "Estimated rising energy — be kind to yourself.";
       break;
     case "follicular":
       title = "A fresh chapter is unfolding.";
@@ -150,14 +175,23 @@ export function heroFor(profile: DerivedProfile): {
 }
 
 /** Fertile window range (start & end dates) for the current cycle. */
-export function fertileWindow(profile: DerivedProfile): { start: Date; end: Date } | null {
-  const anchor = currentPeriodStart(profile);
+export function fertileWindow(
+  profile: DerivedProfile,
+  referenceDate: Date = new Date(),
+): { start: Date; end: Date } | null {
+  const anchor = currentPeriodStart(profile, referenceDate);
   if (!anchor) return null;
   const ovulationOffset = profile.cycleLengthDays - 14;
-  const start = new Date(anchor);
-  start.setDate(anchor.getDate() + ovulationOffset - 4);
-  const end = new Date(anchor);
-  end.setDate(anchor.getDate() + ovulationOffset + 2);
+  const start = new Date(
+    anchor.getFullYear(),
+    anchor.getMonth(),
+    anchor.getDate() + ovulationOffset - 4,
+  );
+  const end = new Date(
+    anchor.getFullYear(),
+    anchor.getMonth(),
+    anchor.getDate() + ovulationOffset + 2,
+  );
   return { start, end };
 }
 
@@ -165,11 +199,12 @@ export function fertileWindow(profile: DerivedProfile): { start: Date; end: Date
 export function cycleInfoAt(
   ts: number,
   profile: DerivedProfile,
+  referenceDate: Date = new Date(),
 ): { day: number; phase: string } | null {
   if (!profile.lastPeriod) return null;
   const date = new Date(ts);
-  const day = cycleDayFor(date, profile);
+  const day = cycleDayFor(date, profile, referenceDate);
   if (day == null) return null;
-  const kind = kindFor(date, profile);
-  return { day, phase: phaseLabel(kind, day) };
+  const kind = kindFor(date, profile, referenceDate);
+  return { day, phase: phaseLabel(kind, day, profile.cycleLengthDays) };
 }

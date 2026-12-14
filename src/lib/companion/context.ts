@@ -427,20 +427,35 @@ export function buildCompanionContext(sources: RawCompanionSources = {}): Compan
       },
     };
   } else {
-    const derived: DerivedProfile = isDerivedProfile(rawProfile) ? rawProfile : derive(rawProfile);
+    const recomputed = isDerivedProfile(rawProfile)
+      ? derive(
+          {
+            ...rawProfile,
+            cycleLength: rawProfile.cycleLength ?? String(rawProfile.cycleLengthDays),
+          },
+          today,
+        )
+      : derive(rawProfile, today);
+    const derived: DerivedProfile =
+      isDerivedProfile(rawProfile) && !rawProfile.periodLength
+        ? { ...recomputed, periodLengthDays: rawProfile.periodLengthDays }
+        : recomputed;
 
-    const cd = cycleDayFor(today, derived);
-    const kind = kindFor(today, derived);
-    const label = phaseLabel(kind, cd);
+    const cd = cycleDayFor(today, derived, today);
+    const kind = kindFor(today, derived, today);
+    const label = phaseLabel(kind, cd, derived.cycleLengthDays);
     const status = periodStatusFor(kind);
-    const hero = heroFor(derived);
-    const fw = fertileWindow(derived);
-    const anchor = currentPeriodStart(derived);
+    const hero = heroFor(derived, today);
+    const fw = fertileWindow(derived, today);
+    const anchor = currentPeriodStart(derived, today);
     const ovulationOffset = derived.cycleLengthDays - 14;
     let ovulationDate: string | null = null;
     if (anchor) {
-      const ovDate = new Date(anchor);
-      ovDate.setDate(anchor.getDate() + ovulationOffset);
+      const ovDate = new Date(
+        anchor.getFullYear(),
+        anchor.getMonth(),
+        anchor.getDate() + ovulationOffset,
+      );
       ovulationDate = ovDate.toLocaleDateString("en-US", { month: "long", day: "numeric" });
     }
 

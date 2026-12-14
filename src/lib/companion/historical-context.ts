@@ -558,10 +558,22 @@ export function deriveHistoricalContext(
   let cycleContext: CompanionHistoricalContext["cycle"] = null;
   const rawProfile = options.profile ?? null;
   if (rawProfile?.lastPeriod) {
-    const derived: DerivedProfile = isDerivedProfile(rawProfile) ? rawProfile : derive(rawProfile);
-    const cd = cycleDayFor(today, derived);
-    const kind: DayKind = kindFor(today, derived);
-    const label = phaseLabel(kind, cd);
+    const recomputed = isDerivedProfile(rawProfile)
+      ? derive(
+          {
+            ...rawProfile,
+            cycleLength: rawProfile.cycleLength ?? String(rawProfile.cycleLengthDays),
+          },
+          today,
+        )
+      : derive(rawProfile, today);
+    const derived: DerivedProfile =
+      isDerivedProfile(rawProfile) && !rawProfile.periodLength
+        ? { ...recomputed, periodLengthDays: rawProfile.periodLengthDays }
+        : recomputed;
+    const cd = cycleDayFor(today, derived, today);
+    const kind: DayKind = kindFor(today, derived, today);
+    const label = phaseLabel(kind, cd, derived.cycleLengthDays);
 
     // Count period days in window from onPeriod flags or period phase
     let recentPeriodDaysCount = 0;
@@ -571,7 +583,7 @@ export function deriveHistoricalContext(
       }
     }
 
-    const anchor = currentPeriodStart(derived);
+    const anchor = currentPeriodStart(derived, today);
     const anchorISO = anchor ? formatDateToISO(anchor) : null;
     let currentCyclePeriodDaysCount = 0;
     let currentCycleDaysLogged = 0;

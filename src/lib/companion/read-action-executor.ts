@@ -791,64 +791,64 @@ function readMoveRecommendations(
 
 export type ReadActionExecutionResult =
   | {
-      action: "get_today_summary";
-      status: "success";
-      data: TodaySummaryReadData;
-      message?: string;
-    }
+    action: "get_today_summary";
+    status: "success";
+    data: TodaySummaryReadData;
+    message?: string;
+  }
   | {
-      action: "get_cycle_phase";
-      status: "success";
-      data: CyclePhaseReadData;
-      message?: string;
-    }
+    action: "get_cycle_phase";
+    status: "success";
+    data: CyclePhaseReadData;
+    message?: string;
+  }
   | {
-      action: "get_hydration_status";
-      status: "success";
-      data: HydrationStatusReadData;
-      message?: string;
-    }
+    action: "get_hydration_status";
+    status: "success";
+    data: HydrationStatusReadData;
+    message?: string;
+  }
   | {
-      action: "get_cycle_predictions";
-      status: "success";
-      data: CyclePredictionsReadData;
-      message?: string;
-    }
+    action: "get_cycle_predictions";
+    status: "success";
+    data: CyclePredictionsReadData;
+    message?: string;
+  }
   | {
-      action: "get_recent_patterns";
-      status: "success";
-      data: RecentPatternsReadData;
-      message?: string;
-    }
+    action: "get_recent_patterns";
+    status: "success";
+    data: RecentPatternsReadData;
+    message?: string;
+  }
   | {
-      action: "get_phase_patterns";
-      status: "success";
-      data: PhasePatternsReadData;
-      message?: string;
-    }
+    action: "get_phase_patterns";
+    status: "success";
+    data: PhasePatternsReadData;
+    message?: string;
+  }
   | {
-      action: "get_cycle_history";
-      status: "success";
-      data: CycleHistoryReadData;
-      message?: string;
-    }
+    action: "get_cycle_history";
+    status: "success";
+    data: CycleHistoryReadData;
+    message?: string;
+  }
   | {
-      action: "get_wellness_summary";
-      status: "success";
-      data: WellnessSummaryReadData;
-      message?: string;
-    }
+    action: "get_wellness_summary";
+    status: "success";
+    data: WellnessSummaryReadData;
+    message?: string;
+  }
   | {
-      action: "get_move_recommendations";
-      status: "success";
-      data: MoveRecommendationsReadData;
-      message?: string;
-    }
+    action: "get_move_recommendations";
+    status: "success";
+    data: MoveRecommendationsReadData;
+    message?: string;
+  }
   | {
-      action: CompanionReadAction;
-      status: "error";
-      error: string;
-    };
+    action: CompanionReadAction;
+    status: "error";
+    error: string;
+  };
 
 /* ─── 3. Closed Action Executor ────────────────────────────────────────── */
 
@@ -986,10 +986,10 @@ export function formatReadActionResponse(
         return `You're on Day ${cycle.cycleDay} of your cycle, in your menstrual phase. 🌸`;
       }
       if (cycle.phase === "ovulation") {
-        return `You're on Day ${cycle.cycleDay} of your cycle, ovulating today. 🌸`;
+        return `You're on Day ${cycle.cycleDay} of your cycle (estimated ovulation day). 🌸`;
       }
       if (cycle.phase === "fertile") {
-        return `You're on Day ${cycle.cycleDay} of your cycle, in your fertile window. 🌸`;
+        return `You're on Day ${cycle.cycleDay} of your cycle (estimated fertile window). 🌸`;
       }
       if (cycle.phase === "follicular") {
         return `You're on Day ${cycle.cycleDay} of your cycle, in your follicular phase. 🌸`;

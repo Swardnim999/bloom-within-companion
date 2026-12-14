@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -45,12 +45,18 @@ const HomeDashboard = resolveRouteComponent(DashboardRoute);
 const CycleScreen = resolveRouteComponent(CycleRoute);
 const JournalScreen = resolveRouteComponent(JournalRoute);
 
+const DETERMINISTIC_REFERENCE_DATE = new Date(2026, 11, 14, 10, 0, 0);
+
+const decodeHtmlEntities = (text: string): string =>
+  text.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
 describe("Bloom in Motion Phase 6 — Affirmation Reveal", () => {
   let storage: Record<string, string> = {};
   let dispatchedEvents: Array<{ type: string; detail?: unknown }> = [];
   let origWindow: typeof globalThis.window;
 
   beforeEach(() => {
+    setSystemTime(DETERMINISTIC_REFERENCE_DATE);
     storage = {};
     dispatchedEvents = [];
     origWindow = globalThis.window;
@@ -87,6 +93,7 @@ describe("Bloom in Motion Phase 6 — Affirmation Reveal", () => {
   });
 
   afterEach(() => {
+    setSystemTime();
     setCachedUserId(null);
     globalThis.window = origWindow;
   });
@@ -108,8 +115,9 @@ describe("Bloom in Motion Phase 6 — Affirmation Reveal", () => {
 
       for (const [Comp, surfaceMarker, expectedCopy] of screens) {
         const html = renderToStaticMarkup(React.createElement(Comp));
+        const decodedHtml = decodeHtmlEntities(html);
         expect(html).toContain(surfaceMarker);
-        expect(html).toContain(expectedCopy);
+        expect(decodedHtml).toContain(expectedCopy);
         expect(html).toContain('aria-label="Another affirmation"');
         expect(html).toContain('data-affirmation-quote="resting"');
         expect(html).toContain('data-affirmation-refresh-icon="idle"');

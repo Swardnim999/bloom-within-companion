@@ -15,6 +15,7 @@ export type Database = {
           mood: string | null;
           notes: string;
           on_period: boolean;
+          period_status: boolean | null;
           symptoms: string[];
           updated_at: string;
           user_id: string;
@@ -26,6 +27,7 @@ export type Database = {
           mood?: string | null;
           notes?: string;
           on_period?: boolean;
+          period_status?: boolean | null;
           symptoms?: string[];
           updated_at?: string;
           user_id: string;
@@ -37,6 +39,7 @@ export type Database = {
           mood?: string | null;
           notes?: string;
           on_period?: boolean;
+          period_status?: boolean | null;
           symptoms?: string[];
           updated_at?: string;
           user_id?: string;

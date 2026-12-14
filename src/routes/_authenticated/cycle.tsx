@@ -17,6 +17,7 @@ import {
   EMOTIONAL_PULSE_TIMING,
   ORGANIC_EASE,
   organicFadeUp,
+  useBloomReducedMotion,
 } from "@/lib/motion/bloom-motion";
 import { CompanionEntryButton } from "@/components/companion-entry-button";
 import { AnimatePresence, motion } from "motion/react";
@@ -44,13 +45,13 @@ import {
   NotebookPen,
   Check,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { useTodayMood, setMoodFor, labelToMood, moodToLabel, todayKey } from "@/lib/mood-store";
-import { useTodaySymptoms, setSymptomsFor, getSymptomsFor } from "@/lib/symptoms-store";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTodayMood, setMoodFor, labelToMood, todayKey } from "@/lib/mood-store";
+import { useTodaySymptoms, setSymptomsFor } from "@/lib/symptoms-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
-import { useProfile, saveProfile, readProfile } from "@/lib/profile-store";
+import { useProfile } from "@/lib/profile-store";
 import {
+  calendarDayDiff,
   kindFor as sharedKindFor,
   cycleDayFor as sharedCycleDayFor,
   phaseLabel as sharedPhaseLabel,
@@ -58,19 +59,33 @@ import {
   fertileWindow as sharedFertileWindow,
   type DayKind as SharedDayKind,
 } from "@/lib/cycle";
+import {
+  applyPeriodToggleToDraft,
+  applyStoreUpdateToDayDraft,
+  categorizePeriodDate,
+  evaluatePeriodToggleForDay,
+  isCycleStartCorrectionCandidate,
+  isSameCalendarDate,
+  resolveCalendarDayCellState,
+  resolveInitialDayDraft,
+  runPeriodStartConfirmation,
+  saveDaySheetCheckIn,
+  scanCycleStartOverrides,
+  type CalendarPeriodSource,
+  type CycleStartOverrideScan,
+  type DayDraft,
+  type DayDraftStoreSource,
+  type ResolveDayDraftParams,
+} from "@/lib/cycle-day-sheet";
 import { useAffirmation, resolveCycleAffirmationCategory } from "@/lib/affirmations";
 import { buildGentleForTodayCards, type GentleCardRoute } from "@/lib/gentle-for-today";
 import { useCompletedMoveSessions } from "@/lib/move";
 import { getCachedUserId } from "@/lib/session";
 import {
-  getNotesFor,
-  setNotesFor,
-  getOnPeriodFor,
-  setOnPeriodFor,
-  syncDailyLog,
+  getRecordedOnPeriodFor,
   fetchDailyLogsForMonth,
+  todayKey as dailyDateKey,
 } from "@/lib/daily-log-store";
-import { getMoodFor } from "@/lib/mood-store";
 import { setCompanionHandoff } from "@/lib/companion/ambient-handoff";
 
 export const Route = createFileRoute("/_authenticated/cycle")({
@@ -94,25 +109,9 @@ const fadeUp = organicFadeUp;
 
 type DayKind = SharedDayKind;
 
-type DayDraft = {
-  mood: string;
-  symptoms: string[];
-  note: string;
-  onPeriod: boolean;
-};
-
-function loadDayFromCache(dateKey: string): DayDraft | null {
-  if (typeof window === "undefined") return null;
-  const mood = getMoodFor(dateKey);
-  const symptoms = getSymptomsFor(dateKey);
-  const note = getNotesFor(dateKey);
-  const onPeriod = getOnPeriodFor(dateKey);
-  if (!mood && symptoms.length === 0 && !note && !onPeriod) return null;
-  return { mood: moodToLabel(mood) || "", symptoms, note, onPeriod };
-}
-
 function CycleScreen() {
   const { hasPersistentNav, hasAmbientBackdrop } = useAuthenticatedNav();
+  const prefersReducedMotion = useBloomReducedMotion();
   const navigate = useNavigate();
   const [mood, setMood] = useTodayMood();
   const cycleMoodPulse = useMoodSelectionPulse(mood, todayKey());
@@ -122,29 +121,34 @@ function CycleScreen() {
   const [draft, setDraft] = useState<DayDraft | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  // Bump to re-read per-day cache after hydration / external changes.
-  const [cacheTick, setCacheTick] = useState(0);
+  const [confirmingPeriod, setConfirmingPeriod] = useState(false);
+  // Triggers calendar cell indicator refresh when period status changes without reinitializing Day Sheet draft.
+  const [, setPeriodTick] = useState(0);
+  const confirmingPeriodRef = useRef(false);
+  const dirtyFieldsRef = useRef<{ note: boolean; onPeriod: boolean }>({
+    note: false,
+    onPeriod: false,
+  });
+  const activeDraftIdentityRef = useRef<string | null>(null);
   // Pending "Start Period" confirmation for the currently-selected day.
   const [pendingPeriod, setPendingPeriod] = useState<{
+    dateKey: string;
     kind: "today" | "earlier" | "later" | "historical";
     selectedDate: Date;
     predictedDate: Date | null;
+    wasExcludedOverride: boolean;
+    intention: "correct" | "new_cycle";
+    hasExistingCycleStart: boolean;
+    existingCycleStartDate: Date | null;
+    scan: CycleStartOverrideScan;
+    clearPreviousStartRecord: boolean;
+    selectedOverrideKeysToClear: string[];
   } | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const bump = () => setCacheTick((t) => t + 1);
-    window.addEventListener("bloom-mood-change", bump);
-    window.addEventListener("bloom-symptoms-change", bump);
-    window.addEventListener("bloom-notes-change", bump);
-    window.addEventListener("bloom-period-change", bump);
-    return () => {
-      window.removeEventListener("bloom-mood-change", bump);
-      window.removeEventListener("bloom-symptoms-change", bump);
-      window.removeEventListener("bloom-notes-change", bump);
-      window.removeEventListener("bloom-period-change", bump);
-    };
-  }, []);
+  const [cycleStartConflict, setCycleStartConflict] = useState<{
+    attemptedAction: "not_today" | "use_estimate";
+    date: Date;
+  } | null>(null);
+  const [chooseNewStartNotice, setChooseNewStartNotice] = useState(false);
 
   // Cycle config derived from the onboarding profile
   const cycleDay = profile.cycleDay;
@@ -162,6 +166,23 @@ function CycleScreen() {
   const modalContextKey =
     selectedDate !== null ? `${viewYear}-${viewMonth + 1}-${selectedDate}` : "closed";
   const modalMoodPulse = useMoodSelectionPulse(modalMoodKey, modalContextKey);
+
+  // Keep calendar indicators synchronized immediately when period status changes.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPeriodChange = () => setPeriodTick((t) => t + 1);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === "bloom.onPeriod.byDay.v1") {
+        setPeriodTick((t) => t + 1);
+      }
+    };
+    window.addEventListener("bloom-period-change", onPeriodChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("bloom-period-change", onPeriodChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   // On-demand hydration for the visible calendar month (safe deduplication in store)
   useEffect(() => {
@@ -212,9 +233,14 @@ function CycleScreen() {
   const fertileLabel = useMemo(() => {
     if (!fertile) return "—";
     const t = new Date();
-    t.setHours(0, 0, 0, 0);
     // Never show "Now" while the user is on their menstrual period.
-    if (hero.kind !== "period" && t >= fertile.start && t <= fertile.end) return "Now";
+    if (
+      hero.kind !== "period" &&
+      calendarDayDiff(t, fertile.start) >= 0 &&
+      calendarDayDiff(t, fertile.end) <= 0
+    ) {
+      return "Now";
+    }
     const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     return `${fmt(fertile.start)} – ${fmt(fertile.end)}`;
   }, [fertile?.start.getTime(), fertile?.end.getTime(), hero.kind]);
@@ -250,8 +276,13 @@ function CycleScreen() {
     const kind = getKind(selectedDate);
     const cd = getCycleDayFor(selectedDate);
     const dateObj = new Date(viewYear, viewMonth, selectedDate);
-    return { kind, cycleDay: cd, dateObj, phaseLabel: sharedPhaseLabel(kind, cd) };
-  }, [selectedDate, viewYear, viewMonth]);
+    return {
+      kind,
+      cycleDay: cd,
+      dateObj,
+      phaseLabel: sharedPhaseLabel(kind, cd, cycleLength),
+    };
+  }, [selectedDate, viewYear, viewMonth, profile]);
 
   // Is the selected date in the future (strictly after today)?
   const isFutureSelected = useMemo(() => {
@@ -262,156 +293,259 @@ function CycleScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate, viewYear, viewMonth]);
 
-  // Initialize draft when a date is selected
+  // Initialize draft when opening/switching a calendar date or user, and listen to targeted cache updates without clobbering unsaved notes or explicit onPeriod=false.
   useEffect(() => {
     if (selectedDate === null || !selectedDetail) {
+      activeDraftIdentityRef.current = null;
+      dirtyFieldsRef.current = { note: false, onPeriod: false };
       setDraft(null);
       setSaved(false);
+      setPendingPeriod(null);
+      setCycleStartConflict(null);
       return;
     }
     const key = dateKey(selectedDate);
-    const cached = loadDayFromCache(key);
+    const identity = `${cachedUserId ?? "anon"}:${key}`;
     const isToday = isViewingCurrentMonth && selectedDate === todayDate;
-    const sharedLabel = isToday && mood ? moodToLabel(mood) : null;
-    // Never seed with placeholder mood/symptoms/notes. Past dates use their
-    // saved log (cached) or start empty; future dates always start empty.
-    const empty: DayDraft = {
-      mood: "",
-      symptoms: [],
-      note: "",
-      onPeriod: selectedDetail.kind === "period",
+    const params: ResolveDayDraftParams = {
+      dateKey: key,
+      calculatedKind: selectedDetail.kind,
+      isFuture: isFutureSelected,
+      isToday,
+      todayMood: mood,
+      todaySymptoms,
     };
-    const base = isFutureSelected ? empty : (cached ?? empty);
-    // Period toggle always initializes from the shared cycle calculation so
-    // opening any day reflects the current engine (user can still toggle it).
-    let next: DayDraft = {
-      ...base,
-      onPeriod: Boolean(base.onPeriod || selectedDetail.kind === "period"),
+
+    if (activeDraftIdentityRef.current !== identity) {
+      activeDraftIdentityRef.current = identity;
+      dirtyFieldsRef.current = { note: false, onPeriod: false };
+      setPendingPeriod(null);
+      setCycleStartConflict(null);
+      setDraft(resolveInitialDayDraft(params));
+      setSaved(false);
+    }
+
+    if (typeof window === "undefined") return;
+
+    const handleStoreUpdate = (source: DayDraftStoreSource, eventDateKey?: string) => {
+      if (eventDateKey && eventDateKey !== key && eventDateKey !== "*") return;
+      if (eventDateKey === "*" && source === "notes") {
+        // Explicit account/local clear wipes local caches when signed out; preserve only intentional active unsaved typing.
+      }
+      setDraft((prev) => {
+        if (!prev || prev.dateKey !== key) return prev;
+        return applyStoreUpdateToDayDraft(prev, {
+          ...params,
+          source,
+          dirtyFields: dirtyFieldsRef.current,
+        });
+      });
     };
-    if (!isFutureSelected && sharedLabel) next = { ...next, mood: sharedLabel };
-    if (isToday) next = { ...next, symptoms: todaySymptoms };
-    setDraft(next);
-    setSaved(false);
+
+    const onMood = (e: Event) =>
+      handleStoreUpdate("mood", (e as CustomEvent<{ dateKey?: string }>).detail?.dateKey);
+    const onSymptoms = (e: Event) =>
+      handleStoreUpdate("symptoms", (e as CustomEvent<{ dateKey?: string }>).detail?.dateKey);
+    const onNotes = (e: Event) =>
+      handleStoreUpdate("notes", (e as CustomEvent<{ dateKey?: string }>).detail?.dateKey);
+    const onPeriod = (e: Event) =>
+      handleStoreUpdate("period", (e as CustomEvent<{ dateKey?: string }>).detail?.dateKey);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key?.startsWith("bloom.")) {
+        handleStoreUpdate("storage");
+      }
+    };
+
+    window.addEventListener("bloom-mood-change", onMood);
+    window.addEventListener("bloom-symptoms-change", onSymptoms);
+    window.addEventListener("bloom-notes-change", onNotes);
+    window.addEventListener("bloom-period-change", onPeriod);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("bloom-mood-change", onMood);
+      window.removeEventListener("bloom-symptoms-change", onSymptoms);
+      window.removeEventListener("bloom-notes-change", onNotes);
+      window.removeEventListener("bloom-period-change", onPeriod);
+      window.removeEventListener("storage", onStorage);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate, cacheTick, isFutureSelected]);
+  }, [selectedDate, viewYear, viewMonth, isFutureSelected, cachedUserId]);
 
   // Live-sync: when editing today's sheet, propagate mood changes to shared store
   useEffect(() => {
     if (selectedDate === null || !draft) return;
     if (!isViewingCurrentMonth || selectedDate !== todayDate) return;
+    if (draft.dateKey !== dateKey(selectedDate)) return;
     const key = labelToMood(draft.mood);
     if (key !== mood) setMoodFor(todayKey(), key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.mood, selectedDate]);
+  }, [draft?.mood, draft?.dateKey, selectedDate]);
 
   // Live-sync: when editing today's sheet, propagate symptom changes to shared store
   useEffect(() => {
     if (selectedDate === null || !draft) return;
     if (!isViewingCurrentMonth || selectedDate !== todayDate) return;
+    if (draft.dateKey !== dateKey(selectedDate)) return;
     const a = draft.symptoms;
     const b = todaySymptoms;
     const same = a.length === b.length && a.every((x) => b.includes(x));
     if (!same) setSymptomsFor(todayKey(), a);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.symptoms, selectedDate]);
+  }, [draft?.symptoms, draft?.dateKey, selectedDate]);
 
   const handleSave = async () => {
     if (selectedDate === null || !draft || saving) return;
-    setSaving(true);
     const key = dateKey(selectedDate);
-    const moodKey = labelToMood(draft.mood);
-    // Persist all three facets — write locally first for snappy UI, then
-    // a single upsert syncs the row to Supabase so a future login restores it.
-    setMoodFor(key, moodKey, false);
-    setSymptomsFor(key, draft.symptoms, false);
-    setNotesFor(key, draft.note, false);
-    setOnPeriodFor(key, draft.onPeriod, false);
-    const result = await syncDailyLog(
-      key,
-      {
-        mood: moodKey,
-        symptoms: draft.symptoms,
-        notes: draft.note,
-        on_period: draft.onPeriod,
-      },
-      "check-in",
-    );
+    if (draft.dateKey !== key) return;
+    setSaving(true);
+    const result = await saveDaySheetCheckIn(draft);
     setSaving(false);
     // Only confirm and close once the backend has accepted the write.
     if (!result.ok) return;
+    dirtyFieldsRef.current = { note: false, onPeriod: false };
     setSaved(true);
     setTimeout(() => setSelectedDate(null), 900);
   };
 
   /* ─── Start-Period confirmation flow ───────────────────────────────── */
 
-  const startOfDayMs = (d: Date) => {
-    const x = new Date(d);
-    x.setHours(0, 0, 0, 0);
-    return x.getTime();
-  };
-
-  const categorizePeriodDate = (selected: Date): "today" | "earlier" | "later" | "historical" => {
-    const s = startOfDayMs(selected);
-    const t = startOfDayMs(new Date());
-    const yesterday = t - 86400000;
-    if (s === t || s === yesterday) return "today";
-    if (s < yesterday) return "historical";
-    const predicted = profile.nextPeriodDate ? startOfDayMs(profile.nextPeriodDate) : t;
-    return s < predicted ? "earlier" : "later";
-  };
-
   const requestPeriodConfirm = () => {
     if (selectedDate === null) return;
+    const key = dateKey(selectedDate);
     const dateObj = new Date(viewYear, viewMonth, selectedDate);
+    const prevStart = profile.lastPeriod;
+    const hasExistingCycleStart = Boolean(
+      prevStart && !isSameCalendarDate(prevStart, dateObj),
+    );
+    const scan = scanCycleStartOverrides({
+      targetDate: dateObj,
+      periodLengthDays: periodLength,
+      previousLastPeriod: prevStart,
+    });
+    const suggestedCorrection = isCycleStartCorrectionCandidate(
+      prevStart,
+      dateObj,
+      cycleLength,
+      chooseNewStartNotice,
+    );
+    const intention: "correct" | "new_cycle" = suggestedCorrection ? "correct" : "new_cycle";
     setPendingPeriod({
-      kind: categorizePeriodDate(dateObj),
+      dateKey: key,
+      kind: categorizePeriodDate(dateObj, profile.lastPeriod ? profile.nextPeriodDate : null),
       selectedDate: dateObj,
       predictedDate: profile.lastPeriod ? profile.nextPeriodDate : null,
+      wasExcludedOverride: draft?.dateKey === key && draft.recordedOnPeriod === false,
+      intention,
+      hasExistingCycleStart,
+      existingCycleStartDate: hasExistingCycleStart ? (prevStart ?? null) : null,
+      scan,
+      clearPreviousStartRecord: Boolean(scan.previousStartKey && intention === "correct"),
+      // Never preselect deletion of independent bleeding or explicit negative overrides
+      selectedOverrideKeysToClear: [],
     });
   };
 
   const confirmPeriodStart = async () => {
-    if (!pendingPeriod || selectedDate === null || !draft) return;
-    const key = dateKey(selectedDate);
-    // Capture previous state for undo.
-    const prev = readProfile();
-    const prevOn = getOnPeriodFor(key);
-    const prevLastPeriod = prev.lastPeriod;
-    // Apply: mark day + move the cycle anchor to the selected date.
-    setDraft({ ...draft, onPeriod: true });
-    setOnPeriodFor(key, true);
-    const result = await saveProfile({ ...prev, lastPeriod: pendingPeriod.selectedDate });
-    setPendingPeriod(null);
-    setSelectedDate(null);
-    if (!result.ok) return;
-    toast.success("Cycle updated successfully.", {
-      duration: 6000,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          setOnPeriodFor(key, prevOn);
-          void saveProfile({ ...readProfile(), lastPeriod: prevLastPeriod });
-          setDraft((d) => (d ? { ...d, onPeriod: prevOn } : d));
-        },
+    if (!pendingPeriod || selectedDate === null || !draft || draft.dateKey !== pendingPeriod.dateKey) {
+      return;
+    }
+    const clearPrevKey =
+      pendingPeriod.intention === "correct" && pendingPeriod.clearPreviousStartRecord
+        ? pendingPeriod.scan.previousStartKey
+        : null;
+    const isIntentionalNewCycleToday =
+      pendingPeriod.intention === "new_cycle" &&
+      isSameCalendarDate(pendingPeriod.selectedDate, today);
+
+    await runPeriodStartConfirmation({
+      dateKey: pendingPeriod.dateKey,
+      targetDate: pendingPeriod.selectedDate,
+      clearPreviousStartKey: clearPrevKey,
+      keysToClear: pendingPeriod.selectedOverrideKeysToClear,
+      emitAmbient: isIntentionalNewCycleToday,
+      inFlightRef: confirmingPeriodRef,
+      onConfirmingChange: setConfirmingPeriod,
+      onApplySuccessState: (confirmedKey) => {
+        dirtyFieldsRef.current.onPeriod = true;
+        setDraft((prevDraft) =>
+          prevDraft && prevDraft.dateKey === confirmedKey
+            ? { ...prevDraft, onPeriod: true, recordedOnPeriod: true }
+            : prevDraft,
+        );
+        setChooseNewStartNotice(false);
+        setPendingPeriod(null);
+        setSelectedDate(null);
+      },
+      onUndoDraftState: (
+        undoneKey,
+        prevRecordedOnPeriod,
+        restoredPreviousStart,
+        restoredSnapshots,
+      ) => {
+        setDraft((d) => {
+          if (!d) return d;
+          const snap = restoredSnapshots?.find((s) => s.dateKey === d.dateKey);
+          if (snap) {
+            return {
+              ...d,
+              recordedOnPeriod: snap.prevRecorded,
+              onPeriod: snap.prevRecorded !== null ? snap.prevRecorded : false,
+            };
+          }
+          if (d.dateKey === undoneKey) {
+            return {
+              ...d,
+              recordedOnPeriod: prevRecordedOnPeriod,
+              onPeriod: prevRecordedOnPeriod !== null ? prevRecordedOnPeriod : false,
+            };
+          }
+          if (restoredPreviousStart && d.dateKey === restoredPreviousStart.dateKey) {
+            return {
+              ...d,
+              recordedOnPeriod: restoredPreviousStart.recordedOnPeriod,
+              onPeriod:
+                restoredPreviousStart.recordedOnPeriod !== null
+                  ? restoredPreviousStart.recordedOnPeriod
+                  : false,
+            };
+          }
+          return d;
+        });
       },
     });
   };
 
   const cancelPeriodConfirm = () => {
+    if (confirmingPeriodRef.current) return;
     setPendingPeriod(null);
   };
 
-  const handlePeriodToggle = (next: boolean) => {
-    if (!draft) return;
-    // Turning off just clears the flag for that day; no dialog per spec.
-    if (!next) {
-      setDraft({ ...draft, onPeriod: false });
-      if (selectedDate !== null) setOnPeriodFor(dateKey(selectedDate), false);
+  const isSelectedCurrentCycleStart = Boolean(
+    selectedDetail &&
+    profile.lastPeriod &&
+    isSameCalendarDate(selectedDetail.dateObj, profile.lastPeriod),
+  );
+
+  const handlePeriodToggle = (next: boolean | null) => {
+    if (!draft || selectedDate === null || !selectedDetail) return;
+    const key = dateKey(selectedDate);
+    if (draft.dateKey !== key) return;
+    const outcome = evaluatePeriodToggleForDay(
+      draft,
+      next,
+      selectedDetail.kind,
+      isSelectedCurrentCycleStart,
+    );
+    if (outcome.blocked) {
+      setCycleStartConflict({
+        attemptedAction: next === false ? "not_today" : "use_estimate",
+        date: selectedDetail.dateObj,
+      });
       return;
     }
-    // Not today → On my period: confirm before mutating the cycle engine.
-    requestPeriodConfirm();
+    // Daily bleeding toggle (or clearing override) updates only this date without modifying the cycle start anchor.
+    dirtyFieldsRef.current.onPeriod = true;
+    setDraft((prevDraft) => (prevDraft && prevDraft.dateKey === key ? outcome.draft : prevDraft));
   };
 
   const fmtDate = (d: Date) => d.toLocaleDateString(undefined, { month: "long", day: "numeric" });
@@ -504,12 +638,16 @@ function CycleScreen() {
               </div>
             </div>
             <div className="flex-1 text-primary-foreground">
-              <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">{hero.label}</p>
+              <p className="text-[10px] uppercase tracking-[0.22em] opacity-80">
+                {hero.kind === "ovulation" || hero.kind === "fertile"
+                  ? `${hero.label} (est.)`
+                  : hero.label}
+              </p>
               <p className="mt-2 font-display text-lg leading-snug">{hero.title}</p>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/45 px-3 py-1 text-[11px] backdrop-blur dark:bg-white/20">
                 <Sparkles className="h-3 w-3" />
                 {profile.lastPeriod
-                  ? `Next period in ${daysToNext} days`
+                  ? `Est. next period in ${daysToNext} days`
                   : "Tap a past day below to record your period"}
               </div>
               {profile.lastPeriod && (
@@ -545,14 +683,18 @@ function CycleScreen() {
           custom={2}
           className="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground"
         >
-          <Legend dotClass="bg-gradient-to-br from-petal to-primary" label="Period" />
-          <Legend dotClass="bg-gradient-to-br from-lavender to-secondary" label="Fertile" />
+          <Legend dotClass="bg-gradient-to-br from-petal to-primary" label="Recorded" />
+          <Legend
+            dotClass="bg-gradient-to-br from-petal/45 via-primary/35 to-blush/35"
+            label="Est. period"
+          />
+          <Legend dotClass="bg-gradient-to-br from-lavender to-secondary" label="Est. fertile" />
           <Legend
             dotClass="bg-gradient-to-br from-peach to-accent ring-2 ring-white/60 dark:ring-white/20"
-            label="Ovulation"
+            label="Est. ovulation"
           />
           <Legend
-            dotClass="border border-dashed border-primary/60 bg-transparent"
+            dotClass="border border-dashed border-primary/60 bg-petal/15 dark:bg-primary/10"
             label="Predicted"
           />
         </motion.div>
@@ -602,22 +744,45 @@ function CycleScreen() {
               </div>
             ))}
           </div>
+          {chooseNewStartNotice && (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/10 px-3.5 py-2 text-[11.5px] text-foreground/85">
+              <span>
+                Select a day on the calendar and tap &ldquo;Set as cycle start&rdquo; to update your
+                cycle start date.
+              </span>
+              <button
+                type="button"
+                onClick={() => setChooseNewStartNotice(false)}
+                className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="relative mt-2 grid grid-cols-7 gap-y-2">
             {Array.from({ length: firstWeekday }).map((_, i) => (
               <div key={`pad-${i}`} />
             ))}
             {Array.from({ length: daysInMonth }).map((_, i) => {
               const date = i + 1;
-              const kind = getKind(date);
+              const recordedOnPeriod = getRecordedOnPeriodFor(dateKey(date));
+              const cellState = resolveCalendarDayCellState(
+                new Date(viewYear, viewMonth, date),
+                profile,
+                recordedOnPeriod,
+              );
               const isToday = isViewingCurrentMonth && date === todayDate;
               return (
                 <DayCell
                   key={date}
                   date={date}
-                  kind={kind}
+                  kind={cellState.kind}
+                  isRecordedPeriod={cellState.isRecordedPeriod}
+                  periodSource={cellState.periodSource}
                   isToday={isToday}
                   delay={i * 0.008}
                   isSelected={selectedDate === date}
+                  prefersReducedMotion={prefersReducedMotion}
                   onSelect={() => setSelectedDate(date)}
                 />
               );
@@ -639,19 +804,19 @@ function CycleScreen() {
           <div className="mt-3 grid grid-cols-3 gap-2">
             <InsightTile
               icon={<Droplet className="h-3.5 w-3.5" />}
-              label="Last period"
+              label="Period length"
               value={`${periodLength} days`}
               tone="from-blush/70 to-petal/40"
             />
             <InsightTile
               icon={<Flower2 className="h-3.5 w-3.5" />}
-              label="Fertile window"
+              label="Est. fertile window"
               value={fertileLabel}
               tone="from-lavender/70 to-secondary/40"
             />
             <InsightTile
               icon={<Heart className="h-3.5 w-3.5" />}
-              label="Avg cycle"
+              label="Cycle length"
               value={`${cycleLength} d`}
               tone="from-peach/70 to-accent/40"
             />
@@ -905,8 +1070,8 @@ function CycleScreen() {
                     </h2>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {profile.lastPeriod
-                        ? `Cycle day ${selectedDetail.cycleDay} · ${selectedDetail.phaseLabel}`
-                        : "No cycle data yet — record your last period to unlock insights"}
+                        ? `Cycle day ${selectedDetail.cycleDay} · ${selectedDetail.phaseLabel} (est.)`
+                        : "No cycle data yet — record a cycle start to unlock estimates"}
                     </p>
                   </div>
                   <button
@@ -933,20 +1098,37 @@ function CycleScreen() {
 
                 {draft && !isFutureSelected && (
                   <>
-                    {/* Period toggle */}
+                    {/* Period toggle & explicit cycle-start action */}
                     <div>
-                      <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-                        Period
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+                          Period
+                        </p>
+                        {draft.recordedOnPeriod === true ? (
+                          <span className="text-[10px] font-medium text-primary">
+                            Recorded bleeding
+                          </span>
+                        ) : draft.recordedOnPeriod === null &&
+                          (selectedDetail.kind === "period" ||
+                            selectedDetail.kind === "predicted") ? (
+                          <span className="text-[10px] text-muted-foreground/80">
+                            {selectedDetail.kind === "predicted"
+                              ? "Predicted future period"
+                              : "Estimated from cycle"}
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="mt-2 inline-flex rounded-full bg-white/55 p-1 shadow-soft dark:bg-white/5">
                         {[
                           { key: true, label: "On my period" },
                           { key: false, label: "Not today" },
                         ].map((opt) => {
-                          const active = draft.onPeriod === opt.key;
+                          const active = draft.recordedOnPeriod === opt.key;
                           return (
                             <button
                               key={String(opt.key)}
+                              type="button"
+                              aria-pressed={active}
                               onClick={() => handlePeriodToggle(opt.key)}
                               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition-all ${active
                                 ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
@@ -959,6 +1141,64 @@ function CycleScreen() {
                           );
                         })}
                       </div>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        {isSelectedCurrentCycleStart ? (
+                          <>
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-petal/35 bg-petal/10 px-3 py-1 text-[10.5px] text-foreground/80 dark:border-primary/30 dark:bg-primary/15">
+                              <Check className="h-3 w-3 text-primary" strokeWidth={1.8} />
+                              Cycle start date
+                            </span>
+                            {draft.recordedOnPeriod !== true && (
+                              <button
+                                type="button"
+                                onClick={() => handlePeriodToggle(true)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-[10.5px] font-medium text-primary transition hover:bg-primary/15"
+                              >
+                                <Check className="h-3 w-3" strokeWidth={1.8} />
+                                Restore as period start
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChooseNewStartNotice(false);
+                              requestPeriodConfirm();
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-white/40 px-3 py-1 text-[10.5px] text-foreground/75 transition hover:border-petal/50 hover:text-foreground dark:border-white/10 dark:bg-white/5 dark:hover:border-primary/40"
+                          >
+                            <Sparkles className="h-3 w-3 text-primary/80" strokeWidth={1.6} />
+                            {profile.lastPeriod ? "Set as cycle start" : "Start new cycle here"}
+                          </button>
+                        )}
+                        {!isSelectedCurrentCycleStart && draft.recordedOnPeriod !== null && (
+                          <button
+                            type="button"
+                            onClick={() => handlePeriodToggle(null)}
+                            className="inline-flex items-center gap-1 rounded-full border border-border/40 bg-transparent px-2.5 py-1 text-[10.5px] text-muted-foreground transition hover:border-border hover:text-foreground dark:border-white/10"
+                          >
+                            Use cycle estimate
+                          </button>
+                        )}
+                      </div>
+                      {isSelectedCurrentCycleStart && draft.recordedOnPeriod !== true && (
+                        <p className="mt-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+                          This date is currently marked as your cycle start, but its bleeding status
+                          does not match. Restore it as your period start or choose another start
+                          date.
+                        </p>
+                      )}
+                      {!isSelectedCurrentCycleStart &&
+                        draft.recordedOnPeriod === false &&
+                        (selectedDetail.kind === "period" ||
+                          selectedDetail.kind === "predicted") && (
+                          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                            Marked &ldquo;Not today&rdquo; — the estimated period highlight is
+                            hidden for this day. Tap &ldquo;Use cycle estimate&rdquo; to show the
+                            estimate again.
+                          </p>
+                        )}
                     </div>
 
                     {/* Mood */}
@@ -1067,7 +1307,13 @@ function CycleScreen() {
                       </p>
                       <textarea
                         value={draft.note}
-                        onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                        onChange={(e) => {
+                          dirtyFieldsRef.current.note = true;
+                          const val = e.target.value;
+                          setDraft((prevDraft) =>
+                            prevDraft ? { ...prevDraft, note: val } : prevDraft,
+                          );
+                        }}
                         placeholder="A gentle word about today…"
                         rows={3}
                         className="mt-2 w-full resize-none rounded-2xl bg-white/55 p-3.5 text-[12px] italic leading-relaxed text-foreground/80 shadow-soft outline-none placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-primary/30 dark:bg-white/5"
@@ -1076,9 +1322,11 @@ function CycleScreen() {
 
                     {/* Save */}
                     <motion.button
-                      whileTap={{ scale: 0.97 }}
+                      type="button"
+                      disabled={saving}
+                      whileTap={saving || prefersReducedMotion ? undefined : { scale: 0.97 }}
                       onClick={handleSave}
-                      className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-hero py-3 text-[12px] font-medium text-primary-foreground shadow-float"
+                      className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-hero py-3 text-[12px] font-medium text-primary-foreground shadow-float disabled:opacity-60"
                     >
                       {saved ? (
                         <>
@@ -1120,7 +1368,7 @@ function CycleScreen() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.96 }}
               transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              className="glass relative z-10 w-full max-w-sm overflow-hidden rounded-[2rem] p-6 shadow-float"
+              className="glass relative z-10 max-h-[86vh] w-full max-w-sm overflow-y-auto rounded-[2rem] p-6 shadow-float"
             >
               <div className="pointer-events-none absolute inset-0 opacity-80 [background:radial-gradient(120%_70%_at_10%_0%,oklch(0.92_0.06_15/0.35),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.88_0.08_300/0.3),transparent_60%)] dark:[background:radial-gradient(120%_70%_at_10%_0%,oklch(0.55_0.12_15/0.22),transparent_55%),radial-gradient(110%_80%_at_100%_100%,oklch(0.5_0.14_295/0.22),transparent_60%)]" />
               <div className="relative">
@@ -1131,58 +1379,324 @@ function CycleScreen() {
                   </p>
                 </div>
                 {(() => {
-                  const { kind, selectedDate: sd, predictedDate } = pendingPeriod;
+                  const {
+                    kind,
+                    selectedDate: sd,
+                    predictedDate,
+                    wasExcludedOverride,
+                    intention,
+                    hasExistingCycleStart,
+                    existingCycleStartDate,
+                    scan,
+                    clearPreviousStartRecord,
+                    selectedOverrideKeysToClear,
+                  } = pendingPeriod;
                   const sel = fmtDate(sd);
-                  const pred = predictedDate ? fmtDate(predictedDate) : "your predicted date";
+                  const pred = predictedDate ? fmtDate(predictedDate) : "your estimated date";
+                  const excludedNotice = wasExcludedOverride
+                    ? `\n\nNote: You previously marked ${sel} as "Not today." Confirming will record this day as a period day and set it as the start of your cycle.`
+                    : "";
+                  const windowEndLabel = fmtDate(scan.windowEnd);
+                  const allNegativeKeys = scan.conflictingNegativeOverrides.map((x) => x.dateKey);
+                  const allNegativesSelected =
+                    allNegativeKeys.length > 0 &&
+                    allNegativeKeys.every((k) => selectedOverrideKeysToClear.includes(k));
+                  const independentBleedingDates = [
+                    ...scan.positiveRecordsInNewWindow,
+                    ...scan.otherRecordedBleedingDates,
+                  ];
+
+                  const toggleOverrideKey = (overrideKey: string, checked: boolean) => {
+                    setPendingPeriod((prev) => {
+                      if (!prev) return prev;
+                      const next = checked
+                        ? Array.from(new Set([...prev.selectedOverrideKeysToClear, overrideKey]))
+                        : prev.selectedOverrideKeysToClear.filter((k) => k !== overrideKey);
+                      return { ...prev, selectedOverrideKeysToClear: next };
+                    });
+                  };
+
                   let title = "";
                   let message = "";
-                  let confirmLabel = "Start Period";
-                  if (kind === "today") {
-                    title = "Start a new period?";
+                  let confirmLabel = "Set Cycle Start";
+                  if (intention === "correct" && existingCycleStartDate) {
+                    title = "Correct cycle start date?";
                     message =
-                      "This will mark today as the first day of your new cycle and update your future cycle predictions.";
-                    confirmLabel = "Start Period";
+                      `Moving your cycle start from ${fmtDate(existingCycleStartDate)} to ${sel} will record ${sel} as your cycle start and recalculate your ${periodLength}-day expected period window (${sel} – ${windowEndLabel}) and future estimates.` +
+                      excludedNotice;
+                    confirmLabel = "Update Cycle Start";
+                  } else if (kind === "today") {
+                    title = "Set today as cycle start?";
+                    message =
+                      "This records today as the start of your cycle and recalculates your estimated period window, ovulation, and future predictions while preserving your prior cycle records. (Use the daily toggle to log single-day bleeding without moving your cycle start.)" +
+                      excludedNotice;
+                    confirmLabel = "Set Cycle Start";
                   } else if (kind === "earlier") {
-                    title = "Your period started earlier than expected.";
-                    message = `No worries — cycles naturally vary.\n\nBloom Within predicted your next period for ${pred}. If your period actually started on ${sel}, we'll gently update your cycle and future predictions.`;
-                    confirmLabel = "Update Cycle";
+                    title = "Cycle start earlier than estimated?";
+                    message =
+                      `Bloom Within estimated your next cycle start around ${pred}. Setting ${sel} as your cycle start will record it as a period day and recalculate your estimated cycle dates.` +
+                      excludedNotice;
+                    confirmLabel = "Update Cycle Start";
                   } else if (kind === "later") {
-                    title = "Your period started later than expected.";
-                    message = `That's completely normal — cycles can shift from month to month.\n\nWe'll use ${sel} as the beginning of your new cycle and update future predictions.`;
-                    confirmLabel = "Update Cycle";
+                    title = "Cycle start later than estimated?";
+                    message =
+                      `Cycles naturally shift from month to month. Setting ${sel} as your cycle start will record it as a period day and recalculate your estimated cycle dates and future predictions.` +
+                      excludedNotice;
+                    confirmLabel = "Update Cycle Start";
                   } else {
-                    title = "Update your cycle history?";
-                    message = `Recording a period on ${sel} will recalculate your cycle history and future predictions.`;
-                    confirmLabel = "Update History";
+                    title = "Start new cycle on this date?";
+                    message =
+                      `Setting ${sel} as your cycle start will record it as a period day and recalculate your estimated ${periodLength}-day window (${sel} – ${windowEndLabel}) and future predictions while preserving your existing bleeding history.` +
+                      excludedNotice;
+                    confirmLabel = "Update Cycle Start";
                   }
                   return (
                     <>
                       <h3 className="mt-3 font-display text-xl font-medium leading-snug">
                         {title}
                       </h3>
+                      {hasExistingCycleStart && existingCycleStartDate && (
+                        <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-2xl bg-white/50 p-1 shadow-soft dark:bg-white/5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingPeriod((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      intention: "correct",
+                                      clearPreviousStartRecord: Boolean(prev.scan.previousStartKey),
+                                    }
+                                  : prev,
+                              )
+                            }
+                            className={`rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition ${
+                              intention === "correct"
+                                ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                                : "text-foreground/75 hover:text-foreground"
+                            }`}
+                          >
+                            Correct {fmtDate(existingCycleStartDate)}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingPeriod((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      intention: "new_cycle",
+                                      clearPreviousStartRecord: false,
+                                    }
+                                  : prev,
+                              )
+                            }
+                            className={`rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition ${
+                              intention === "new_cycle"
+                                ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                                : "text-foreground/75 hover:text-foreground"
+                            }`}
+                          >
+                            Start new cycle
+                          </button>
+                        </div>
+                      )}
                       <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-foreground/75">
                         {message}
                       </p>
+                      {intention === "correct" && scan.previousStartKey && scan.previousStartDate && (
+                        <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-2xl border border-border/50 bg-white/40 p-3 text-[12px] leading-snug text-foreground/80 dark:border-white/10 dark:bg-white/5">
+                          <input
+                            type="checkbox"
+                            checked={clearPreviousStartRecord}
+                            onChange={(e) =>
+                              setPendingPeriod((prev) =>
+                                prev ? { ...prev, clearPreviousStartRecord: e.target.checked } : prev,
+                              )
+                            }
+                            className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+                          />
+                          <span>
+                            Clear the previous cycle-start mark on {fmtDate(scan.previousStartDate)}
+                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                              Uncheck if {fmtDate(scan.previousStartDate)} had independent bleeding.
+                            </span>
+                          </span>
+                        </label>
+                      )}
+                      {scan.conflictingNegativeOverrides.length > 0 && (
+                        <div className="mt-3 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-3 text-[12px] dark:bg-amber-400/10">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-medium text-foreground/90">
+                              Conflicting &ldquo;Not today&rdquo; overrides ({sel} – {windowEndLabel})
+                            </p>
+                            {scan.conflictingNegativeOverrides.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingPeriod((prev) => {
+                                    if (!prev) return prev;
+                                    const next = allNegativesSelected
+                                      ? prev.selectedOverrideKeysToClear.filter(
+                                          (k) => !allNegativeKeys.includes(k),
+                                        )
+                                      : Array.from(
+                                          new Set([
+                                            ...prev.selectedOverrideKeysToClear,
+                                            ...allNegativeKeys,
+                                          ]),
+                                        );
+                                    return { ...prev, selectedOverrideKeysToClear: next };
+                                  })
+                                }
+                                className="shrink-0 text-[11px] font-medium text-primary hover:underline"
+                              >
+                                {allNegativesSelected ? "Keep all" : "Select all"}
+                              </button>
+                            )}
+                          </div>
+                          <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+                            These dates were manually set to &ldquo;Not today&rdquo; and hide
+                            estimated period days unless cleared:
+                          </p>
+                          <div className="mt-2 space-y-1.5">
+                            {scan.conflictingNegativeOverrides.map((item) => {
+                              const checked = selectedOverrideKeysToClear.includes(item.dateKey);
+                              return (
+                                <label
+                                  key={item.dateKey}
+                                  className="flex cursor-pointer items-center gap-2 text-[11.5px] text-foreground/85"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => toggleOverrideKey(item.dateKey, e.target.checked)}
+                                    className="h-3.5 w-3.5 rounded border-border accent-primary"
+                                  />
+                                  <span>Clear &ldquo;Not today&rdquo; on {fmtDate(item.date)}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      {independentBleedingDates.length > 0 && (
+                        <div className="mt-3 rounded-2xl border border-border/50 bg-white/35 p-3 text-[12px] dark:border-white/10 dark:bg-white/5">
+                          <p className="font-medium text-foreground/85">
+                            Independently recorded bleeding dates
+                          </p>
+                          <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+                            Preserved by default. Select any date only if you want to clear it:
+                          </p>
+                          <div className="mt-2 space-y-1.5">
+                            {independentBleedingDates.map((item) => {
+                              const checked = selectedOverrideKeysToClear.includes(item.dateKey);
+                              return (
+                                <label
+                                  key={item.dateKey}
+                                  className="flex cursor-pointer items-center gap-2 text-[11.5px] text-foreground/80"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => toggleOverrideKey(item.dateKey, e.target.checked)}
+                                    className="h-3.5 w-3.5 rounded border-border accent-primary"
+                                  />
+                                  <span>Clear bleeding record on {fmtDate(item.date)}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <div className="mt-6 flex items-center justify-end gap-2">
                         <button
                           type="button"
+                          disabled={confirmingPeriod}
                           onClick={cancelPeriodConfirm}
-                          className="glass rounded-full px-5 py-2.5 text-[12px] text-foreground/80 shadow-soft transition hover:text-foreground"
+                          className="glass rounded-full px-5 py-2.5 text-[12px] text-foreground/80 shadow-soft transition hover:text-foreground disabled:opacity-60"
                         >
                           Cancel
                         </button>
                         <motion.button
                           type="button"
-                          whileTap={{ scale: 0.97 }}
+                          disabled={confirmingPeriod}
+                          whileTap={
+                            confirmingPeriod || prefersReducedMotion ? undefined : { scale: 0.97 }
+                          }
                           onClick={confirmPeriodStart}
-                          className="rounded-full bg-gradient-hero px-5 py-2.5 text-[12px] font-medium text-primary-foreground shadow-float"
+                          className="rounded-full bg-gradient-hero px-5 py-2.5 text-[12px] font-medium text-primary-foreground shadow-float disabled:opacity-60"
                         >
-                          {confirmLabel}
+                          {confirmingPeriod ? "Saving…" : confirmLabel}
                         </motion.button>
                       </div>
                     </>
                   );
                 })()}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Cycle Start Conflict Dialog */}
+      <AnimatePresence>
+        {cycleStartConflict && (
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6 backdrop-blur-sm"
+            onClick={() => setCycleStartConflict(null)}
+          >
+            <motion.div
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Cycle start conflict"
+              initial={prefersReducedMotion ? false : { scale: 0.96, opacity: 0, y: 10 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? undefined : { scale: 0.96, opacity: 0, y: 10 }}
+              transition={
+                prefersReducedMotion ? { duration: 0 } : { duration: 0.35, ease: [0.22, 1, 0.36, 1] }
+              }
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm overflow-hidden rounded-[28px] border border-border/50 bg-background/95 p-6 shadow-float backdrop-blur-xl dark:border-white/10"
+            >
+              <p className="text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                Cycle Start Consistency
+              </p>
+              <h3 className="mt-3 font-display text-xl font-medium leading-snug">
+                {fmtDate(cycleStartConflict.date)} is your current cycle start
+              </h3>
+              <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-foreground/75">
+                {cycleStartConflict.attemptedAction === "not_today"
+                  ? "Your current cycle start date must stay recorded as a period day so your cycle anchor and predictions remain consistent."
+                  : "Your current cycle start date cannot be cleared back to an unrecorded estimate while it remains the cycle anchor."}
+                {"\n\n"}
+                Keep this date as your cycle start, or choose a corrected cycle start date on the
+                calendar.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCycleStartConflict(null)}
+                  className="glass rounded-full px-4 py-2.5 text-[12px] text-foreground/80 shadow-soft transition hover:text-foreground"
+                >
+                  Keep current start
+                </button>
+                <motion.button
+                  type="button"
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                  onClick={() => {
+                    setCycleStartConflict(null);
+                    setSelectedDate(null);
+                    setChooseNewStartNotice(true);
+                  }}
+                  className="rounded-full bg-gradient-hero px-4 py-2.5 text-[12px] font-medium text-primary-foreground shadow-float"
+                >
+                  Choose another start date
+                </motion.button>
               </div>
             </motion.div>
           </motion.div>
@@ -1207,31 +1721,52 @@ function Legend({ dotClass, label }: { dotClass: string; label: string }) {
 function DayCell({
   date,
   kind,
+  isRecordedPeriod = false,
+  periodSource = "none",
   isToday,
   delay,
   isSelected,
+  prefersReducedMotion = false,
   onSelect,
 }: {
   date: number;
   kind: DayKind;
+  isRecordedPeriod?: boolean;
+  periodSource?: CalendarPeriodSource;
   isToday: boolean;
   delay: number;
   isSelected?: boolean;
+  prefersReducedMotion?: boolean;
   onSelect?: () => void;
 }) {
-  const isPeriod = kind === "period";
+  const isPeriod = kind === "period" && isRecordedPeriod;
+  const isEstimatedPeriod = kind === "period" && !isRecordedPeriod;
   const isFertile = kind === "fertile";
   const isOvulation = kind === "ovulation";
-  const isPredicted = kind === "predicted";
+  const isPredicted = !isRecordedPeriod && kind === "predicted";
+  const periodVisual = isPeriod
+    ? "recorded"
+    : isEstimatedPeriod
+      ? "estimated"
+      : isPredicted
+        ? "predicted"
+        : periodSource === "excluded"
+          ? "excluded"
+          : "none";
 
   return (
     <motion.button
       type="button"
       onClick={onSelect}
-      initial={{ opacity: 0, scale: 0.85 }}
+      data-day-kind={kind}
+      data-period-source={periodSource}
+      data-period-visual={periodVisual}
+      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
       animate={{ opacity: 1, scale: 1 }}
-      whileTap={{ scale: 0.92 }}
-      transition={{ delay, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+      whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+      transition={
+        prefersReducedMotion ? { duration: 0 } : { delay, duration: 0.5, ease: [0.22, 1, 0.36, 1] }
+      }
       className="relative flex aspect-square items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       aria-label={`Day ${date}`}
     >
@@ -1244,7 +1779,7 @@ function DayCell({
         <span className="absolute inset-[14%] rounded-full bg-[radial-gradient(circle_at_30%_30%,oklch(0.86_0.06_305/0.55),oklch(0.86_0.06_305/0.12)_70%)] blur-[2px] dark:bg-[radial-gradient(circle_at_30%_30%,oklch(0.6_0.12_295/0.55),oklch(0.6_0.12_295/0.15)_70%)]" />
       )}
 
-      {/* period — soft petal with inner glow */}
+      {/* recorded period — soft petal with inner glow */}
       {isPeriod && (
         <>
           <span className="absolute inset-[18%] rounded-full bg-gradient-to-br from-petal/90 via-primary/80 to-blush/70 shadow-[0_8px_18px_-6px_oklch(0.72_0.13_5/0.55)]" />
@@ -1252,22 +1787,37 @@ function DayCell({
         </>
       )}
 
-      {/* ovulation — luminous bloom with breathing pulse */}
+      {/* current-cycle expected period (unrecorded) — lighter solid pink */}
+      {isEstimatedPeriod && (
+        <span className="absolute inset-[18%] rounded-full bg-gradient-to-br from-petal/45 via-primary/35 to-blush/35 dark:from-petal/35 dark:via-primary/30 dark:to-blush/25" />
+      )}
+
+      {/* ovulation — luminous bloom with breathing pulse (static under reduced motion) */}
       {isOvulation && (
         <>
-          <motion.span
-            animate={{ scale: [1, 1.18, 1], opacity: [0.55, 0.25, 0.55] }}
-            transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
-            className="absolute inset-[4%] rounded-full bg-[radial-gradient(circle,oklch(0.92_0.05_55/0.7),transparent_65%)] blur-md"
-          />
+          {prefersReducedMotion ? (
+            <span
+              aria-hidden="true"
+              data-ovulation-halo="static"
+              className="absolute inset-[4%] rounded-full bg-[radial-gradient(circle,oklch(0.92_0.05_55/0.55),transparent_65%)] blur-md"
+            />
+          ) : (
+            <motion.span
+              aria-hidden="true"
+              data-ovulation-halo="animated"
+              animate={{ scale: [1, 1.18, 1], opacity: [0.55, 0.25, 0.55] }}
+              transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+              className="absolute inset-[4%] rounded-full bg-[radial-gradient(circle,oklch(0.92_0.05_55/0.7),transparent_65%)] blur-md"
+            />
+          )}
           <span className="absolute inset-[16%] rounded-full bg-gradient-to-br from-peach via-accent to-blush shadow-[0_0_22px_oklch(0.9_0.1_55/0.55)] ring-1 ring-white/70 dark:ring-white/25" />
           <span className="absolute inset-[26%] rounded-full bg-[radial-gradient(circle_at_30%_25%,oklch(1_0_0/0.6),transparent_55%)]" />
         </>
       )}
 
-      {/* predicted — delicate dotted halo */}
+      {/* future predicted period — delicate dashed halo */}
       {isPredicted && (
-        <span className="absolute inset-[18%] rounded-full border border-dashed border-primary/45" />
+        <span className="absolute inset-[18%] rounded-full border border-dashed border-primary/55 bg-petal/15 dark:bg-primary/10" />
       )}
 
       {/* today — graceful outer ring */}
@@ -1278,13 +1828,15 @@ function DayCell({
       <span
         className={`relative z-10 font-display text-[12px] tabular-nums ${isPeriod
           ? "font-medium text-primary-foreground"
-          : isOvulation
-            ? "font-medium text-accent-foreground"
-            : isFertile
-              ? "font-normal text-secondary-foreground dark:text-foreground"
-              : isPredicted
-                ? "font-light text-primary/80 dark:text-primary"
-                : "font-light text-foreground/65"
+          : isEstimatedPeriod
+            ? "font-normal text-foreground/85 dark:text-foreground/90"
+            : isOvulation
+              ? "font-medium text-accent-foreground"
+              : isFertile
+                ? "font-normal text-secondary-foreground dark:text-foreground"
+                : isPredicted
+                  ? "font-light text-primary/80 dark:text-primary"
+                  : "font-light text-foreground/65"
           } ${isToday ? "font-semibold tracking-tight" : "tracking-wide"}`}
       >
         {date}

@@ -102,19 +102,35 @@ export function getAllDailyOnPeriod(): Record<string, boolean> {
   return readPeriodAll();
 }
 
+/**
+ * Returns the explicitly recorded period status for `dateKey` (`true` or `false`),
+ * or `null` when the user has not explicitly recorded period status for that date.
+ */
+export function getRecordedOnPeriodFor(dateKey: string): boolean | null {
+  const all = readPeriodAll();
+  if (!Object.prototype.hasOwnProperty.call(all, dateKey)) return null;
+  const val = all[dateKey];
+  return typeof val === "boolean" ? val : null;
+}
+
 export function getOnPeriodFor(dateKey: string): boolean {
   return Boolean(readPeriodAll()[dateKey]);
 }
 
-export function setOnPeriodFor(dateKey: string, on: boolean, sync = true): boolean {
+export function setOnPeriodFor(
+  dateKey: string,
+  on: boolean,
+  sync = true,
+  options?: { emitAmbient?: boolean },
+): boolean {
   if (typeof window === "undefined") return false;
   const all = readPeriodAll();
+  const prevRecorded = Object.prototype.hasOwnProperty.call(all, dateKey)
+    ? (typeof all[dateKey] === "boolean" ? all[dateKey] : null)
+    : null;
+  const nextVal = Boolean(on);
   const nextAll = { ...all };
-  if (on) {
-    nextAll[dateKey] = true;
-  } else {
-    delete nextAll[dateKey];
-  }
+  nextAll[dateKey] = nextVal;
 
   try {
     window.localStorage.setItem(PERIOD_KEY, JSON.stringify(nextAll));
@@ -127,14 +143,75 @@ export function setOnPeriodFor(dateKey: string, on: boolean, sync = true): boole
     return false;
   }
 
-  if (on) {
-    emitPeriodStarted(dateKey);
-  } else {
-    emitPeriodEnded(dateKey);
+  const shouldEmit = options?.emitAmbient !== false;
+  if (shouldEmit) {
+    if (nextVal && prevRecorded !== true) {
+      emitPeriodStarted(dateKey);
+    } else if (!nextVal && prevRecorded === true) {
+      emitPeriodEnded(dateKey);
+    }
   }
-  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on } }));
-  if (sync) void syncDailyLog(dateKey, { on_period: on }, "check-in");
+  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on: nextVal } }));
+  if (sync) void syncDailyLog(dateKey, { on_period: nextVal, period_status: nextVal }, "check-in");
   return true;
+}
+
+/**
+ * Restores an explicit recorded period value (`true` / `false`) or clears an
+ * explicit override (`null`) so predicted cycle status can apply again.
+ */
+export function setRecordedOnPeriodFor(
+  dateKey: string,
+  recorded: boolean | null,
+  sync = true,
+  options?: { emitAmbient?: boolean },
+): boolean {
+  if (recorded !== null) {
+    return setOnPeriodFor(dateKey, recorded, sync, options);
+  }
+  if (typeof window === "undefined") return false;
+  const all = readPeriodAll();
+  const nextAll = { ...all };
+  delete nextAll[dateKey];
+
+  try {
+    window.localStorage.setItem(PERIOD_KEY, JSON.stringify(nextAll));
+  } catch (err) {
+    console.error("Failed to clear daily period override in localStorage:", err);
+    reportSaveFailure(
+      "check-in",
+      saveFailed("error", "Storage quota exceeded. Unable to update period status."),
+    );
+    return false;
+  }
+
+  window.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { dateKey, on: false } }));
+  if (sync) void syncDailyLog(dateKey, { on_period: false, period_status: null }, "check-in");
+  return true;
+}
+
+/**
+ * Updates local tri-state period status (`true` | `false` | `null`) and awaits cloud persistence
+ * so multi-step cycle operations and Undo can inspect, retry, or report sync failures accurately.
+ */
+export async function persistRecordedOnPeriodFor(
+  dateKey: string,
+  recorded: boolean | null,
+  options?: { emitAmbient?: boolean },
+): Promise<{ localOk: boolean; syncResult: SaveResult }> {
+  const localOk = setRecordedOnPeriodFor(dateKey, recorded, false, options);
+  if (!localOk) {
+    return {
+      localOk: false,
+      syncResult: saveFailed("error", "Unable to update local period status."),
+    };
+  }
+  const partial: LogPartial =
+    recorded === null
+      ? { on_period: false, period_status: null }
+      : { on_period: recorded, period_status: recorded };
+  const syncResult = await syncDailyLog(dateKey, partial, "check-in");
+  return { localOk: true, syncResult };
 }
 
 /* ─── water glasses ──────────────────────────────────────────────────── */
@@ -198,8 +275,16 @@ type LogPartial = {
   symptoms?: string[];
   notes?: string;
   on_period?: boolean;
+  period_status?: boolean | null;
   water_glasses?: number;
 };
+
+function isMissingPeriodStatusColumnError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const msg = String((error as { message?: string }).message ?? "").toLowerCase();
+  const code = String((error as { code?: string }).code ?? "");
+  return (code === "42703" || msg.includes("does not exist") || msg.includes("schema cache")) && msg.includes("period_status");
+}
 
 export async function upsertDailyLog(
   dateKey: string,
@@ -230,13 +315,20 @@ export async function upsertDailyLog(
     ...(partial.symptoms !== undefined ? { symptoms: partial.symptoms } : {}),
     ...(partial.notes !== undefined ? { notes: partial.notes } : {}),
     ...(partial.on_period !== undefined ? { on_period: partial.on_period } : {}),
+    ...(partial.period_status !== undefined ? { period_status: partial.period_status } : {}),
     ...(partial.water_glasses !== undefined ? { water_glasses: partial.water_glasses } : {}),
   };
   const startTime = Date.now();
   try {
-    const { error } = await supabase
+    let { error } = await supabase
       .from("daily_logs")
       .upsert(row, { onConflict: "user_id,log_date" });
+    if (error && partial.period_status !== undefined && isMissingPeriodStatusColumnError(error)) {
+      const { period_status: _ignored, ...legacyRow } = row;
+      ({ error } = await supabase
+        .from("daily_logs")
+        .upsert(legacyRow, { onConflict: "user_id,log_date" }));
+    }
     const durationMs = Date.now() - startTime;
     const latencyBucket = bucketSupabaseLatency(durationMs);
 
@@ -475,6 +567,7 @@ type DailyLogRow = {
   symptoms: string[] | null;
   notes: string | null;
   on_period: boolean | null;
+  period_status?: boolean | null;
   water_glasses: number | null;
 };
 
@@ -513,12 +606,69 @@ function mergeCloudDailyLogRows(data: DailyLogRow[], userId?: string): void {
   for (const row of data) {
     const key = isoToDateKey(row.log_date);
     if (pendingSyncs.has(key)) continue; // never clobber an in-flight save
-    if (pending[key]) continue; // never clobber a pending offline edit
+    const pendingEntry = pending[key];
+    if (pendingEntry) {
+      // Preserve unsynchronized local changes in the pending outbox for their pending fields,
+      // while allowing non-pending fields on the same date to hydrate from cloud.
+      if (moods[key] === undefined && pendingEntry.partial.mood === undefined && row.mood)
+        moods[key] = row.mood;
+      if (
+        symptoms[key] === undefined &&
+        pendingEntry.partial.symptoms === undefined &&
+        row.symptoms &&
+        row.symptoms.length
+      )
+        symptoms[key] = row.symptoms;
+      if (notes[key] === undefined && pendingEntry.partial.notes === undefined && row.notes)
+        notes[key] = row.notes;
+      if (
+        waters[key] === undefined &&
+        pendingEntry.partial.water_glasses === undefined &&
+        row.water_glasses &&
+        row.water_glasses > 0
+      )
+        waters[key] = row.water_glasses;
+      if (
+        pendingEntry.partial.period_status === undefined &&
+        pendingEntry.partial.on_period === undefined
+      ) {
+        if (row.period_status === true) {
+          periods[key] = true;
+        } else if (row.period_status === false) {
+          periods[key] = false;
+        } else if (row.period_status === null) {
+          delete periods[key];
+        } else if (
+          row.period_status === undefined &&
+          periods[key] === undefined &&
+          row.on_period === true
+        ) {
+          periods[key] = true;
+        }
+      }
+      continue;
+    }
+
     if (moods[key] === undefined && row.mood) moods[key] = row.mood;
     if (symptoms[key] === undefined && row.symptoms && row.symptoms.length)
       symptoms[key] = row.symptoms;
     if (notes[key] === undefined && row.notes) notes[key] = row.notes;
-    if (periods[key] === undefined && row.on_period) periods[key] = true;
+    if (row.period_status === true) {
+      periods[key] = true;
+    } else if (row.period_status === false) {
+      periods[key] = false;
+    } else if (row.period_status === null) {
+      // Authoritative cloud null (cleared / unrecorded): remove any stale cached true or false
+      // when no pending local period mutation exists, preventing cross-device override resurrection.
+      delete periods[key];
+    } else if (
+      row.period_status === undefined &&
+      periods[key] === undefined &&
+      row.on_period === true
+    ) {
+      // Legacy un-migrated backend rows lack `period_status`: only positive true is reliable.
+      periods[key] = true;
+    }
     if (waters[key] === undefined && row.water_glasses && row.water_glasses > 0)
       waters[key] = row.water_glasses;
   }
@@ -575,12 +725,26 @@ async function doHydrateDailyLogsFromCloud(): Promise<void> {
   const cutoffISO = getDailyLogHydrationCutoffISO();
 
   try {
-    const { data, error } = await supabase
+    const initialRes = await supabase
       .from("daily_logs")
-      .select("log_date, mood, symptoms, notes, on_period, water_glasses")
+      .select("log_date, mood, symptoms, notes, on_period, period_status, water_glasses")
       .eq("user_id", userId)
       .gte("log_date", cutoffISO)
       .order("log_date", { ascending: false });
+
+    let data: DailyLogRow[] | null = initialRes.data as DailyLogRow[] | null;
+    let error = initialRes.error;
+
+    if (error && isMissingPeriodStatusColumnError(error)) {
+      const legacyRes = await supabase
+        .from("daily_logs")
+        .select("log_date, mood, symptoms, notes, on_period, water_glasses")
+        .eq("user_id", userId)
+        .gte("log_date", cutoffISO)
+        .order("log_date", { ascending: false });
+      data = legacyRes.data as DailyLogRow[] | null;
+      error = legacyRes.error;
+    }
 
     const durationMs = Date.now() - startTime;
     const latencyBucket = bucketSupabaseLatency(durationMs);
@@ -664,13 +828,28 @@ export async function fetchDailyLogsForMonth(year: number, month: number): Promi
 
   const startTime = Date.now();
   try {
-    const { data, error } = await supabase
+    const initialRes = await supabase
       .from("daily_logs")
-      .select("log_date, mood, symptoms, notes, on_period, water_glasses")
+      .select("log_date, mood, symptoms, notes, on_period, period_status, water_glasses")
       .eq("user_id", userId)
       .gte("log_date", startISO)
       .lt("log_date", nextMonthStartISO)
       .order("log_date", { ascending: false });
+
+    let data: DailyLogRow[] | null = initialRes.data as DailyLogRow[] | null;
+    let error = initialRes.error;
+
+    if (error && isMissingPeriodStatusColumnError(error)) {
+      const legacyRes = await supabase
+        .from("daily_logs")
+        .select("log_date, mood, symptoms, notes, on_period, water_glasses")
+        .eq("user_id", userId)
+        .gte("log_date", startISO)
+        .lt("log_date", nextMonthStartISO)
+        .order("log_date", { ascending: false });
+      data = legacyRes.data as DailyLogRow[] | null;
+      error = legacyRes.error;
+    }
 
     const durationMs = Date.now() - startTime;
     const latencyBucket = bucketSupabaseLatency(durationMs);

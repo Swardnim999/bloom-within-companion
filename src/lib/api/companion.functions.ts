@@ -54,7 +54,7 @@ import {
   extractMealType,
 } from "@/lib/companion/nourish-handoff";
 import type { RecommendedActivitySummary } from "@/lib/move";
-import type { Profile } from "@/lib/profile-store";
+import { fromDateOnly, type Profile } from "@/lib/profile-store";
 import {
   emitTelemetry,
   bucketCompanionLatency,
@@ -229,7 +229,7 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
           authoritativeProfile = {
             name: profileRow.name ?? "",
             goals: profileRow.goals ?? [],
-            lastPeriod: profileRow.last_period ? new Date(profileRow.last_period) : undefined,
+            lastPeriod: fromDateOnly(profileRow.last_period),
             cycleLength: profileRow.cycle_length ?? undefined,
             periodLength: profileRow.period_length ?? undefined,
           };
@@ -262,12 +262,34 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
       let serverNourishPlan: ServerNourishPlan = null;
 
       if (supabase && userId) {
-        const { data: dbLogs } = await supabase
+        const { data: initialDbLogs, error: dbLogsError } = await supabase
           .from("daily_logs")
-          .select("log_date, mood, symptoms, water_glasses, on_period")
+          .select("log_date, mood, symptoms, water_glasses, on_period, period_status")
           .eq("user_id", userId)
           .gte("log_date", thirtyDaysAgoISO)
           .order("log_date", { ascending: false });
+
+        let dbLogs: Array<{
+          log_date: string;
+          mood: string | null;
+          symptoms: string[];
+          water_glasses: number;
+          on_period: boolean;
+          period_status?: boolean | null;
+        }> | null = initialDbLogs;
+
+        if (
+          dbLogsError &&
+          String(dbLogsError.message ?? "").toLowerCase().includes("period_status")
+        ) {
+          const { data: legacyDbLogs } = await supabase
+            .from("daily_logs")
+            .select("log_date, mood, symptoms, water_glasses, on_period")
+            .eq("user_id", userId)
+            .gte("log_date", thirtyDaysAgoISO)
+            .order("log_date", { ascending: false });
+          dbLogs = legacyDbLogs;
+        }
 
         if (dbLogs) {
           for (const row of dbLogs) {
@@ -276,7 +298,8 @@ export const sendCompanionMessage = createServerFn({ method: "POST" })
               mood: row.mood,
               symptoms: row.symptoms,
               waterGlasses: row.water_glasses,
-              onPeriod: row.on_period,
+              onPeriod:
+                row.period_status !== undefined ? row.period_status === true : Boolean(row.on_period),
             });
           }
         }

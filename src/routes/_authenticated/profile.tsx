@@ -11,6 +11,7 @@ import {
   CYCLE_MIN,
   CYCLE_MAX,
   CYCLE_DEFAULT,
+  derive,
   formatCycleLength,
   GOAL_OPTIONS,
   PERIOD_OPTIONS,
@@ -18,6 +19,16 @@ import {
   saveProfile,
   type Profile,
 } from "@/lib/profile-store";
+import {
+  getRecordedOnPeriodFor,
+  persistRecordedOnPeriodFor,
+  todayKey,
+} from "@/lib/daily-log-store";
+import {
+  isCycleStartCorrectionCandidate,
+  isSameCalendarDate,
+  scanCycleStartOverrides,
+} from "@/lib/cycle-day-sheet";
 import { Minus, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/profile")({
@@ -48,12 +59,51 @@ const fadeUp = {
 function ProfileScreen() {
   const navigate = useNavigate();
   const [form, setForm] = useState<Profile>({ name: "", goals: [] });
+  const [initialLastPeriod, setInitialLastPeriod] = useState<Date | null>(null);
+  const [startIntention, setStartIntention] = useState<"correct" | "new_cycle">("new_cycle");
+  const [clearPreviousStart, setClearPreviousStart] = useState(false);
+  const [selectedNegativeKeys, setSelectedNegativeKeys] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setForm(readProfile());
+    const initial = readProfile();
+    setForm(initial);
+    setInitialLastPeriod(initial.lastPeriod ?? null);
   }, []);
+
+  const hasLastPeriodChanged = Boolean(
+    initialLastPeriod &&
+    form.lastPeriod &&
+    !isSameCalendarDate(initialLastPeriod, form.lastPeriod),
+  );
+  const parsedCycleLength = Number(form.cycleLength) || CYCLE_DEFAULT;
+  const suggestedCorrection = Boolean(
+    hasLastPeriodChanged &&
+    initialLastPeriod &&
+    form.lastPeriod &&
+    isCycleStartCorrectionCandidate(initialLastPeriod, form.lastPeriod, parsedCycleLength),
+  );
+  const overrideScan =
+    hasLastPeriodChanged && form.lastPeriod
+      ? scanCycleStartOverrides({
+          targetDate: form.lastPeriod,
+          periodLengthDays: derive(form).periodLengthDays,
+          previousLastPeriod: initialLastPeriod,
+        })
+      : null;
+
+  useEffect(() => {
+    if (!hasLastPeriodChanged) {
+      setClearPreviousStart(false);
+      setSelectedNegativeKeys([]);
+      return;
+    }
+    const nextIntention = suggestedCorrection ? "correct" : "new_cycle";
+    setStartIntention(nextIntention);
+    setClearPreviousStart(Boolean(nextIntention === "correct" && overrideScan?.previousStartKey));
+    setSelectedNegativeKeys([]);
+  }, [hasLastPeriodChanged, suggestedCorrection, form.lastPeriod?.getTime()]);
 
   const update = <K extends keyof Profile>(key: K, value: Profile[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -67,10 +117,30 @@ function ProfileScreen() {
   const onSave = async () => {
     if (saving) return;
     setSaving(true);
-    const result = await saveProfile(form);
+    const result = await saveProfile(form, { rollbackOnFailure: true });
+    if (!result.ok) {
+      setSaving(false);
+      return;
+    }
+    if (form.lastPeriod) {
+      const startKey = todayKey(form.lastPeriod);
+      if (getRecordedOnPeriodFor(startKey) !== true) {
+        await persistRecordedOnPeriodFor(startKey, true, { emitAmbient: false });
+      }
+    }
+    if (
+      startIntention === "correct" &&
+      clearPreviousStart &&
+      overrideScan?.previousStartKey
+    ) {
+      await persistRecordedOnPeriodFor(overrideScan.previousStartKey, null, {
+        emitAmbient: false,
+      });
+    }
+    for (const key of selectedNegativeKeys) {
+      await persistRecordedOnPeriodFor(key, null, { emitAmbient: false });
+    }
     setSaving(false);
-    // Only confirm and leave the page once the backend has stored the profile.
-    if (!result.ok) return;
     setSaved(true);
     setTimeout(() => navigate({ to: "/me" }), 650);
   };
@@ -164,6 +234,86 @@ function ProfileScreen() {
               value={form.lastPeriod}
               onChange={(d) => update("lastPeriod", d)}
             />
+            {hasLastPeriodChanged && initialLastPeriod && (
+              <div className="space-y-2.5 rounded-2xl border border-border/50 bg-white/40 p-3 text-[12px] dark:border-white/10 dark:bg-white/5">
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/50 p-1 dark:bg-white/5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartIntention("correct");
+                      setClearPreviousStart(Boolean(overrideScan?.previousStartKey));
+                    }}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                      startIntention === "correct"
+                        ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                        : "text-foreground/75"
+                    }`}
+                  >
+                    Correct {format(initialLastPeriod, "MMM d")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartIntention("new_cycle");
+                      setClearPreviousStart(false);
+                    }}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                      startIntention === "new_cycle"
+                        ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                        : "text-foreground/75"
+                    }`}
+                  >
+                    Start new cycle
+                  </button>
+                </div>
+                {startIntention === "correct" && overrideScan?.previousStartKey && (
+                  <label className="flex cursor-pointer items-start gap-2.5 leading-snug text-foreground/80">
+                    <input
+                      type="checkbox"
+                      checked={clearPreviousStart}
+                      onChange={(e) => setClearPreviousStart(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+                    />
+                    <span>
+                      Clear the previous cycle-start mark on {format(initialLastPeriod, "MMM d")}
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        Uncheck if {format(initialLastPeriod, "MMM d")} had independent bleeding.
+                      </span>
+                    </span>
+                  </label>
+                )}
+                {overrideScan && overrideScan.conflictingNegativeOverrides.length > 0 && (
+                  <div className="space-y-1.5 border-t border-border/30 pt-2">
+                    <p className="text-[11px] font-medium text-foreground/85">
+                      Conflicting &ldquo;Not today&rdquo; overrides in new window:
+                    </p>
+                    {overrideScan.conflictingNegativeOverrides.map((item) => {
+                      const checked = selectedNegativeKeys.includes(item.dateKey);
+                      return (
+                        <label
+                          key={item.dateKey}
+                          className="flex cursor-pointer items-center gap-2 text-[11.5px] text-foreground/80"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedNegativeKeys((prev) =>
+                                e.target.checked
+                                  ? [...prev, item.dateKey]
+                                  : prev.filter((k) => k !== item.dateKey),
+                              )
+                            }
+                            className="h-3.5 w-3.5 rounded border-border accent-primary"
+                          />
+                          <span>Clear &ldquo;Not today&rdquo; on {format(item.date, "MMM d")}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </motion.section>
 

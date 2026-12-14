@@ -178,7 +178,7 @@ function CompanionScreen() {
     } else if (hero.kind === "ovulation" || hero.kind === "fertile") {
       prompts.push(
         {
-          label: "My fertile window today",
+          label: "My est. fertile window",
           icon: Sun,
           text: "Can you share a little about where my body is in its cycle today?",
         },

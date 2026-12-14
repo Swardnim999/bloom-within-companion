@@ -224,7 +224,7 @@ function HomeDashboard() {
           >
             <div className="flex items-center gap-2 text-muted-foreground">
               <Droplet className="h-3.5 w-3.5 text-petal" />
-              <span className="text-[11px] uppercase tracking-wider">Next period</span>
+              <span className="text-[11px] uppercase tracking-wider">Est. next period</span>
             </div>
             {profile.lastPeriod ? (
               <>
@@ -252,7 +252,7 @@ function HomeDashboard() {
           >
             <div className="flex items-center gap-2 text-muted-foreground">
               <Flower2 className="h-3.5 w-3.5 text-lavender" />
-              <span className="text-[11px] uppercase tracking-wider">Fertile</span>
+              <span className="text-[11px] uppercase tracking-wider">Est. fertile</span>
             </div>
             <p className="mt-3 font-display text-2xl">{fertileHeadline}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">Window · {fertileLabel}</p>

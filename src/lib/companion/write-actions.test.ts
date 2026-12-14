@@ -909,4 +909,61 @@ describe("Natural Mood-Logging Phrase Extensions & Safeguards", () => {
 
     expect(getMoodFor(dateKey)).toBe(beforeMood);
   });
+
+  it("blocks log_period_end when today is the current cycle start date", async () => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const key = dailyTodayKey(today);
+    const origWindow = globalThis.window;
+    const storage: Record<string, string> = {};
+    const mockStorage = {
+      getItem: (k: string) => (k in storage ? storage[k] : null),
+      setItem: (k: string, v: string) => {
+        storage[k] = String(v);
+      },
+      removeItem: (k: string) => {
+        delete storage[k];
+      },
+      clear: () => {
+        for (const k of Object.keys(storage)) delete storage[k];
+      },
+      key: (i: number) => Object.keys(storage)[i] ?? null,
+      get length() {
+        return Object.keys(storage).length;
+      },
+    };
+    globalThis.window = {
+      location: { hostname: "localhost" },
+      localStorage: mockStorage,
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as typeof window;
+
+    const { setCachedUserId } = await import("@/lib/session");
+    const { clearProfile, readProfile, saveProfile } = await import("@/lib/profile-store");
+    const { clearLocalDailyLogs, getRecordedOnPeriodFor, setOnPeriodFor } = await import(
+      "@/lib/daily-log-store"
+    );
+
+    try {
+      setCachedUserId("user-period-end-guard");
+      await saveProfile({ ...readProfile(), lastPeriod: today });
+      setOnPeriodFor(key, true);
+
+      const proposal = createCompanionActionProposal("log_period_end", {});
+      const result = await executeCompanionWriteAction(proposal);
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error).toContain("current cycle start date");
+      }
+      expect(getRecordedOnPeriodFor(key)).toBe(true);
+    } finally {
+      clearLocalDailyLogs();
+      clearProfile();
+      setCachedUserId(null);
+      globalThis.window = origWindow;
+    }
+  });
 });
