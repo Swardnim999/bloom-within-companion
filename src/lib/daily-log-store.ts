@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
-import { getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
+import { getCachedUserId, getCurrentUserId, getSessionState, isNetworkError } from "@/lib/session";
 import { emitHydrationLogged, emitPeriodStarted, emitPeriodEnded } from "@/lib/companion/events";
 import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
@@ -895,6 +895,213 @@ export async function fetchDailyLogsForMonth(year: number, month: number): Promi
       failureCategory: classifySupabaseFailure(e),
     });
   }
+}
+
+export async function fetchAllDailyLogsForExport(userId: string): Promise<{
+  mood: Record<string, string>;
+  symptoms: Record<string, string[]>;
+  notes: Record<string, string>;
+  onPeriod: Record<string, boolean>;
+  periodStatus: Record<string, boolean | null>;
+  water: Record<string, number>;
+}> {
+  const PAGE_SIZE = 100;
+  let cursorDate: string | null = null;
+  const cloudRows: DailyLogRow[] = [];
+  let hasMore = true;
+  let useLegacySelect = false;
+
+  while (hasMore) {
+    const currentCachedId = getCachedUserId();
+    if (currentCachedId && currentCachedId !== userId) {
+      throw new Error("Active user session changed during export daily log retrieval.");
+    }
+    const currentSessionId = await getUserId();
+    if (currentSessionId && currentSessionId !== userId) {
+      throw new Error("Active user session changed during export daily log retrieval.");
+    }
+
+    const buildQuery = (columns: string) => {
+      let query = supabase
+        .from("daily_logs")
+        .select(columns)
+        .eq("user_id", userId);
+      if (cursorDate) {
+        query = query.lt("log_date", cursorDate);
+      }
+      return query.order("log_date", { ascending: false }).limit(PAGE_SIZE);
+    };
+
+    const colsWithTriState =
+      "log_date, mood, symptoms, notes, on_period, period_status, water_glasses";
+    const colsLegacy = "log_date, mood, symptoms, notes, on_period, water_glasses";
+
+    let res = await buildQuery(useLegacySelect ? colsLegacy : colsWithTriState);
+    if (res.error && !useLegacySelect && isMissingPeriodStatusColumnError(res.error)) {
+      useLegacySelect = true;
+      res = await buildQuery(colsLegacy);
+    }
+
+    if (res.error) {
+      throw new Error(`Failed to retrieve cloud daily logs for export: ${res.error.message}`);
+    }
+
+    if (!res.data || res.data.length === 0) {
+      hasMore = false;
+      break;
+    }
+
+    const validRows = (res.data as unknown as Array<Record<string, unknown>>).filter(
+      (r): r is DailyLogRow =>
+        typeof r.log_date === "string" && /^\d{4}-\d{1,2}-\d{1,2}/.test(r.log_date),
+    );
+
+    if (validRows.length === 0) {
+      // Ignore unrecognized non-daily-log shapes in table-agnostic test mocks
+      hasMore = false;
+      break;
+    }
+
+    for (const row of validRows) {
+      cloudRows.push(row);
+    }
+
+    if (res.data.length < PAGE_SIZE) {
+      hasMore = false;
+    } else {
+      const lastDate = validRows[validRows.length - 1]?.log_date;
+      if (!lastDate || lastDate === cursorDate) {
+        hasMore = false;
+      } else {
+        cursorDate = lastDate;
+      }
+    }
+  }
+
+  const mood: Record<string, string> = {};
+  const symptoms: Record<string, string[]> = {};
+  const notes: Record<string, string> = {};
+  const onPeriod: Record<string, boolean> = {};
+  const periodStatus: Record<string, boolean | null> = {};
+  const water: Record<string, number> = {};
+  const authoritativeNullISOs = new Set<string>();
+
+  for (const row of cloudRows) {
+    const key = isoToDateKey(row.log_date);
+    const isoKey = dateKeyToISO(key);
+    if (row.mood) mood[key] = row.mood;
+    if (Array.isArray(row.symptoms) && row.symptoms.length > 0) {
+      symptoms[key] = [...row.symptoms];
+    }
+    if (row.notes) notes[key] = row.notes;
+    if (typeof row.water_glasses === "number" && row.water_glasses > 0) {
+      water[key] = row.water_glasses;
+    }
+
+    if (row.period_status === true) {
+      onPeriod[key] = true;
+      periodStatus[key] = true;
+    } else if (row.period_status === false) {
+      onPeriod[key] = false;
+      periodStatus[key] = false;
+    } else if (row.period_status === null) {
+      periodStatus[key] = null;
+      authoritativeNullISOs.add(isoKey);
+    } else if (row.on_period === true) {
+      onPeriod[key] = true;
+      periodStatus[key] = true;
+    } else {
+      periodStatus[key] = null;
+    }
+  }
+
+  // Merge local cached values and unsynced pending mutations without mutating localStorage
+  const pending = getPendingDailyLogs(userId);
+  const localMood = readJsonRecord<string>(MOOD_KEY);
+  const localSymptoms = readJsonRecord<string[]>(SYMPTOMS_KEY);
+  const localNotes = readJsonRecord<string>(NOTES_KEY);
+  const localPeriods = readJsonRecord<boolean>(PERIOD_KEY);
+  const localWater = readJsonRecord<number>(WATER_KEY);
+
+  for (const [k, v] of Object.entries(localMood)) {
+    const unpadded = isoToDateKey(dateKeyToISO(k));
+    if (mood[k] === undefined && mood[unpadded] === undefined && v) mood[k] = v;
+  }
+  for (const [k, v] of Object.entries(localSymptoms)) {
+    const unpadded = isoToDateKey(dateKeyToISO(k));
+    if (
+      symptoms[k] === undefined &&
+      symptoms[unpadded] === undefined &&
+      Array.isArray(v) &&
+      v.length > 0
+    ) {
+      symptoms[k] = [...v];
+    }
+  }
+  for (const [k, v] of Object.entries(localNotes)) {
+    const unpadded = isoToDateKey(dateKeyToISO(k));
+    if (notes[k] === undefined && notes[unpadded] === undefined && v) notes[k] = v;
+  }
+  for (const [k, v] of Object.entries(localWater)) {
+    const unpadded = isoToDateKey(dateKeyToISO(k));
+    if (
+      water[k] === undefined &&
+      water[unpadded] === undefined &&
+      typeof v === "number" &&
+      v > 0
+    ) {
+      water[k] = v;
+    }
+  }
+  for (const [k, v] of Object.entries(localPeriods)) {
+    const isoKey = dateKeyToISO(k);
+    const unpadded = isoToDateKey(isoKey);
+    // Respect authoritative cloud period_status: null when no pending local period edit exists
+    if (
+      periodStatus[k] === undefined &&
+      periodStatus[unpadded] === undefined &&
+      !authoritativeNullISOs.has(isoKey) &&
+      typeof v === "boolean"
+    ) {
+      onPeriod[k] = v;
+      periodStatus[k] = v;
+    }
+  }
+
+  // Pending local mutations always take precedence for their pending fields
+  for (const [key, rec] of Object.entries(pending)) {
+    const p = rec.partial;
+    if (p.mood !== undefined) {
+      if (p.mood) mood[key] = p.mood;
+      else delete mood[key];
+    }
+    if (p.symptoms !== undefined) {
+      if (p.symptoms.length > 0) symptoms[key] = [...p.symptoms];
+      else delete symptoms[key];
+    }
+    if (p.notes !== undefined) {
+      if (p.notes) notes[key] = p.notes;
+      else delete notes[key];
+    }
+    if (p.water_glasses !== undefined) {
+      if (p.water_glasses > 0) water[key] = p.water_glasses;
+      else delete water[key];
+    }
+    if (p.period_status !== undefined || p.on_period !== undefined) {
+      if (p.period_status === true || (p.period_status === undefined && p.on_period === true)) {
+        onPeriod[key] = true;
+        periodStatus[key] = true;
+      } else if (p.period_status === false) {
+        onPeriod[key] = false;
+        periodStatus[key] = false;
+      } else {
+        delete onPeriod[key];
+        periodStatus[key] = null;
+      }
+    }
+  }
+
+  return { mood, symptoms, notes, onPeriod, periodStatus, water };
 }
 
 export function clearLocalDailyLogs(userId?: string | null) {

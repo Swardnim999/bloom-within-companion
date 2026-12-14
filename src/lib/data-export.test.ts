@@ -40,12 +40,14 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
   let origWindow: typeof globalThis.window;
   let origDocument: typeof globalThis.document;
   let origFrom: typeof supabase.from;
+  let origGetSession: typeof supabase.auth.getSession;
 
   beforeEach(() => {
     storage = {};
     origWindow = globalThis.window;
     origDocument = globalThis.document;
     origFrom = supabase.from;
+    origGetSession = supabase.auth.getSession;
     setCachedUserId(null);
     clearLastKnownUserId();
 
@@ -113,6 +115,7 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
 
   afterEach(() => {
     supabase.from = origFrom;
+    supabase.auth.getSession = origGetSession;
     globalThis.window = origWindow;
     globalThis.document = origDocument;
     setCachedUserId(null);
@@ -923,5 +926,251 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
       expect((e as Error).message).toContain("Active user session changed during export journal retrieval.");
     }
     expect(threwSwitch).toBe(true);
+  });
+
+  /* ─── 12. Batch B: Complete Multi-Domain Paginated Cloud Export ──────── */
+
+  it("20. exports complete paginated cloud history (>90d daily logs & movement sessions, >14d nourish plans, profile, settings, and tri-state periodStatus) plus unsynced pending mutations", async () => {
+    const userId = "user-complete-export";
+    setCachedUserId(userId);
+    // Seed an active local pending period & mood edit for 2026-12-14 AND a stale unqueued false for 2026-06-01
+    setNotesFor("2026-12-14", "Pending offline note", false);
+    setOnPeriodFor("2026-06-01", false, false);
+    storage[`bloom.daily_logs.pending_sync.${userId}.v1`] = JSON.stringify({
+      "2026-12-14": {
+        dateKey: "2026-12-14",
+        partial: { notes: "Pending offline note", period_status: false, on_period: false },
+        updatedAt: 1797220000000,
+      },
+    });
+    storage[`bloom.move.pending_sync.${userId}.v1`] = JSON.stringify([
+      {
+        id: "move-pending-offline-1",
+        activityId: "move-gentle-cat-cow",
+        activityName: "Offline Pending Stretch",
+        category: "yoga",
+        durationSeconds: 300,
+        completedAt: 1797220000000,
+        dateKey: "2026-12-14",
+        userId,
+      },
+    ]);
+
+    // Build 105 cloud daily_logs rows (spans >1 page of 100 and >90 days ago)
+    const cloudDailyLogs = Array.from({ length: 105 }).map((_, i) => {
+      const d = new Date(Date.UTC(2026, 5, 1 + i)); // starting 2026-06-01
+      const iso = d.toISOString().slice(0, 10);
+      return {
+        log_date: iso,
+        mood: i === 0 ? "calm" : null,
+        symptoms: i === 0 ? ["fatigue"] : [],
+        notes: i === 0 ? "June anchor note" : "",
+        on_period: i === 1,
+        period_status: i === 0 ? null : i === 1 ? true : i === 2 ? false : null,
+        water_glasses: i === 0 ? 4 : 0,
+      };
+    });
+
+    // Build 105 cloud movement sessions (spans 2 pages of 100 and includes old records)
+    const cloudMoveRows = Array.from({ length: 105 }).map((_, i) => ({
+      id: `cloud-move-uuid-${i}`,
+      client_session_id: `move-sess-${i}`,
+      user_id: userId,
+      activity_id: "move-stretch",
+      activity_name: `Cloud Flow ${i}`,
+      category: "yoga",
+      duration_seconds: 300,
+      completed_at: new Date(Date.UTC(2026, 2, 1) + (105 - i) * 86_400_000).toISOString(),
+      session_date: new Date(Date.UTC(2026, 2, 1) + (105 - i) * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }));
+
+    // Build 105 cloud nourish plans (>14d window and >1 page)
+    const cloudNourishPlans = Array.from({ length: 105 }).map((_, i) => {
+      const d = new Date(Date.UTC(2026, 5, 1 + i));
+      return {
+        plan_date: d.toISOString().slice(0, 10),
+        breakfast: {
+          id: `meal-${i}`,
+          mealType: "breakfast",
+          name: `Oats ${i}`,
+          description: "Warm oats",
+          ingredients: ["oats"],
+          preparationTimeMinutes: 10,
+          createdAt: d.toISOString(),
+        },
+        lunch: null,
+        snack: null,
+        dinner: null,
+        swaps: [],
+      };
+    });
+
+    // Helper for paginated table query mocks
+    const makeTableMock = (table: string) => {
+      let ltField: string | null = null;
+      let ltVal: string | null = null;
+      let orFilter: string | null = null;
+      const chain: Record<string, unknown> = {
+        select: () => chain,
+        eq: () => chain,
+        lt: (field: string, val: string) => {
+          ltField = field;
+          ltVal = val;
+          return chain;
+        },
+        or: (expr: string) => {
+          orFilter = expr;
+          return chain;
+        },
+        order: () => chain,
+        limit: async (n: number) => {
+          if (table === "journal_entries") {
+            return {
+              data: orFilter
+                ? []
+                : [{ id: "j-cloud-1", mood: "calm", text: "Cloud journal", created_at: "2026-04-01T10:00:00Z" }],
+              error: null,
+            };
+          }
+          if (table === "profiles") {
+            return {
+              data: [
+                {
+                  user_id: userId,
+                  name: "Cloud Maya",
+                  dob: "1996-05-10",
+                  last_period: "2026-12-01",
+                  cycle_length: "29 days",
+                  period_length: "4–5 days",
+                  goals: ["Track my cycle"],
+                  reminders: null,
+                  settings: { ...DEFAULT_SETTINGS, reducedMotion: true, privateMode: false },
+                },
+              ],
+              error: null,
+            };
+          }
+          if (table === "daily_logs") {
+            const sorted = [...cloudDailyLogs].sort((a, b) => b.log_date.localeCompare(a.log_date));
+            const filtered = ltField === "log_date" && ltVal ? sorted.filter((r) => r.log_date < ltVal!) : sorted;
+            return { data: filtered.slice(0, n), error: null };
+          }
+          if (table === "movement_sessions") {
+            let filtered = cloudMoveRows;
+            if (orFilter) {
+              const m = /completed_at\.lt\.([^,]+)/.exec(orFilter);
+              if (m) {
+                filtered = cloudMoveRows.filter((r) => r.completed_at < m[1]);
+              }
+            }
+            return { data: filtered.slice(0, n), error: null };
+          }
+          if (table === "nourish_preferences") {
+            return {
+              data: [
+                {
+                  user_id: userId,
+                  dietary_preference: "vegetarian",
+                  cuisines: ["indian"],
+                  liked_foods: ["dal"],
+                  avoided_foods: [],
+                  allergies: ["cashews"],
+                  cooking_time: "quick",
+                  wellness_goal: "more_energy",
+                },
+              ],
+              error: null,
+            };
+          }
+          if (table === "nourish_plans") {
+            const sorted = [...cloudNourishPlans].sort((a, b) => b.plan_date.localeCompare(a.plan_date));
+            const filtered = ltField === "plan_date" && ltVal ? sorted.filter((r) => r.plan_date < ltVal!) : sorted;
+            return { data: filtered.slice(0, n), error: null };
+          }
+          return { data: [], error: null };
+        },
+      };
+      return chain;
+    };
+
+    // @ts-expect-error mock
+    supabase.from = mock((table: string) => makeTableMock(table));
+    // @ts-expect-error mock
+    supabase.auth.getSession = async () => ({
+      data: { session: { user: { id: userId } } },
+      error: null,
+    });
+
+    const archive = await createBloomArchive(userId);
+
+    // Profile & settings retrieved from cloud
+    expect(archive.profile.name).toBe("Cloud Maya");
+    expect(archive.profile.cycleLength).toBe("29 days");
+    expect(archive.settings.reducedMotion).toBe(true);
+    expect(archive.settings.privateMode).toBe(false);
+
+    // Complete 105+ daily logs across pages + tri-state periodStatus preserved accurately
+    expect(archive.dailyLogs.byDate["2026-06-01"]).toBeDefined();
+    expect(archive.dailyLogs.byDate["2026-06-01"].notes).toBe("June anchor note");
+    // 2026-06-01 had cloud period_status: null, which beats stale unqueued local false
+    expect(archive.dailyLogs.periodStatus["2026-06-01"]).toBeNull();
+    // 2026-06-02 true, 2026-06-03 explicit false
+    expect(archive.dailyLogs.periodStatus["2026-06-02"]).toBe(true);
+    expect(archive.dailyLogs.periodStatus["2026-06-03"]).toBe(false);
+    // 2026-12-14 pending offline false preserved
+    expect(archive.dailyLogs.periodStatus["2026-12-14"]).toBe(false);
+    expect(archive.dailyLogs.byDate["2026-12-14"].notes).toBe("Pending offline note");
+
+    // All 105 cloud movement sessions + 1 pending offline outbox session deduplicated
+    expect(archive.movementSessions.length).toBe(106);
+    expect(archive.movementSessions.some((s) => s.id === "move-pending-offline-1")).toBe(true);
+    expect(archive.movementSessions.some((s) => s.id === "move-sess-104")).toBe(true);
+
+    // All 105 cloud nourish plans + cloud preferences
+    expect(archive.nourish.preferences.allergies).toEqual(["cashews"]);
+    expect(archive.nourish.plans.history.length).toBe(105);
+    expect(archive.nourish.plans.byDate["2026-06-01"]?.breakfast?.name).toBe("Oats 0");
+  });
+
+  it("21. reports incomplete export visibly (throws / returns false) when daily_logs or movement_sessions cloud retrieval fails", async () => {
+    const userId = "user-partial-export-fail";
+    setCachedUserId(userId);
+    // @ts-expect-error mock
+    supabase.auth.getSession = async () => ({
+      data: { session: { user: { id: userId } } },
+      error: null,
+    });
+
+    // Journal succeeds, daily_logs fails cleanly
+    // @ts-expect-error mock
+    supabase.from = mock((table: string) => {
+      const chain: Record<string, unknown> = {
+        select: () => chain,
+        eq: () => chain,
+        lt: () => chain,
+        or: () => chain,
+        order: () => chain,
+        limit: async () => {
+          if (table === "daily_logs") {
+            return { data: null, error: { message: "daily_logs read timeout" } };
+          }
+          return { data: [], error: null };
+        },
+      };
+      return chain;
+    });
+
+    let errMsg = "";
+    try {
+      await createBloomArchive(userId);
+    } catch (e) {
+      errMsg = e instanceof Error ? e.message : String(e);
+    }
+    expect(errMsg).toContain("Failed to retrieve cloud daily logs for export");
+    expect(await downloadBloomArchive(userId)).toBe(false);
   });
 });

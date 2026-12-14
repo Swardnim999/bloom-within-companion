@@ -13,15 +13,18 @@ import {
   hydrateMoveSessionsFromCloud,
   canSafelyAttributeLegacySession,
   isHydrationInProgress,
+  getPendingMoveSessions,
+  clearPendingMoveSessions,
+  PENDING_MOVE_SESSIONS_KEY,
   MOVE_SESSIONS_STORAGE_KEY,
   MOVE_SESSIONS_EVENT,
   type CompletedMoveSession,
 } from "./move-session-store";
-import { clearAllLocalUserData } from "@/lib/auth-session-cleanup";
+import { clearAllLocalUserData, purgeAllUnsyncedAccountData } from "@/lib/auth-session-cleanup";
 import { getSymptomsFor, clearLocalSymptoms, todayKey } from "@/lib/symptoms-store";
 import { getRecentBloomEvents, clearBloomEventListeners } from "@/lib/companion/events";
 import { supabase } from "@/integrations/supabase/client";
-import { setCachedUserId } from "@/lib/session";
+import { setCachedUserId, clearLastKnownUserId } from "@/lib/session";
 
 describe("Move & Flow — Session Completion Tracking & Persistence", () => {
   let storage: Record<string, string> = {};
@@ -591,6 +594,7 @@ describe("Move & Flow — Session Completion Tracking & Persistence", () => {
       supabase.from = origSupabaseFrom;
       supabase.auth.getSession = origGetSession;
       setCachedUserId(null);
+      clearLastKnownUserId();
     });
 
     it("saves completed session locally before cloud synchronization and assigns active userId", () => {
@@ -1018,6 +1022,89 @@ describe("Move & Flow — Session Completion Tracking & Persistence", () => {
       await hydrateMoveSessionsFromCloud();
       expect(eventDispatched).toBe(true);
       globalThis.window.dispatchEvent = origDispatch;
+    });
+
+    it("preserves unsynced sessions across sign-out, isolates by user, deduplicates on re-login sync, and clears queue on success", async () => {
+      const userA = testUserId;
+      const userB = "user-other-move-account";
+      clearPendingMoveSessions();
+
+      // 1. Offline completion queues in User A's durable outbox
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: async () => ({ error: new Error("Failed to fetch") }),
+      }));
+
+      const recorded = recordMoveSession({
+        activityId: "move-gentle-cat-cow",
+        activityName: "Gentle Cat-Cow Flow",
+        category: "yoga",
+        durationSeconds: 360,
+        dateKey: "2026-12-10",
+        completedAt: 1797205000000,
+        userId: userA,
+      });
+      expect(recorded).not.toBeNull();
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(getPendingMoveSessions(userA).length).toBe(1);
+
+      // 2. Sign out wipes shared cache but keeps User A's outbox intact
+      clearAllLocalUserData(userA);
+      expect(readAllMoveSessions().length).toBe(0);
+      expect(getPendingMoveSessions(userA).length).toBe(1);
+
+      // 3. Another user cannot access or upload User A's queued session
+      // @ts-expect-error test mock
+      supabase.auth.getSession = async () => ({
+        data: { session: { user: { id: userB } } },
+        error: null,
+      });
+      setCachedUserId(userB);
+      expect(await syncPendingMoveSessionsToCloud(userB)).toBe(0);
+      expect(readAllMoveSessions().length).toBe(0);
+      expect(getPendingMoveSessions(userA).length).toBe(1);
+
+      // 4. User A signs back in and connectivity returns
+      // @ts-expect-error test mock
+      supabase.auth.getSession = async () => ({
+        data: { session: { user: { id: userA } } },
+        error: null,
+      });
+      setCachedUserId(userA);
+
+      const upsertedIds: string[] = [];
+      // @ts-expect-error test mock
+      supabase.from = mock(() => ({
+        upsert: async (payload: { client_session_id: string }) => {
+          upsertedIds.push(payload.client_session_id);
+          return { error: null };
+        },
+      }));
+
+      const synced = await syncPendingMoveSessionsToCloud(userA);
+      expect(synced).toBe(1);
+      expect(upsertedIds).toEqual([recorded!.id]);
+
+      // Restored cleanly without duplicates and removed from pending queue
+      const activeAfterSync = readAllMoveSessions();
+      expect(activeAfterSync.length).toBe(1);
+      expect(activeAfterSync[0].id).toBe(recorded!.id);
+      expect(activeAfterSync[0].syncedAt).toBeDefined();
+      expect(getPendingMoveSessions(userA).length).toBe(0);
+      expect(storage[PENDING_MOVE_SESSIONS_KEY(userA)]).toBeUndefined();
+
+      // Explicit deletion helper removes any pending entry
+      recordMoveSession({
+        activityId: "move-neck-shoulder-unwind",
+        activityName: "Neck & Shoulder Unwind",
+        durationSeconds: 300,
+        dateKey: "2026-12-11",
+        completedAt: 1797215000000,
+        userId: userA,
+      });
+      purgeAllUnsyncedAccountData(userA);
+      expect(getPendingMoveSessions(userA).length).toBe(0);
     });
   });
 });

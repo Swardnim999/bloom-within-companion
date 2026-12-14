@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { getSessionState, isNetworkError } from "@/lib/session";
+import { getCachedUserId, getSessionState, isNetworkError } from "@/lib/session";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
 import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
@@ -159,7 +159,7 @@ export function clearPendingSettings(userId: string, maxTimestamp?: number): voi
       }
     }
     window.localStorage.removeItem(PENDING_SETTINGS_KEY(userId));
-  } catch {}
+  } catch { }
 }
 
 export function hasPendingSettings(userId: string): boolean {
@@ -369,6 +369,55 @@ export async function hydrateSettingsFromCloud(): Promise<void> {
       failureCategory: classifySupabaseFailure(error),
     });
   }
+}
+
+/**
+ * Fetches authoritative settings from cloud for data export, merging any unsynced
+ * local pending settings edits while failing visibly if cloud retrieval fails.
+ */
+export async function fetchSettingsForExport(userId: string): Promise<BloomSettings> {
+  const currentCachedId = getCachedUserId();
+  if (currentCachedId && currentCachedId !== userId) {
+    throw new Error("Active user session changed during export settings retrieval.");
+  }
+  const activeId = await currentUserId();
+  if (activeId && activeId !== userId) {
+    throw new Error("Active user session changed during export settings retrieval.");
+  }
+
+  let query = supabase
+    .from("profiles")
+    .select("settings")
+    .eq("user_id", userId);
+
+  if (typeof (query as unknown as { order?: unknown }).order === "function") {
+    query = (
+      query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }
+    ).order("user_id", { ascending: true });
+  }
+
+  const { data, error } = await query.limit(1);
+  if (error) {
+    throw new Error(`Failed to retrieve cloud settings for export: ${error.message}`);
+  }
+
+  const recheckId = await currentUserId();
+  if (recheckId && recheckId !== userId) {
+    throw new Error("Active user session changed during export settings retrieval.");
+  }
+
+  const pending = getPendingSettings(userId);
+  if (pending) {
+    return pending;
+  }
+
+  const rows = Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+  const row = rows.find((r) => r && "settings" in r && r.settings && typeof r.settings === "object");
+  if (row) {
+    return normalizeSettings(row.settings);
+  }
+
+  return readLocal();
 }
 
 export function clearLocalSettings(userId?: string | null) {

@@ -34,6 +34,7 @@ const GENUINE_ROUTER = captureGenuineRouter();
 
 export interface RouterMockOverrides {
   pathname?: string;
+  search?: Record<string, unknown>;
   navigate?: (...args: unknown[]) => unknown;
   stubOutlet?: boolean;
   stubCatchBoundary?: boolean;
@@ -42,6 +43,7 @@ export interface RouterMockOverrides {
 
 interface ActiveRouterState {
   pathname: string;
+  search?: Record<string, unknown>;
   navigate: (...args: unknown[]) => unknown;
   stubOutlet: boolean;
   stubCatchBoundary: boolean;
@@ -145,6 +147,9 @@ function ScopedCreateFileRoute(path: string) {
     const origUseRouteContext = realRoute.useRouteContext as
       | ((opts?: unknown) => unknown)
       | undefined;
+    const origUseSearch = realRoute.useSearch as
+      | ((opts?: unknown) => unknown)
+      | undefined;
 
     return Object.assign(realRoute, {
       // Compatibility alias for tests accessing `Route.component` directly while keeping genuine `realRoute.options`.
@@ -155,6 +160,12 @@ function ScopedCreateFileRoute(path: string) {
           return undefined;
         }
         return origUseRouteContext?.call(realRoute, opts);
+      },
+      useSearch: (opts?: unknown) => {
+        if (activeRouterState) {
+          return activeRouterState.search ?? {};
+        }
+        return origUseSearch?.call(realRoute, opts);
       },
     });
   };
@@ -191,6 +202,7 @@ export function applyRouterMockOverrides(overrides: RouterMockOverrides = {}): v
   ensureRouterModuleMockRegistered();
   activeRouterState = {
     pathname: overrides.pathname ?? "/dashboard",
+    search: overrides.search,
     navigate: overrides.navigate ?? (() => {}),
     stubOutlet: overrides.stubOutlet ?? false,
     stubCatchBoundary: overrides.stubCatchBoundary ?? false,

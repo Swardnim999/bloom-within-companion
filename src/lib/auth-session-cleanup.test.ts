@@ -37,8 +37,19 @@ import {
 } from "@/lib/nourish/nourish-store";
 import { setPendingSettings, getPendingSettings, DEFAULT_SETTINGS } from "@/lib/settings-store";
 import { recordPendingDailyLog, getPendingDailyLogs } from "@/lib/daily-log-store";
+import {
+  recordMoveSession,
+  readAllMoveSessions,
+  getPendingMoveSessions,
+  PENDING_MOVE_SESSIONS_KEY,
+  MOVE_SESSIONS_STORAGE_KEY,
+} from "@/lib/move/move-session-store";
+import { setCompanionHandoff, peekCompanionHandoff } from "@/lib/companion/ambient-handoff";
+import { setMoveHandoff, peekMoveHandoff } from "@/lib/companion/move-handoff";
+import { setNourishHandoff, peekNourishHandoff } from "@/lib/companion/nourish-handoff";
+import { hydrateProfileFromCloud, fetchProfileForExport } from "@/lib/profile-store";
 import { supabase } from "@/integrations/supabase/client";
-import { setCachedUserId } from "@/lib/session";
+import { setCachedUserId, getCachedUserId } from "@/lib/session";
 
 describe("Milestone N9 Step 6 — Multi-Session / Cross-User Privacy Isolation", () => {
   let storage: Record<string, string> = {};
@@ -77,8 +88,8 @@ describe("Milestone N9 Step 6 — Multi-Session / Cross-User Privacy Isolation",
       location: { hostname: "localhost" },
       localStorage: mockStorage,
       dispatchEvent: () => true,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: () => { },
+      removeEventListener: () => { },
     } as unknown as typeof window;
   });
 
@@ -249,7 +260,7 @@ describe("Milestone N9 Step 6 — Multi-Session / Cross-User Privacy Isolation",
     setActiveStorageUserId("user-alpha");
     setCachedUserId("user-alpha");
 
-    let resolveUserAFetch: (val: unknown) => void = () => {};
+    let resolveUserAFetch: (val: unknown) => void = () => { };
     const userAFetchPromise = new Promise((resolve) => {
       resolveUserAFetch = resolve;
     });
@@ -590,6 +601,189 @@ describe("Milestone N9 Step 6 — Multi-Session / Cross-User Privacy Isolation",
       // Pending Nourish outbox is durably preserved for when User A logs back in
       expect(getPendingNourishRecord(userA)).not.toBeNull();
       expect(getPendingNourishRecord(userA)?.preferences?.dietaryPreference).toBe("vegetarian");
+    });
+  });
+
+  describe("Release Readiness Batch B — Missing Markers, Handoff Isolation & Outbox Durability", () => {
+    it("13. missing or corrupted active storage marker + protected data + sign-out purges all protected caches", () => {
+      // Simulate corrupted marker and protected user data without reliable active marker
+      storage[ACTIVE_USER_STORAGE_KEY] = "undefined";
+      storage["bloom.journal.entries.v1"] = JSON.stringify([
+        { id: "e1", createdAt: 1000, dateLabel: "Today", mood: "calm", text: "Private note" },
+      ]);
+      storage["bloom.mood.byDay.v1"] = JSON.stringify({ "2026-12-10": "calm" });
+      storage["bloom.onPeriod.byDay.v1"] = JSON.stringify({ "2026-12-10": false });
+      storage["bloom-onboarding-complete"] = "1";
+      storage[MOVE_SESSIONS_STORAGE_KEY] = JSON.stringify([
+        {
+          id: "move-1",
+          activityId: "move-stretch",
+          activityName: "Stretch",
+          durationSeconds: 300,
+          completedAt: 1797200000000,
+          dateKey: "2026-12-10",
+        },
+      ]);
+
+      handleAuthUserTransition(null);
+
+      expect(getActiveStorageUserId()).toBeNull();
+      expect(getCachedUserId()).toBeNull();
+      expect(getEntries().length).toBe(0);
+      expect(getMoodFor("2026-12-10")).toBeNull();
+      expect(readAllMoveSessions().length).toBe(0);
+      expect(isOnboardingComplete()).toBe(false);
+    });
+
+    it("14. sign-out and account switch clear all transient Companion handoffs (ambient, move, nourish) and emit cleanup event", () => {
+      let authCleanupEvents = 0;
+      const origDispatch = globalThis.window.dispatchEvent;
+      globalThis.window.dispatchEvent = (evt: Event) => {
+        if (evt.type === "bloom-auth-cleanup") {
+          authCleanupEvents++;
+        }
+        return true;
+      };
+
+      setActiveStorageUserId("user-alpha");
+      setCachedUserId("user-alpha");
+      setCompanionHandoff({
+        source: "surface",
+        surface: "emotional_patterns",
+        phase: "Luteal Phase",
+        topMood: "tender",
+      });
+      setMoveHandoff({
+        action: "open_activity",
+        activityId: "move-gentle-cat-cow",
+      });
+      setNourishHandoff({
+        action: "swap",
+        mealType: "dinner",
+      });
+
+      expect(peekCompanionHandoff()).not.toBeNull();
+      expect(peekMoveHandoff()).not.toBeNull();
+      expect(peekNourishHandoff()).not.toBeNull();
+
+      // Switch directly to user-beta
+      handleAuthUserTransition("user-beta");
+
+      expect(peekCompanionHandoff()).toBeNull();
+      expect(peekMoveHandoff()).toBeNull();
+      expect(peekNourishHandoff()).toBeNull();
+      expect(authCleanupEvents).toBeGreaterThanOrEqual(1);
+
+      // Populate again for user-beta and verify sign-out clears too
+      setNourishHandoff({ action: "swap", mealType: "lunch" });
+      handleAuthUserTransition(null);
+      expect(peekNourishHandoff()).toBeNull();
+      globalThis.window.dispatchEvent = origDispatch;
+    });
+
+    it("15. preserves user-scoped pending movement outbox on sign-out while isolating other users and purging on account deletion", async () => {
+      const userA = "user-move-a";
+      const userB = "user-move-b";
+
+      // Mock offline supabase
+      // @ts-expect-error mock
+      supabase.auth.getSession = async () => ({
+        data: { session: { user: { id: userA } } },
+        error: null,
+      });
+      // @ts-expect-error mock
+      supabase.from = mock(() => ({
+        upsert: async () => ({ error: new Error("Failed to fetch") }),
+      }));
+
+      setActiveStorageUserId(userA);
+      setCachedUserId(userA);
+
+      const session = recordMoveSession({
+        activityId: "move-gentle-cat-cow",
+        activityName: "Gentle Cat-Cow Flow",
+        durationSeconds: 300,
+        dateKey: "2026-12-10",
+        completedAt: 1797200000000,
+      });
+      expect(session).not.toBeNull();
+      expect(getPendingMoveSessions(userA).length).toBe(1);
+
+      // Sign out and switch to User B
+      handleAuthUserTransition(userB);
+      expect(readAllMoveSessions().length).toBe(0);
+      expect(getPendingMoveSessions(userB).length).toBe(0);
+      expect(getPendingMoveSessions(userA).length).toBe(1);
+
+      // Explicit account deletion of User A removes User A's pending move outbox without harming User B
+      setActiveStorageUserId(userB);
+      setCachedUserId(userB);
+      // @ts-expect-error mock
+      supabase.auth.getSession = async () => ({
+        data: { session: { user: { id: userB } } },
+        error: null,
+      });
+      const bSession = recordMoveSession({
+        activityId: "move-neck-shoulder-unwind",
+        activityName: "Neck & Shoulder Gentle Unwind",
+        durationSeconds: 300,
+        dateKey: "2026-12-10",
+        completedAt: 1797200010000,
+      });
+      expect(bSession).not.toBeNull();
+
+      purgeAllUnsyncedAccountData(userA);
+      expect(storage[PENDING_MOVE_SESSIONS_KEY(userA)]).toBeUndefined();
+      expect(getPendingMoveSessions(userB).length).toBe(1);
+    });
+
+    it("16. stale async profile hydration resolving after user switch cannot repopulate User B's profile cache", async () => {
+      setActiveStorageUserId("user-alpha");
+      setCachedUserId("user-alpha");
+
+      let resolveAlphaProfile: (val: unknown) => void = () => { };
+      const alphaProfilePromise = new Promise((resolve) => {
+        resolveAlphaProfile = resolve;
+      });
+
+      // @ts-expect-error mock
+      supabase.auth.getSession = async () => ({
+        data: { session: { user: { id: getActiveStorageUserId() ?? "unknown" } } },
+        error: null,
+      });
+      // @ts-expect-error mock
+      supabase.from = mock(() => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => alphaProfilePromise,
+          }),
+        }),
+      }));
+
+      const inFlight = hydrateProfileFromCloud();
+
+      // Switch to User B before User A's profile returns
+      handleAuthUserTransition("user-beta");
+      expect(readProfile()).toEqual({ name: "", goals: [] });
+
+      resolveAlphaProfile({
+        data: {
+          name: "Alpha Private Name",
+          dob: null,
+          last_period: null,
+          cycle_length: "28",
+          period_length: "5",
+          goals: [],
+          reminders: null,
+          onboarding_complete: true,
+        },
+        error: null,
+      });
+
+      const res = await inFlight;
+      expect(res.status).toBe("session_changed");
+      expect(readProfile().name).toBe("");
+      expect(isOnboardingComplete()).toBe(false);
     });
   });
 });

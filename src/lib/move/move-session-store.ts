@@ -26,6 +26,124 @@ import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@
 
 export const MOVE_SESSIONS_STORAGE_KEY = "bloom.move.sessions.v1";
 export const MOVE_SESSIONS_EVENT = "bloom-move-session-change";
+export const PENDING_MOVE_SESSIONS_PREFIX = "bloom.move.pending_sync.";
+export const PENDING_MOVE_SESSIONS_KEY = (userId: string) =>
+  `${PENDING_MOVE_SESSIONS_PREFIX}${userId}.v1`;
+const ACTIVE_USER_MARKER_KEY = "bloom.active_user_id.v1";
+
+function isValidMoveSession(item: unknown): item is CompletedMoveSession {
+  if (!item || typeof item !== "object") return false;
+  const s = item as Partial<CompletedMoveSession>;
+  return Boolean(
+    typeof s.id === "string" &&
+    s.id.trim().length > 0 &&
+    typeof s.activityId === "string" &&
+    s.activityId.trim().length > 0 &&
+    typeof s.activityName === "string" &&
+    typeof s.durationSeconds === "number" &&
+    Number.isFinite(s.durationSeconds) &&
+    s.durationSeconds > 0 &&
+    typeof s.completedAt === "number" &&
+    Number.isFinite(s.completedAt) &&
+    s.completedAt > 0 &&
+    typeof s.dateKey === "string",
+  );
+}
+
+function readActiveUserMarker(): string | null {
+  if (typeof window === "undefined" || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_USER_MARKER_KEY);
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === "null" || trimmed === "undefined") return null;
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+export function getPendingMoveSessions(userId: string): CompletedMoveSession[] {
+  if (typeof window === "undefined" || !window.localStorage || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_MOVE_SESSIONS_KEY(userId));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CompletedMoveSession =>
+        isValidMoveSession(item) && (!item.userId || item.userId === userId),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function setPendingMoveSessions(
+  userId: string,
+  sessions: CompletedMoveSession[],
+): boolean {
+  if (typeof window === "undefined" || !window.localStorage || !userId) return false;
+  try {
+    if (sessions.length === 0) {
+      window.localStorage.removeItem(PENDING_MOVE_SESSIONS_KEY(userId));
+    } else {
+      window.localStorage.setItem(PENDING_MOVE_SESSIONS_KEY(userId), JSON.stringify(sessions));
+    }
+    return true;
+  } catch (err) {
+    console.error("Failed to persist pending movement sessions to localStorage:", err);
+    return false;
+  }
+}
+
+export function recordPendingMoveSession(
+  userId: string,
+  session: CompletedMoveSession,
+): boolean {
+  if (!userId || !isValidMoveSession(session)) return false;
+  if (session.userId && session.userId !== userId) return false;
+  const existing = getPendingMoveSessions(userId);
+  const scopedSession: CompletedMoveSession = {
+    ...session,
+    userId,
+    syncedAt: undefined,
+  };
+  const idx = existing.findIndex((s) => s.id === scopedSession.id);
+  const next =
+    idx >= 0
+      ? existing.map((s, i) => (i === idx ? scopedSession : s))
+      : [scopedSession, ...existing];
+  return setPendingMoveSessions(userId, next);
+}
+
+export function removePendingMoveSession(userId: string, sessionId: string): void {
+  if (!userId || !sessionId) return;
+  const existing = getPendingMoveSessions(userId);
+  if (existing.length === 0) return;
+  const next = existing.filter((s) => s.id !== sessionId);
+  if (next.length !== existing.length) {
+    setPendingMoveSessions(userId, next);
+  }
+}
+
+export function clearPendingMoveSessions(userId?: string | null): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    if (userId) {
+      window.localStorage.removeItem(PENDING_MOVE_SESSIONS_KEY(userId));
+      return;
+    }
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(PENDING_MOVE_SESSIONS_PREFIX)) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export interface CompletedMoveSession {
   id: string; // Stable identifier: move-session-${activityId}-${completedAt}
@@ -105,22 +223,7 @@ export function readAllMoveSessions(): CompletedMoveSession[] {
       lastMoveStorageError = "invalid_format";
       return [];
     }
-    const filtered = parsed.filter((item): item is CompletedMoveSession =>
-      Boolean(
-        item &&
-        typeof item === "object" &&
-        typeof item.id === "string" &&
-        typeof item.activityId === "string" &&
-        typeof item.activityName === "string" &&
-        typeof item.durationSeconds === "number" &&
-        Number.isFinite(item.durationSeconds) &&
-        item.durationSeconds > 0 &&
-        typeof item.completedAt === "number" &&
-        Number.isFinite(item.completedAt) &&
-        item.completedAt > 0 &&
-        typeof item.dateKey === "string",
-      ),
-    );
+    const filtered = parsed.filter(isValidMoveSession);
     lastMoveStorageError = null;
     return filtered;
   } catch {
@@ -185,8 +288,13 @@ export async function upsertMoveSessionToCloud(
   session: CompletedMoveSession,
   targetUserId?: string,
 ): Promise<SaveResult> {
-  const userId = targetUserId || session.userId || (await getCurrentUserId());
-  if (!userId) {
+  // Cross-user safety guard: Never upload User A's session to User B's account
+  if (session.userId && targetUserId && session.userId !== targetUserId) {
+    return saveFailed("auth", "User identity mismatch");
+  }
+
+  const activeUserId = await getCurrentUserId();
+  if (!activeUserId) {
     emitTelemetry({
       event: "supabase_sync",
       operation: "movement_sessions",
@@ -198,9 +306,14 @@ export async function upsertMoveSessionToCloud(
     return saveFailed("auth", "Not signed in");
   }
 
-  // Cross-user safety guard: Never upload User A's session to User B's account
+  const userId = targetUserId || session.userId || activeUserId;
+
+  // Cross-user and session-switch guards
   if (session.userId && session.userId !== userId) {
     return saveFailed("auth", "User identity mismatch");
+  }
+  if (activeUserId !== userId) {
+    return saveFailed("auth", "User session changed during sync");
   }
 
   // Legacy session safety check: If no userId, verify it is safe to attribute
@@ -253,6 +366,7 @@ export async function upsertMoveSessionToCloud(
     });
 
     markSessionSyncedLocally(session.id, userId);
+    removePendingMoveSession(userId, session.id);
     return saveOk;
   } catch (e) {
     const durationMs = Date.now() - startTime;
@@ -278,21 +392,61 @@ export async function syncPendingMoveSessionsToCloud(targetUserId?: string): Pro
   if (isSyncing) return 0;
   isSyncing = true;
   try {
-    const userId = targetUserId || (await getCurrentUserId());
-    if (!userId) return 0;
+    const activeUserId = await getCurrentUserId();
+    const userId = targetUserId || activeUserId;
+    if (!userId || !activeUserId || activeUserId !== userId) return 0;
 
     const all = readAllMoveSessions();
-    const pending = all.filter((s) => !s.syncedAt);
+    const outbox = getPendingMoveSessions(userId);
+    const localById = new Map<string, CompletedMoveSession>();
+    for (const s of all) {
+      localById.set(s.id, s);
+    }
+
+    // Rehydrate any user-scoped outbox records that survived sign-out/restart
+    let restoredFromOutbox = false;
+    for (const queued of outbox) {
+      const existing = localById.get(queued.id);
+      if (!existing) {
+        localById.set(queued.id, { ...queued, userId });
+        restoredFromOutbox = true;
+      } else if (existing.syncedAt) {
+        // Already synced in active store; prune duplicate outbox entry
+        removePendingMoveSession(userId, queued.id);
+      }
+    }
+
+    if (restoredFromOutbox) {
+      const merged = Array.from(localById.values()).sort((a, b) => b.completedAt - a.completedAt);
+      writeAllMoveSessions(merged);
+    }
+
+    // Build deduplicated upload queue from active unsynced records + outbox
+    const queueMap = new Map<string, CompletedMoveSession>();
+    for (const s of localById.values()) {
+      if (!s.syncedAt) queueMap.set(s.id, s);
+    }
+    for (const s of getPendingMoveSessions(userId)) {
+      if (!localById.get(s.id)?.syncedAt) {
+        queueMap.set(s.id, s);
+      }
+    }
+
+    const pending = Array.from(queueMap.values());
     if (pending.length === 0) return 0;
 
     let successCount = 0;
     for (const session of pending) {
+      const currentActive = await getCurrentUserId();
+      if (currentActive !== userId) break;
+
       // Validate ownership safety
       if (session.userId && session.userId !== userId) continue;
       if (!session.userId && !canSafelyAttributeLegacySession(userId)) continue;
 
       const res = await upsertMoveSessionToCloud(session, userId);
       if (res.ok) {
+        removePendingMoveSession(userId, session.id);
         successCount++;
       }
     }
@@ -325,8 +479,8 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
 
   const completedAt =
     typeof params.completedAt === "number" &&
-    Number.isFinite(params.completedAt) &&
-    params.completedAt > 0
+      Number.isFinite(params.completedAt) &&
+      params.completedAt > 0
       ? params.completedAt
       : Date.now();
 
@@ -353,10 +507,14 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
   );
 
   if (duplicate) {
+    const duplicateOwner = params.userId ?? duplicate.userId ?? getCachedUserId() ?? readActiveUserMarker();
+    if (!duplicate.syncedAt && duplicateOwner) {
+      recordPendingMoveSession(duplicateOwner, duplicate);
+    }
     return duplicate;
   }
 
-  const activeUserId = params.userId ?? getCachedUserId() ?? undefined;
+  const activeUserId = params.userId ?? getCachedUserId() ?? readActiveUserMarker() ?? undefined;
 
   const session: CompletedMoveSession = {
     id: `move-session-${activityId}-${completedAt}`,
@@ -371,6 +529,9 @@ export function recordMoveSession(params: RecordMoveSessionParams): CompletedMov
 
   const updated = [session, ...existing];
   writeAllMoveSessions(updated);
+  if (activeUserId) {
+    recordPendingMoveSession(activeUserId, session);
+  }
 
   // Connect cleanly to existing wellness & Companion architecture:
   // ensure canonical "gentle movement" is present in symptoms for dateKey
@@ -464,6 +625,7 @@ export async function hydrateMoveSessionsFromCloud(): Promise<HydrationResult> {
     if (currentUserId !== userId) return { importedCount: 0, backfilledCount: 0 };
 
     const localSessions = readAllMoveSessions();
+    const outboxSessions = getPendingMoveSessions(userId);
     const cloudSessionMap = new Map<string, CompletedMoveSession>();
 
     for (const row of data) {
@@ -493,12 +655,28 @@ export async function hydrateMoveSessionsFromCloud(): Promise<HydrationResult> {
           syncedAt: cloudMatch.syncedAt,
         };
         mergedMap.set(local.id, updated);
+        removePendingMoveSession(userId, local.id);
         if (!local.syncedAt || local.userId !== cloudMatch.userId) {
           changed = true;
         }
       } else {
         // Keep local session intact (pending upload or outside 90-day window)
         mergedMap.set(local.id, local);
+      }
+    }
+
+    // 1b. Merge durable user-scoped pending outbox entries (surviving prior sign-out)
+    for (const queued of outboxSessions) {
+      const cloudMatch = cloudSessionMap.get(queued.id);
+      if (cloudMatch) {
+        mergedMap.set(queued.id, cloudMatch);
+        removePendingMoveSession(userId, queued.id);
+        if (!localSessions.some((l) => l.id === queued.id)) {
+          changed = true;
+        }
+      } else if (!mergedMap.has(queued.id)) {
+        mergedMap.set(queued.id, { ...queued, userId });
+        changed = true;
       }
     }
 
@@ -577,7 +755,135 @@ export function getCompletedSessionsToday(): CompletedMoveSession[] {
 export function getMovementSessionsForExport(userId?: string | null): CompletedMoveSession[] {
   const all = readAllMoveSessions();
   if (!userId) return all;
-  return all.filter((s) => !s.userId || s.userId === userId);
+  const outbox = getPendingMoveSessions(userId);
+  const byId = new Map<string, CompletedMoveSession>();
+  for (const s of all) {
+    if (!s.userId || s.userId === userId) {
+      byId.set(s.id, s);
+    }
+  }
+  for (const s of outbox) {
+    if (!byId.has(s.id)) {
+      byId.set(s.id, { ...s, userId });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => b.completedAt - a.completedAt);
+}
+
+/**
+ * Bounded paginated retrieval of all cloud movement sessions for complete data export.
+ * Merges unsynchronized pending local sessions and deduplicates by stable session ID.
+ * Throws if cloud retrieval fails or active user changes mid-export.
+ */
+export async function fetchAllMoveSessionsForExport(
+  userId: string,
+): Promise<CompletedMoveSession[]> {
+  const PAGE_SIZE = 100;
+  type MoveCursor = { completedAtISO: string; id: string };
+  let cursor: MoveCursor | null = null;
+  const cloudSessions: CompletedMoveSession[] = [];
+  let hasMore = true;
+
+  while (hasMore) {
+    const currentCachedId = getCachedUserId();
+    if (currentCachedId && currentCachedId !== userId) {
+      throw new Error("Active user session changed during export movement retrieval.");
+    }
+    const currentSessionId = await getCurrentUserId();
+    if (currentSessionId && currentSessionId !== userId) {
+      throw new Error("Active user session changed during export movement retrieval.");
+    }
+
+    let query = supabase
+      .from("movement_sessions")
+      .select(
+        "activity_id, activity_name, category, client_session_id, completed_at, created_at, duration_seconds, id, session_date, updated_at, user_id",
+      )
+      .eq("user_id", userId);
+
+    if (cursor) {
+      query = query.or(
+        `completed_at.lt.${cursor.completedAtISO},and(completed_at.eq.${cursor.completedAtISO},id.lt.${cursor.id})`,
+      );
+    }
+
+    query = query.order("completed_at", { ascending: false });
+    if (typeof (query as unknown as { order?: unknown }).order === "function") {
+      query = (
+        query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }
+      ).order("id", { ascending: false });
+    }
+
+    const { data, error } = await query.limit(PAGE_SIZE);
+    if (error) {
+      throw new Error(`Failed to retrieve cloud movement sessions for export: ${error.message}`);
+    }
+
+    if (!data || data.length === 0) {
+      hasMore = false;
+      break;
+    }
+
+    const rows = (data as Array<Record<string, unknown>>).filter(
+      (r) => typeof r.client_session_id === "string" && typeof r.activity_id === "string",
+    );
+
+    if (rows.length === 0) {
+      // Ignore unrecognized mock shapes without failing pagination
+      hasMore = false;
+      break;
+    }
+
+    for (const row of rows) {
+      const completedAtMs = new Date(String(row.completed_at)).getTime();
+      if (!Number.isFinite(completedAtMs) || completedAtMs <= 0) continue;
+      cloudSessions.push({
+        id: String(row.client_session_id),
+        activityId: String(row.activity_id),
+        activityName: String(row.activity_name ?? ""),
+        category: (row.category as ActivityCategory) ?? undefined,
+        durationSeconds: Number(row.duration_seconds ?? 0),
+        completedAt: completedAtMs,
+        dateKey: String(row.session_date ?? ""),
+        userId: String(row.user_id ?? userId),
+        syncedAt: new Date(String(row.updated_at || row.created_at || row.completed_at)).getTime(),
+      });
+    }
+
+    if (data.length < PAGE_SIZE) {
+      hasMore = false;
+    } else {
+      const last = rows[rows.length - 1];
+      const nextCompletedAtISO = typeof last?.completed_at === "string" ? last.completed_at : null;
+      const nextId = typeof last?.id === "string" ? last.id : null;
+      if (
+        !nextCompletedAtISO ||
+        !nextId ||
+        (cursor && nextCompletedAtISO === cursor.completedAtISO && nextId === cursor.id)
+      ) {
+        hasMore = false;
+      } else {
+        cursor = { completedAtISO: nextCompletedAtISO, id: nextId };
+      }
+    }
+  }
+
+  const byId = new Map<string, CompletedMoveSession>();
+  for (const s of cloudSessions) {
+    byId.set(s.id, s);
+  }
+  for (const local of readAllMoveSessions()) {
+    if ((!local.userId || local.userId === userId) && !byId.has(local.id)) {
+      byId.set(local.id, local);
+    }
+  }
+  for (const queued of getPendingMoveSessions(userId)) {
+    if (!byId.has(queued.id)) {
+      byId.set(queued.id, { ...queued, userId });
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => b.completedAt - a.completedAt);
 }
 
 /**

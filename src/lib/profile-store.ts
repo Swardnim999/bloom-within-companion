@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { reportSaveFailure, saveFailed, saveOk, type SaveResult } from "@/lib/save-feedback";
-import { getSessionState, isNetworkError } from "@/lib/session";
+import { getCachedUserId, getSessionState, isNetworkError } from "@/lib/session";
 import { emitTelemetry, bucketSupabaseLatency, classifySupabaseFailure } from "@/lib/telemetry";
 
 async function noUserFailure() {
@@ -99,7 +99,7 @@ export function clearPendingProfile(userId: string, maxTimestamp?: number): void
       }
     }
     window.localStorage.removeItem(PENDING_PROFILE_KEY(userId));
-  } catch {}
+  } catch { }
 }
 
 export function hasPendingProfile(userId: string): boolean {
@@ -149,7 +149,7 @@ export function clearPendingOnboarding(userId: string, maxTimestamp?: number): v
       }
     }
     window.localStorage.removeItem(PENDING_ONBOARDING_KEY(userId));
-  } catch {}
+  } catch { }
 }
 
 export function hasPendingOnboarding(userId: string): boolean {
@@ -203,7 +203,7 @@ export function clearOnboardingComplete() {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(DONE_KEY);
-  } catch {}
+  } catch { }
 }
 
 export type Profile = {
@@ -410,7 +410,7 @@ export function clearProfile(userId?: string | null) {
     window.localStorage.removeItem(KEY);
     window.localStorage.removeItem(DONE_KEY);
     window.dispatchEvent(new Event(EVENT));
-  } catch {}
+  } catch { }
 }
 
 const MS_PER_DAY = 86_400_000;
@@ -654,15 +654,38 @@ export async function syncPendingProfileToCloud(targetUserId?: string): Promise<
  * - Triggers an asynchronous push of pending changes instead of clobbering.
  * - Failed reads never wipe or corrupt existing valid local state.
  */
-export async function hydrateProfileFromCloud(): Promise<{
+export type HydrateProfileResult = {
+  status:
+  | "hydrated"
+  | "not_found"
+  | "offline"
+  | "error"
+  | "unauthenticated"
+  | "session_changed";
   found: boolean;
   onboardingComplete: boolean;
-}> {
-  if (typeof window === "undefined") return { found: false, onboardingComplete: false };
+  error?: string;
+};
+
+/**
+ * Pull the signed-in user's profile from Supabase, hydrate localStorage,
+ * and distinguish genuine new accounts ("not_found") from transient failures ("offline" | "error").
+ *
+ * Conflict-Safe Guarantees:
+ * - If local pending changes exist for this user, cloud data will NEVER overwrite them.
+ * - Triggers an asynchronous push of pending changes instead of clobbering.
+ * - Failed reads never wipe or corrupt existing valid local state or fabricate profile records.
+ */
+export async function hydrateProfileFromCloud(): Promise<HydrateProfileResult> {
+  if (typeof window === "undefined") {
+    return { status: "unauthenticated", found: false, onboardingComplete: false };
+  }
   const startTime = Date.now();
   try {
     const userId = await currentUserId();
-    if (!userId) return { found: false, onboardingComplete: false };
+    if (!userId) {
+      return { status: "unauthenticated", found: false, onboardingComplete: false };
+    }
     const { data, error } = await supabase
       .from("profiles")
       .select(
@@ -675,15 +698,21 @@ export async function hydrateProfileFromCloud(): Promise<{
     const latencyBucket = bucketSupabaseLatency(durationMs);
 
     if (error) {
+      const isOfflineStatus = isNetworkError(error);
       emitTelemetry({
         event: "supabase_sync",
         operation: "profile",
         action: "read",
-        status: isNetworkError(error) ? "offline" : "failure",
+        status: isOfflineStatus ? "offline" : "failure",
         latencyBucket,
         failureCategory: classifySupabaseFailure(error),
       });
-      return { found: false, onboardingComplete: false };
+      return {
+        status: isOfflineStatus ? "offline" : "error",
+        found: false,
+        onboardingComplete: false,
+        error: error.message || "Unable to load profile",
+      };
     }
 
     emitTelemetry({
@@ -694,11 +723,23 @@ export async function hydrateProfileFromCloud(): Promise<{
       latencyBucket,
     });
 
-    if (!data) return { found: false, onboardingComplete: false };
-
     // In-flight race guard: ensure current user still matches the fetched user
     const currentId = await currentUserId();
-    if (currentId !== userId) return { found: false, onboardingComplete: false };
+    if (currentId !== userId) {
+      return { status: "session_changed", found: false, onboardingComplete: false };
+    }
+
+    if (!data) {
+      const isOnboardingPending = hasPendingOnboarding(userId);
+      if (isOnboardingPending || hasPendingProfile(userId)) {
+        void syncPendingProfileToCloud(userId);
+      }
+      return {
+        status: "not_found",
+        found: false,
+        onboardingComplete: isOnboardingPending ? isOnboardingComplete() : false,
+      };
+    }
 
     // Conflict-safe reconciliation:
     // If user has pending local edits, DO NOT replace them with stale cloud data.
@@ -730,21 +771,93 @@ export async function hydrateProfileFromCloud(): Promise<{
     }
     window.dispatchEvent(new Event(EVENT));
     return {
+      status: "hydrated",
       found: true,
       onboardingComplete: isOnboardingPending ? isOnboardingComplete() : !!data.onboarding_complete,
     };
   } catch (e) {
     const durationMs = Date.now() - startTime;
+    const isOfflineStatus = isNetworkError(e);
     emitTelemetry({
       event: "supabase_sync",
       operation: "profile",
       action: "read",
-      status: isNetworkError(e) ? "offline" : "failure",
+      status: isOfflineStatus ? "offline" : "failure",
       latencyBucket: bucketSupabaseLatency(durationMs),
       failureCategory: classifySupabaseFailure(e),
     });
-    return { found: false, onboardingComplete: false };
+    return {
+      status: isOfflineStatus ? "offline" : "error",
+      found: false,
+      onboardingComplete: false,
+      error: e instanceof Error ? e.message : "Unable to load profile",
+    };
   }
+}
+
+/**
+ * Fetches authoritative profile data from cloud for data export, merging any unsynced
+ * local pending profile edits while aborting cleanly on user switch or network error.
+ */
+export async function fetchProfileForExport(userId: string): Promise<Profile> {
+  const currentCachedId = getCachedUserId();
+  if (currentCachedId && currentCachedId !== userId) {
+    throw new Error("Active user session changed during export profile retrieval.");
+  }
+  const activeId = await currentUserId();
+  if (activeId && activeId !== userId) {
+    throw new Error("Active user session changed during export profile retrieval.");
+  }
+
+  let query = supabase
+    .from("profiles")
+    .select("name, dob, last_period, cycle_length, period_length, goals, reminders")
+    .eq("user_id", userId);
+
+  if (typeof (query as unknown as { order?: unknown }).order === "function") {
+    query = (
+      query as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof query }
+    ).order("user_id", { ascending: true });
+  }
+
+  const { data, error } = await query.limit(1);
+  if (error) {
+    throw new Error(`Failed to retrieve cloud profile for export: ${error.message}`);
+  }
+
+  const recheckId = await currentUserId();
+  if (recheckId && recheckId !== userId) {
+    throw new Error("Active user session changed during export profile retrieval.");
+  }
+
+  const pending = getPendingProfile(userId);
+  if (pending) {
+    return pending;
+  }
+
+  const rows = Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+  const row = rows.find(
+    (r) =>
+      r &&
+      ("name" in r || "cycle_length" in r || "period_length" in r || "last_period" in r || "goals" in r),
+  );
+
+  if (row) {
+    return {
+      name: typeof row.name === "string" ? row.name : "",
+      dob: fromDateOnly(typeof row.dob === "string" ? row.dob : null),
+      lastPeriod: fromDateOnly(typeof row.last_period === "string" ? row.last_period : null),
+      cycleLength: typeof row.cycle_length === "string" ? row.cycle_length : undefined,
+      periodLength: typeof row.period_length === "string" ? row.period_length : undefined,
+      goals: Array.isArray(row.goals)
+        ? row.goals.filter((g): g is string => typeof g === "string")
+        : [],
+      reminders:
+        row.reminders === "yes" || row.reminders === "not-now" ? row.reminders : undefined,
+    };
+  }
+
+  return readProfile();
 }
 
 export function derive(p: Profile | null, referenceDate: Date = new Date()): DerivedProfile {

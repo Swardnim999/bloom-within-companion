@@ -35,11 +35,20 @@ import {
   clearPendingNourish,
   getNourishStorageKey,
 } from "@/lib/nourish/nourish-store";
-import { clearLocalMoveSessions, MOVE_SESSIONS_STORAGE_KEY } from "@/lib/move/move-session-store";
+import {
+  clearLocalMoveSessions,
+  clearPendingMoveSessions,
+  MOVE_SESSIONS_STORAGE_KEY,
+} from "@/lib/move/move-session-store";
 import { clearLocalAffirmations } from "@/lib/affirmations";
 import { getLastKnownUserId, clearLastKnownUserId, setCachedUserId } from "@/lib/session";
+import { clearCompanionHandoff } from "@/lib/companion/ambient-handoff";
+import { clearMoveHandoff } from "@/lib/companion/move-handoff";
+import { clearNourishHandoff } from "@/lib/companion/nourish-handoff";
+import { resetInterventionEngine } from "@/lib/companion/intervention";
 
 export const ACTIVE_USER_STORAGE_KEY = "bloom.active_user_id.v1";
+export const AUTH_CLEANUP_EVENT = "bloom-auth-cleanup";
 
 export const PROTECTED_DATA_KEYS = [
   "bloom.journal.entries.v1",
@@ -60,7 +69,10 @@ export function getActiveStorageUserId(): string | null {
   if (typeof window === "undefined" || !window.localStorage) return null;
   try {
     const raw = window.localStorage.getItem(ACTIVE_USER_STORAGE_KEY);
-    return raw && raw.trim() ? raw.trim() : null;
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === "null" || trimmed === "undefined") return null;
+    return trimmed;
   } catch {
     return null;
   }
@@ -72,13 +84,33 @@ export function getActiveStorageUserId(): string | null {
 export function setActiveStorageUserId(id: string | null): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
-    if (id && id.trim()) {
-      window.localStorage.setItem(ACTIVE_USER_STORAGE_KEY, id.trim());
+    const trimmed = typeof id === "string" ? id.trim() : "";
+    if (trimmed && trimmed !== "null" && trimmed !== "undefined") {
+      window.localStorage.setItem(ACTIVE_USER_STORAGE_KEY, trimmed);
     } else {
       window.localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
     }
   } catch {
     /* ignore storage write failures */
+  }
+}
+
+/**
+ * Clears all transient in-memory Companion handoffs, conversation context,
+ * and ambient cooldown/banner state across session transitions.
+ */
+export function clearTransientCompanionState(): void {
+  clearConversationStore();
+  clearCompanionHandoff();
+  clearMoveHandoff();
+  clearNourishHandoff();
+  resetInterventionEngine();
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new CustomEvent(AUTH_CLEANUP_EVENT));
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -97,7 +129,7 @@ export function hasUnscopedProtectedUserData(currentUserId?: string | null): boo
       return true;
     }
 
-    // Check for any Nourish cache keys that do not belong to currentUserId
+    // Check for any Nourish cache keys that do not belong to currentUserId (affirmations are already user-scoped per ID)
     const validNourishKey = currentUserId ? getNourishStorageKey(currentUserId) : null;
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
@@ -111,6 +143,12 @@ export function hasUnscopedProtectedUserData(currentUserId?: string | null): boo
           if (val && val.trim() && val.trim() !== "{}" && val.trim() !== "null") {
             return true;
           }
+        }
+      }
+      if (key === "bloom.affirmations.v1.null") {
+        const val = window.localStorage.getItem(key);
+        if (val && val.trim() && val.trim() !== "{}" && val.trim() !== "null") {
+          return true;
         }
       }
     }
@@ -136,6 +174,7 @@ export function purgeAllUnsyncedAccountData(userId: string): void {
   clearPendingJournal(userId);
   clearJournalTombstones(userId);
   clearPendingDailyLogs(userId);
+  clearPendingMoveSessions(userId);
   clearPendingNourish(userId);
 }
 
@@ -167,12 +206,13 @@ export function clearAllLocalUserData(targetUserId?: string | null): void {
   clearLocalSymptoms();
   clearLocalMoveSessions();
   clearLocalAffirmations(userToClear);
-  clearConversationStore();
+  clearTransientCompanionState();
   clearLocalNourish(userToClear);
   clearLastKnownUserId();
+  setCachedUserId(null);
   setActiveStorageUserId(null);
 
-  // Clear any residual foreign or unscoped nourish keys
+  // Clear any residual foreign or unscoped nourish keys (affirmations are handled cleanly per target/null in clearLocalAffirmations)
   if (typeof window !== "undefined" && window.localStorage) {
     try {
       const keysToRemove: string[] = [];
@@ -215,16 +255,32 @@ export function handleAuthUserTransition(newUserId: string | null): AuthTransiti
 
   // 1. Signed out / session lost
   if (!newUserId) {
-    if (!previousUserId) {
-      // Guest/pre-registration user who hasn't logged in: do not wipe local draft state
+    const lastKnownId = getLastKnownUserId();
+    const hasProtected = hasUnscopedProtectedUserData(null);
+    if (!previousUserId && !lastKnownId && !hasProtected) {
+      // Genuine guest/pre-registration user with only draft onboarding state:
+      // clear only transient in-memory Companion state and cached identity.
+      clearTransientCompanionState();
+      setCachedUserId(null);
       return { isSwitch: false };
     }
-    const targetId = previousUserId || getLastKnownUserId();
+    const targetId = previousUserId || lastKnownId;
     clearAllLocalUserData(targetId);
     return { isSwitch: false };
   }
 
   const cleanNewId = newUserId.trim();
+  if (!cleanNewId || cleanNewId === "null" || cleanNewId === "undefined") {
+    const lastKnownId = getLastKnownUserId();
+    const hasProtected = hasUnscopedProtectedUserData(null);
+    if (previousUserId || lastKnownId || hasProtected) {
+      clearAllLocalUserData(previousUserId || lastKnownId);
+    } else {
+      clearTransientCompanionState();
+      setCachedUserId(null);
+    }
+    return { isSwitch: false };
+  }
 
   // 2. Account switch detected with known previous user (previous authenticated user != new authenticated user)
   if (previousUserId && previousUserId !== cleanNewId) {

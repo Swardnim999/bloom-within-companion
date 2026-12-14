@@ -1,11 +1,12 @@
-import { getSettings, type BloomSettings } from "@/lib/settings-store";
-import { readProfile, type Profile } from "@/lib/profile-store";
+import { fetchSettingsForExport, getSettings, type BloomSettings } from "@/lib/settings-store";
+import { fetchProfileForExport, readProfile, type Profile } from "@/lib/profile-store";
 import {
   getEntries,
   fetchAllJournalEntriesForExport,
   type JournalEntry,
 } from "@/lib/journal-store";
 import {
+  fetchAllDailyLogsForExport,
   getAllDailyNotes,
   getAllDailyOnPeriod,
   getAllDailyWater,
@@ -13,10 +14,12 @@ import {
 import { getAllMoods } from "@/lib/mood-store";
 import { getAllSymptoms } from "@/lib/symptoms-store";
 import {
+  fetchAllMoveSessionsForExport,
   getMovementSessionsForExport,
   type CompletedMoveSession,
 } from "@/lib/move/move-session-store";
 import {
+  fetchAllNourishForExport,
   getNourishExportData,
   type NourishExportData,
 } from "@/lib/nourish/nourish-store";
@@ -56,6 +59,7 @@ export interface ExportedDailyLogs {
   symptoms: Record<string, string[]>;
   notes: Record<string, string>;
   onPeriod: Record<string, boolean>;
+  periodStatus: Record<string, boolean | null>;
   water: Record<string, number>;
   byDate: Record<string, DailyLogExportEntry>;
   // Backward compatibility with v1 parsers
@@ -147,18 +151,29 @@ export function normalizeExportDateKey(key: unknown): string | null {
  * 5. Legacy Raw Dictionaries: `mood`, `symptoms`, `notes`, `onPeriod`, `water`, and
  *    `bloom.*.byDay.v1` retain their exact, unmodified raw storage keys for 100% v1 backward compatibility.
  */
-export function getDailyLogsForExport(): ExportedDailyLogs {
-  const mood = getAllMoods();
-  const symptoms = getAllSymptoms();
-  const notes = getAllDailyNotes();
-  const onPeriod = getAllDailyOnPeriod();
-  const water = getAllDailyWater();
+export type DailyLogExportSources = {
+  mood: Record<string, string>;
+  symptoms: Record<string, string[]>;
+  notes: Record<string, string>;
+  onPeriod: Record<string, boolean>;
+  periodStatus?: Record<string, boolean | null>;
+  water: Record<string, number>;
+};
+
+export function getDailyLogsForExport(sources?: DailyLogExportSources): ExportedDailyLogs {
+  const mood = sources ? sources.mood : getAllMoods();
+  const symptoms = sources ? sources.symptoms : getAllSymptoms();
+  const notes = sources ? sources.notes : getAllDailyNotes();
+  const onPeriod = sources ? sources.onPeriod : getAllDailyOnPeriod();
+  const sourcePeriodStatus = sources?.periodStatus;
+  const water = sources ? sources.water : getAllDailyWater();
 
   const allDateKeys = new Set<string>([
     ...Object.keys(mood),
     ...Object.keys(symptoms),
     ...Object.keys(notes),
     ...Object.keys(onPeriod),
+    ...(sourcePeriodStatus ? Object.keys(sourcePeriodStatus) : []),
     ...Object.keys(water),
   ]);
 
@@ -175,13 +190,21 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
   });
 
   const mergedByDate: Record<string, DailyLogExportEntry> = {};
+  const mergedPeriodStatus: Record<string, boolean | null> = {};
 
   for (const rawKey of sortedRawKeys) {
     const targetKey = normalizeExportDateKey(rawKey) ?? rawKey;
     const rawMood = mood[rawKey] ?? null;
     const rawSymptoms = Array.isArray(symptoms[rawKey]) ? symptoms[rawKey] : [];
     const rawNotes = notes[rawKey] ?? "";
+    const hasExplicitPeriod = typeof onPeriod[rawKey] === "boolean";
     const rawOnPeriod = Boolean(onPeriod[rawKey]);
+    const rawPeriodStatus: boolean | null =
+      sourcePeriodStatus && rawKey in sourcePeriodStatus
+        ? sourcePeriodStatus[rawKey]
+        : hasExplicitPeriod
+          ? Boolean(onPeriod[rawKey])
+          : null;
     const rawWater = Number(water[rawKey] ?? 0);
 
     const existing = mergedByDate[targetKey];
@@ -194,6 +217,7 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
         onPeriod: rawOnPeriod,
         waterGlasses: rawWater,
       };
+      mergedPeriodStatus[targetKey] = rawPeriodStatus;
     } else {
       // 1. Mood: canonical/first defined takes precedence; if existing is null, use rawMood
       const resolvedMood = existing.mood ?? rawMood;
@@ -210,8 +234,15 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
         resolvedNotes = `${existing.notes}\n\n${rawNotes}`;
       }
 
-      // 4. Period: true if either entry indicates period
+      // 4. Period: true if either entry indicates period; tri-state preserves canonical precedence over null
       const resolvedOnPeriod = existing.onPeriod || rawOnPeriod;
+      const prevStatus = mergedPeriodStatus[targetKey];
+      const resolvedPeriodStatus: boolean | null =
+        prevStatus === true || rawPeriodStatus === true
+          ? true
+          : prevStatus === false || rawPeriodStatus === false
+            ? prevStatus ?? rawPeriodStatus
+            : null;
 
       // 5. Water: maximum glasses recorded
       const resolvedWater = Math.max(existing.waterGlasses, rawWater);
@@ -224,13 +255,16 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
         onPeriod: resolvedOnPeriod,
         waterGlasses: resolvedWater,
       };
+      mergedPeriodStatus[targetKey] = resolvedPeriodStatus;
     }
   }
 
-  // Ensure keys in byDate are sorted chronologically
+  // Ensure keys in byDate and periodStatus are sorted chronologically
   const byDate: Record<string, DailyLogExportEntry> = {};
+  const periodStatus: Record<string, boolean | null> = {};
   for (const key of Object.keys(mergedByDate).sort()) {
     byDate[key] = mergedByDate[key];
+    periodStatus[key] = mergedPeriodStatus[key] ?? null;
   }
 
   return {
@@ -238,6 +272,7 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
     symptoms,
     notes,
     onPeriod,
+    periodStatus,
     water,
     byDate,
     "bloom.mood.byDay.v1": mood,
@@ -251,33 +286,50 @@ export function getDailyLogsForExport(): ExportedDailyLogs {
 /**
  * Creates the complete in-memory versioned Bloom archive data structure.
  *
- * For authenticated users, retrieves complete journal history from cloud
- * without unbounded UI hydration, ensuring older moments are not omitted from backup.
+ * For authenticated users, retrieves complete cloud history across journal entries,
+ * daily logs (with tri-state period status), movement sessions, Nourish plans/preferences,
+ * profile, and settings using bounded pagination, merging any pending local changes.
  *
- * Throws an error if complete cloud retrieval fails to prevent silent partial archives.
+ * Throws an error if complete cloud retrieval fails or the active session changes,
+ * preventing silent partial archives or cross-account leakage.
  */
 export async function createBloomArchive(
   explicitUserId?: string | null,
 ): Promise<BloomArchiveData> {
   const activeUserId = resolveActiveUserId(explicitUserId);
-  let journalEntries: JournalEntry[];
 
   if (activeUserId) {
-    journalEntries = await fetchAllJournalEntriesForExport(activeUserId);
-  } else {
-    // Unauthenticated / guest session: export local-first journal entries
-    journalEntries = getEntries();
+    const journalEntries = await fetchAllJournalEntriesForExport(activeUserId);
+    const [profile, settings, dailyLogSources, movementSessions, nourish] = await Promise.all([
+      fetchProfileForExport(activeUserId),
+      fetchSettingsForExport(activeUserId),
+      fetchAllDailyLogsForExport(activeUserId),
+      fetchAllMoveSessionsForExport(activeUserId),
+      fetchAllNourishForExport(activeUserId),
+    ]);
+
+    return {
+      schemaVersion: "2.0",
+      exportedAt: new Date().toISOString(),
+      profile,
+      settings,
+      journalEntries,
+      dailyLogs: getDailyLogsForExport(dailyLogSources),
+      movementSessions,
+      nourish,
+    };
   }
 
+  // Unauthenticated / guest session: export local-first stores
   return {
     schemaVersion: "2.0",
     exportedAt: new Date().toISOString(),
     profile: readProfile(),
     settings: getSettings(),
-    journalEntries,
+    journalEntries: getEntries(),
     dailyLogs: getDailyLogsForExport(),
-    movementSessions: getMovementSessionsForExport(activeUserId),
-    nourish: getNourishExportData(activeUserId),
+    movementSessions: getMovementSessionsForExport(null),
+    nourish: getNourishExportData(null),
   };
 }
 

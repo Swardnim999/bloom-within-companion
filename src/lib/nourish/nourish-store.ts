@@ -962,6 +962,191 @@ export function getNourishExportData(userId?: string | null): NourishExportData 
   };
 }
 
+/**
+ * Retrieves complete cloud + local/pending Nourish preferences, meal plans (across all dates),
+ * and meal swaps using deterministic bounded pagination. Throws on failure or account switch.
+ */
+export async function fetchAllNourishForExport(userId: string): Promise<NourishExportData> {
+  const PAGE_SIZE = 100;
+
+  const verifyUser = async () => {
+    const cached = getCachedUserId();
+    if (cached && cached !== userId) {
+      throw new Error("Active user session changed during export nourish retrieval.");
+    }
+    const active = await getCurrentUserId();
+    if (active && active !== userId) {
+      throw new Error("Active user session changed during export nourish retrieval.");
+    }
+  };
+
+  await verifyUser();
+
+  // 1. Fetch preferences
+  let prefQuery = supabase
+    .from("nourish_preferences")
+    .select(
+      "dietary_preference, cuisines, liked_foods, avoided_foods, allergies, cooking_time, wellness_goal",
+    )
+    .eq("user_id", userId);
+
+  if (typeof (prefQuery as unknown as { order?: unknown }).order === "function") {
+    prefQuery = (
+      prefQuery as unknown as { order: (col: string, opts: { ascending: boolean }) => typeof prefQuery }
+    ).order("user_id", { ascending: true });
+  }
+
+  const { data: prefRows, error: prefError } = await prefQuery.limit(1);
+  if (prefError) {
+    throw new Error(`Failed to retrieve cloud nourish preferences for export: ${prefError.message}`);
+  }
+
+  // 2. Paginate all plans
+  let cursorDate: string | null = null;
+  const cloudPlanRows: Array<Record<string, unknown>> = [];
+  let hasMore = true;
+
+  while (hasMore) {
+    await verifyUser();
+
+    let planQuery = supabase
+      .from("nourish_plans")
+      .select("plan_date, breakfast, lunch, snack, dinner, swaps")
+      .eq("user_id", userId);
+
+    if (cursorDate) {
+      planQuery = planQuery.lt("plan_date", cursorDate);
+    }
+
+    const { data, error } = await planQuery.order("plan_date", { ascending: false }).limit(PAGE_SIZE);
+    if (error) {
+      throw new Error(`Failed to retrieve cloud nourish plans for export: ${error.message}`);
+    }
+
+    if (!data || data.length === 0) {
+      hasMore = false;
+      break;
+    }
+
+    const validPlans = (data as Array<Record<string, unknown>>).filter(
+      (r) => typeof r.plan_date === "string" && /^\d{4}-\d{1,2}-\d{1,2}/.test(r.plan_date),
+    );
+
+    if (validPlans.length === 0) {
+      hasMore = false;
+      break;
+    }
+
+    for (const row of validPlans) {
+      cloudPlanRows.push(row);
+    }
+
+    if (data.length < PAGE_SIZE) {
+      hasMore = false;
+    } else {
+      const lastDate = String(validPlans[validPlans.length - 1]?.plan_date ?? "");
+      if (!lastDate || lastDate === cursorDate) {
+        hasMore = false;
+      } else {
+        cursorDate = lastDate;
+      }
+    }
+  }
+
+  await verifyUser();
+
+  const localStore = readStoreData(userId);
+  const pending = getPendingNourishRecord(userId);
+
+  // Merge preferences: pending > cloud > local cache
+  let resolvedPreferences = { ...localStore.preferences };
+  const prefCandidates = Array.isArray(prefRows) ? (prefRows as Array<Record<string, unknown>>) : [];
+  const validPrefRow = prefCandidates.find(
+    (r) => r && ("dietary_preference" in r || "cuisines" in r || "allergies" in r),
+  );
+  if (validPrefRow) {
+    resolvedPreferences = normalizeNourishPreferences({
+      dietaryPreference: validPrefRow.dietary_preference,
+      cuisines: validPrefRow.cuisines,
+      likedFoods: validPrefRow.liked_foods,
+      avoidedFoods: validPrefRow.avoided_foods,
+      allergies: validPrefRow.allergies,
+      cookingTime: validPrefRow.cooking_time,
+      wellnessGoal: validPrefRow.wellness_goal,
+    });
+  }
+  if (pending?.preferences) {
+    resolvedPreferences = { ...pending.preferences };
+  }
+
+  // Merge plans & swaps without duplicates
+  const mergedPlansByDate: Record<string, TodayNourishPlan> = { ...localStore.plansByDate };
+  const swapById = new Map<string, MealSwap>();
+
+  for (const s of localStore.swaps) {
+    swapById.set(s.id, s);
+  }
+
+  for (const row of cloudPlanRows) {
+    const rowDateISO = String(row.plan_date);
+    const normalizedPlan = normalizeTodayPlan(
+      {
+        date: rowDateISO,
+        breakfast: row.breakfast,
+        lunch: row.lunch,
+        snack: row.snack,
+        dinner: row.dinner,
+      },
+      rowDateISO,
+    );
+    if (normalizedPlan) {
+      mergedPlansByDate[rowDateISO] = normalizedPlan;
+    }
+
+    if (Array.isArray(row.swaps)) {
+      for (const rawSwap of row.swaps) {
+        const normalizedSwap = normalizeMealSwap(rawSwap);
+        if (normalizedSwap && !swapById.has(normalizedSwap.id)) {
+          swapById.set(normalizedSwap.id, normalizedSwap);
+        }
+      }
+    }
+  }
+
+  // Pending plan updates take precedence over cloud/cached plans for that date
+  if (pending?.plansByDate) {
+    for (const [dateISO, pendingPlan] of Object.entries(pending.plansByDate)) {
+      mergedPlansByDate[dateISO] = pendingPlan;
+    }
+  }
+
+  const swaps = Array.from(swapById.values());
+  const byDate: Record<string, NourishPlanExport> = {};
+  const history: NourishPlanExport[] = [];
+
+  for (const [date, plan] of Object.entries(mergedPlansByDate)) {
+    const daySwaps = swaps.filter((s) => s.date === date);
+    const enrichedPlan: NourishPlanExport = {
+      ...plan,
+      swaps: daySwaps,
+    };
+    byDate[date] = enrichedPlan;
+    history.push(enrichedPlan);
+  }
+
+  history.sort((a, b) => b.date.localeCompare(a.date));
+
+  return {
+    preferences: resolvedPreferences,
+    plans: {
+      byDate,
+      history,
+      swaps,
+    },
+    swaps,
+  };
+}
+
 /* ─── Cloud Persistence & Synchronization ────────────────────────────────── */
 
 export async function upsertNourishPreferencesToCloud(

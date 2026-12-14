@@ -326,6 +326,19 @@ export function AmbientBloomContainer() {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onAuthCleanup = () => {
+      sessionRef.current = null;
+      activeRef.current = null;
+      setActive(null);
+    };
+    window.addEventListener("bloom-auth-cleanup", onAuthCleanup);
+    return () => {
+      window.removeEventListener("bloom-auth-cleanup", onAuthCleanup);
+    };
+  }, []);
+
   const handleDismiss = useCallback(() => {
     activeRef.current = null;
     setActive(null);
