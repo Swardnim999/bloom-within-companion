@@ -39,14 +39,15 @@ import {
   Moon,
   CloudRain,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useTodayMood, todayKey } from "@/lib/mood-store";
-import { useTodaySymptoms } from "@/lib/symptoms-store";
+import { useMemo } from "react";
+import { useMoodFor, todayKey } from "@/lib/mood-store";
+import { useSymptomsFor } from "@/lib/symptoms-store";
 import { useWaterFor } from "@/lib/daily-log-store";
 import { SYMPTOM_GROUPS } from "@/lib/symptom-catalog";
-import { useProfile, displayName } from "@/lib/profile-store";
+import { useProfile, derive, displayName } from "@/lib/profile-store";
 import { heroFor, fertileWindow } from "@/lib/cycle";
-import { useAffirmation } from "@/lib/affirmations";
+import { getLocalAffirmationDateKey, useAffirmation } from "@/lib/affirmations";
+import { getGreetingForDate, useLocalDayRollover } from "@/lib/date-rollover";
 
 const fadeUp = organicFadeUp;
 
@@ -70,32 +71,39 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 function HomeDashboard() {
   const { hasPersistentNav, hasAmbientBackdrop } = useAuthenticatedNav();
   const prefersReducedMotion = useBloomReducedMotion();
-  const [mood, setMood] = useTodayMood();
-  const waterDateKey = todayKey();
+  const today = useLocalDayRollover(true);
+  const waterDateKey = today ? todayKey(today) : todayKey();
+  const affirmationDateKey = today
+    ? getLocalAffirmationDateKey(today)
+    : getLocalAffirmationDateKey();
+  const [mood, setMood] = useMoodFor(waterDateKey);
   const [water, setWater] = useWaterFor(waterDateKey);
   const moodPulse = useMoodSelectionPulse(mood, waterDateKey);
-  const [symptoms, setSymptoms] = useTodaySymptoms();
-  const profile = useProfile();
-  const dailyAffirmation = useAffirmation({ surface: "home", category: "daily" });
+  const [symptoms, setSymptoms] = useSymptomsFor(waterDateKey);
+  const baseProfile = useProfile();
+  const profile = useMemo(
+    () => (today ? derive(baseProfile, today) : baseProfile),
+    [baseProfile, today],
+  );
+  const dailyAffirmation = useAffirmation({
+    surface: "home",
+    category: "daily",
+    dateKey: affirmationDateKey,
+  });
   const dailyAffirmationReveal = useAffirmationReveal({
     index: dailyAffirmation.index,
     scopeKey: `home:daily:${waterDateKey}`,
   });
   const name = displayName(profile, "love");
-  const [today, setToday] = useState<Date | null>(null);
-  useEffect(() => {
-    setToday(new Date());
-  }, []);
   const dateLabel = today
     ? today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })
     : "";
-  const hours = today ? today.getHours() : 8;
-  const greeting = hours < 12 ? "Good morning" : hours < 18 ? "Good afternoon" : "Good evening";
+  const greeting = today ? getGreetingForDate(today) : "Good morning";
   const nextPeriodLabel = profile.lastPeriod
     ? profile.nextPeriodDate.toLocaleDateString(undefined, { month: "long", day: "numeric" })
     : "—";
-  const hero = heroFor(profile);
-  const fertile = fertileWindow(profile);
+  const hero = heroFor(profile, today ?? undefined);
+  const fertile = fertileWindow(profile, today ?? undefined);
   const fertileLabel = fertile
     ? `${fertile.start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${fertile.end.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
     : "—";

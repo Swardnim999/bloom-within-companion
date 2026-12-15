@@ -880,4 +880,41 @@ describe("Milestone N9 — Journal Local-First Persistence & Offline Resilience"
       supabase.from = originalFrom;
     }
   });
+
+  it("16. aborts outbox and cloud write if account switches mid-addJournalEntry", async () => {
+    setCachedUserId("user-a");
+
+    let upsertCalls = 0;
+    const originalFrom = supabase.from;
+    // @ts-expect-error mock
+    supabase.from = mock(() => ({
+      upsert: () => {
+        upsertCalls += 1;
+        return {
+          select: () => ({
+            single: async () => ({ data: null, error: null }),
+          }),
+        };
+      },
+    }));
+
+    // @ts-expect-error mock auth session switched to user-b
+    supabase.auth.getSession = async () => ({
+      data: { session: { user: { id: "user-b" } } },
+      error: null,
+    });
+
+    try {
+      const res = await addJournalEntry({
+        mood: "calm",
+        text: "Account A entry during switch",
+      });
+
+      expect(res).toBeNull();
+      expect(upsertCalls).toBe(0);
+      expect(storage["bloom.journal.pending_sync.user-b.v1"]).toBeUndefined();
+    } finally {
+      supabase.from = originalFrom;
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import {
   buildCompanionContext,
   buildCompanionNourishContext,
@@ -19,14 +19,81 @@ import {
 } from "@/lib/nourish/nourish-store";
 
 import { setCachedUserId } from "@/lib/session";
+import { supabase } from "@/integrations/supabase/client";
 import { formatContextForPrompt } from "./persona";
 
+function createTestStorage(backing: Record<string, string>) {
+  return {
+    getItem: (k: string) => backing[k] ?? null,
+    setItem: (k: string, v: string) => {
+      backing[k] = String(v);
+    },
+    removeItem: (k: string) => {
+      delete backing[k];
+    },
+    clear: () => {
+      for (const k of Object.keys(backing)) delete backing[k];
+    },
+    key: (i: number) => Object.keys(backing)[i] ?? null,
+    get length() {
+      return Object.keys(backing).length;
+    },
+  };
+}
+
+function withMockBrowserEnv<T>(fn: (storage: Record<string, string>) => T): T {
+  const storage: Record<string, string> = {};
+  const mockStorage = createTestStorage(storage);
+  const origWindow = globalThis.window;
+  const origLocation = globalThis.location;
+  const origLocalStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+
+  try {
+    const mockLocation = { hostname: "localhost" } as Location;
+    globalThis.location = mockLocation;
+    (globalThis as unknown as { localStorage: unknown }).localStorage = mockStorage;
+    globalThis.window = {
+      location: mockLocation,
+      localStorage: mockStorage,
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as typeof window;
+
+    return fn(storage);
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.location = origLocation;
+    (globalThis as unknown as { localStorage?: unknown }).localStorage = origLocalStorage;
+  }
+}
+
 describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
+  let origGetSession: typeof supabase.auth.getSession;
+  let origGetUser: typeof supabase.auth.getUser;
+
   beforeEach(() => {
-    clearLocalNourish();
-    clearLocalNourish("user-qa-123");
-    clearLocalNourish("user-qa-456");
-    clearLocalNourish("user-uuid-789");
+    withMockBrowserEnv(() => {
+      origGetSession = supabase.auth.getSession;
+      origGetUser = supabase.auth.getUser;
+      supabase.auth.getSession = async () => ({
+        data: { session: null },
+        error: null,
+      });
+      supabase.auth.getUser = async () => {
+        throw new Error("Failed to fetch");
+      };
+      clearLocalNourish();
+      clearLocalNourish("user-qa-123");
+      clearLocalNourish("user-qa-456");
+      clearLocalNourish("user-uuid-789");
+      setCachedUserId(null);
+    });
+  });
+
+  afterEach(() => {
+    supabase.auth.getSession = origGetSession;
+    supabase.auth.getUser = origGetUser;
     setCachedUserId(null);
   });
 
@@ -355,25 +422,7 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
     // 1. Verify NOURISH_EVENT constant
     expect(NOURISH_EVENT).toBe("bloom-nourish-change");
 
-    const storage: Record<string, string> = {};
-    const origWindow = globalThis.window;
-
-    try {
-      globalThis.window = {
-        localStorage: {
-          getItem: (k: string) => storage[k] ?? null,
-          setItem: (k: string, v: string) => {
-            storage[k] = v;
-          },
-          removeItem: (k: string) => {
-            delete storage[k];
-          },
-        },
-        dispatchEvent: () => true,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      } as unknown as typeof window;
-
+    withMockBrowserEnv(() => {
       // 2. Set up store data
       setPreferences({
         dietaryPreference: "vegetarian",
@@ -442,9 +491,7 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
       expect(ctx.nourish?.todayPlan?.breakfast?.name).toBe("Vegetable Upma");
       expect(ctx.nourish?.todayPlan?.breakfast?.calories).toBe(280);
       expect(ctx.nourish?.todayPlan?.breakfast?.proteinGrams).toBe(8);
-    } finally {
-      globalThis.window = origWindow;
-    }
+    });
   });
 
   /* ── 12. Existing Companion context behavior remains unchanged ── */
@@ -480,25 +527,7 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
 
   /* ── 13. N6D Regression: User-scoped Nourish plan handoff to Companion context ── */
   it("reproduces N6D blocker & verifies fix: user-scoped today's Nourish plan is read by Companion context when userId is passed", () => {
-    const storage: Record<string, string> = {};
-    const origWindow = globalThis.window;
-
-    try {
-      globalThis.window = {
-        localStorage: {
-          getItem: (k: string) => storage[k] ?? null,
-          setItem: (k: string, v: string) => {
-            storage[k] = v;
-          },
-          removeItem: (k: string) => {
-            delete storage[k];
-          },
-        },
-        dispatchEvent: () => true,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      } as unknown as typeof window;
-
+    withMockBrowserEnv((storage) => {
       const userId = "user-qa-123";
       const now = new Date();
       const dKey = todayKey(now);
@@ -613,32 +642,12 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
         (ctx.nourish?.todayPlan?.breakfast as Record<string, unknown>).allergies,
       ).toBeUndefined();
       expect((ctx.nourish?.todayPlan?.breakfast as Record<string, unknown>).id).toBeUndefined();
-    } finally {
-      globalThis.window = origWindow;
-    }
+    });
   });
 
   /* ── 14. N6D Regression: Auto-resolves user-scoped plan via getCachedUserId ── */
   it("resolves user-scoped plan via getCachedUserId when userId is omitted from options", () => {
-    const storage: Record<string, string> = {};
-    const origWindow = globalThis.window;
-
-    try {
-      globalThis.window = {
-        localStorage: {
-          getItem: (k: string) => storage[k] ?? null,
-          setItem: (k: string, v: string) => {
-            storage[k] = v;
-          },
-          removeItem: (k: string) => {
-            delete storage[k];
-          },
-        },
-        dispatchEvent: () => true,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      } as unknown as typeof window;
-
+    withMockBrowserEnv(() => {
       const userId = "user-qa-456";
       const now = new Date();
       const dKey = todayKey(now);
@@ -679,32 +688,12 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
       expect(ctx.nourish?.todayPlan?.breakfast?.name).toBe("Lemon Poha");
       expect(ctx.nourish?.todayPlan?.breakfast?.calories).toBe(260);
       expect(ctx.nourish?.todayPlan?.breakfast?.proteinGrams).toBe(5);
-    } finally {
-      globalThis.window = origWindow;
-    }
+    });
   });
 
   /* ── 15. N6D Regression: Full navigation transition simulation (Nourish -> Companion -> Prompt) ── */
   it("simulates /nourish -> /companion navigation transition, ensuring prompt formatting sees today's meals", () => {
-    const storage: Record<string, string> = {};
-    const origWindow = globalThis.window;
-
-    try {
-      globalThis.window = {
-        localStorage: {
-          getItem: (k: string) => storage[k] ?? null,
-          setItem: (k: string, v: string) => {
-            storage[k] = v;
-          },
-          removeItem: (k: string) => {
-            delete storage[k];
-          },
-        },
-        dispatchEvent: () => true,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      } as unknown as typeof window;
-
+    withMockBrowserEnv(() => {
       const userId = "user-uuid-789";
       const now = new Date();
       const dKey = todayKey(now);
@@ -768,32 +757,12 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
       // 6. Assert: Privacy boundary preserved — NO raw ingredients or userId in the prompt
       expect(prompt).not.toContain("pumpkin seeds");
       expect(prompt).not.toContain(userId);
-    } finally {
-      globalThis.window = origWindow;
-    }
+    });
   });
 
   /* ── 16. N6D Regression: Strict User-Scoping Isolation & No Unscoped Fallback for Authenticated Users ── */
   it("enforces strict user-scoping: user A sees their plan, user B gets no plan, and authenticated users never read unscoped key", () => {
-    const storage: Record<string, string> = {};
-    const origWindow = globalThis.window;
-
-    try {
-      globalThis.window = {
-        localStorage: {
-          getItem: (k: string) => storage[k] ?? null,
-          setItem: (k: string, v: string) => {
-            storage[k] = v;
-          },
-          removeItem: (k: string) => {
-            delete storage[k];
-          },
-        },
-        dispatchEvent: () => true,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      } as unknown as typeof window;
-
+    withMockBrowserEnv((storage) => {
       const userA = "user-alice-111";
       const userB = "user-bob-222";
       const userC = "user-charlie-333";
@@ -876,8 +845,6 @@ describe("Milestone N6B-1 — Nourish Companion Context Layer", () => {
       const ctxUnauthenticated = readCurrentCompanionContext({ date: now, userId: null });
       expect(ctxUnauthenticated.nourish?.todayPlan).not.toBeNull();
       expect(ctxUnauthenticated.nourish?.todayPlan?.breakfast?.name).toBe("Legacy Unscoped Toast");
-    } finally {
-      globalThis.window = origWindow;
-    }
+    });
   });
 });

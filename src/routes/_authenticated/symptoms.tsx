@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { FeatureErrorFallback } from "@/components/feature-error-fallback";
 import { motion, AnimatePresence } from "motion/react";
@@ -38,20 +38,120 @@ const CATEGORY_ICONS: Record<SymptomCategory, React.ComponentType<{ className?: 
   wellness: Sparkles,
 };
 
-import { getSymptomsFor, setSymptomsFor, todayKey } from "@/lib/symptoms-store";
+import {
+  getSymptomsFor,
+  setSymptomsFor,
+  SYMPTOMS_EVENT,
+  SYMPTOMS_STORAGE_KEY,
+  todayKey,
+} from "@/lib/symptoms-store";
+import { AUTH_CLEANUP_EVENT } from "@/lib/auth-session-cleanup";
+import { useLocalDayRollover } from "@/lib/date-rollover";
 
 export function loadTodaysSymptoms(): string[] {
   return getSymptomsFor(todayKey());
 }
 
+export interface SymptomsSaveScheduleDeps {
+  saveTimerRef: { current: ReturnType<typeof setTimeout> | null };
+  targetDateKey: string;
+  getCurrentDateKey: () => string;
+  sessionEpoch: number;
+  getSessionEpoch: () => number;
+  isMounted: () => boolean;
+  onNavigate: () => void;
+  delayMs?: number;
+}
+
+export function scheduleSymptomsSaveRedirect(deps: SymptomsSaveScheduleDeps): void {
+  if (deps.saveTimerRef.current !== null) {
+    clearTimeout(deps.saveTimerRef.current);
+    deps.saveTimerRef.current = null;
+  }
+  deps.saveTimerRef.current = setTimeout(() => {
+    deps.saveTimerRef.current = null;
+    if (
+      !deps.isMounted() ||
+      deps.getSessionEpoch() !== deps.sessionEpoch ||
+      deps.getCurrentDateKey() !== deps.targetDateKey
+    ) {
+      return;
+    }
+    deps.onNavigate();
+  }, deps.delayMs ?? 900);
+}
+
 function SymptomsScreen() {
   const navigate = useNavigate();
+  const today = useLocalDayRollover(false);
+  const activeDateKey = today ? todayKey(today) : todayKey();
   const [selected, setSelected] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    setSelected(loadTodaysSymptoms());
+  const mountedRef = useRef(true);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionEpochRef = useRef(0);
+  const activeDateKeyRef = useRef(activeDateKey);
+  const prevDateKeyRef = useRef<string | null>(null);
+
+  activeDateKeyRef.current = activeDateKey;
+
+  const clearPendingSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
   }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPendingSaveTimer();
+    };
+  }, [clearPendingSaveTimer]);
+
+  useEffect(() => {
+    if (prevDateKeyRef.current !== null && prevDateKeyRef.current !== activeDateKey) {
+      clearPendingSaveTimer();
+      setSaved(false);
+    }
+    prevDateKeyRef.current = activeDateKey;
+    setSelected(getSymptomsFor(activeDateKey));
+
+    const onSymptomsChange = (e: Event) => {
+      const detail = (e as CustomEvent).detail as
+        | { dateKey?: string; symptoms?: string[] }
+        | undefined;
+      if (detail?.dateKey === activeDateKey && Array.isArray(detail.symptoms)) {
+        setSelected(detail.symptoms);
+      } else if (detail?.dateKey === "*") {
+        setSelected(getSymptomsFor(activeDateKey));
+      }
+    };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === SYMPTOMS_STORAGE_KEY) {
+        setSelected(getSymptomsFor(activeDateKey));
+      }
+    };
+
+    const onAuthCleanup = () => {
+      sessionEpochRef.current += 1;
+      clearPendingSaveTimer();
+      setSaved(false);
+      setSelected(getSymptomsFor(activeDateKey));
+    };
+
+    window.addEventListener(SYMPTOMS_EVENT, onSymptomsChange);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(AUTH_CLEANUP_EVENT, onAuthCleanup);
+    return () => {
+      window.removeEventListener(SYMPTOMS_EVENT, onSymptomsChange);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(AUTH_CLEANUP_EVENT, onAuthCleanup);
+    };
+  }, [activeDateKey, clearPendingSaveTimer]);
 
   const toggle = (s: string) =>
     setSelected((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
@@ -64,11 +164,19 @@ function SymptomsScreen() {
   }, [totalSelected]);
 
   const save = () => {
-    setSymptomsFor(todayKey(), selected);
+    const targetDateKey = activeDateKeyRef.current;
+    const capturedEpoch = sessionEpochRef.current;
+    setSymptomsFor(targetDateKey, selected);
     setSaved(true);
-    setTimeout(() => {
-      navigate({ to: "/dashboard" });
-    }, 900);
+    scheduleSymptomsSaveRedirect({
+      saveTimerRef,
+      targetDateKey,
+      getCurrentDateKey: () => activeDateKeyRef.current,
+      sessionEpoch: capturedEpoch,
+      getSessionEpoch: () => sessionEpochRef.current,
+      isMounted: () => mountedRef.current,
+      onNavigate: () => navigate({ to: "/dashboard" }),
+    });
   };
 
   return (

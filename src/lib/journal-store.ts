@@ -657,6 +657,7 @@ export async function addJournalEntry(input: {
   };
 
   // 2. Write to localStorage and notify UI immediately (local-first)
+  const expectedUserId = getCachedUserId();
   const previous = readLocal();
   const writeSuccess = writeLocal([localEntry, ...previous]);
   if (!writeSuccess) {
@@ -670,6 +671,9 @@ export async function addJournalEntry(input: {
 
   // 3. Attempt cloud persistence asynchronously
   const userId = await getUserId();
+  if (expectedUserId && userId && userId !== expectedUserId) {
+    return null;
+  }
   if (!userId) {
     reportSaveFailure("entry", await noUserFailure());
     return localEntry;

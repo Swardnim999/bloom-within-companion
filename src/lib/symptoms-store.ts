@@ -3,9 +3,11 @@ import { syncDailyLog } from "@/lib/daily-log-store";
 import { emitSymptomLogged, emitSelfCareLogged } from "@/lib/companion/events";
 import { GENTLE_WELLNESS } from "@/lib/restful-days";
 
-const STORAGE_KEY = "bloom.symptoms.byDay.v1";
+export const SYMPTOMS_STORAGE_KEY = "bloom.symptoms.byDay.v1";
+const STORAGE_KEY = SYMPTOMS_STORAGE_KEY;
 const LEGACY_KEY = "bloom-symptoms-today";
-const EVENT = "bloom-symptoms-change";
+export const SYMPTOMS_EVENT = "bloom-symptoms-change";
+const EVENT = SYMPTOMS_EVENT;
 
 export function todayKey(d: Date = new Date()): string {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;

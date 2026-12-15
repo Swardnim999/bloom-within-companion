@@ -40,9 +40,10 @@ import {
   X,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { todayKey as moodTodayKey, useTodayMood } from "@/lib/mood-store";
 import { useJournalEntries, type JournalEntry } from "@/lib/journal-store";
+import { AUTH_CLEANUP_EVENT } from "@/lib/auth-session-cleanup";
 import { useAffirmation } from "@/lib/affirmations";
 
 export const Route = createFileRoute("/_authenticated/journal")({
@@ -135,6 +136,75 @@ const MOOD_TONES: Record<string, string> = {
 };
 const toneFor = (m: string | null) => (m && MOOD_TONES[m]) || "from-blush/60 to-lavender/40";
 
+export interface JournalSaveControllerDeps {
+  add: (input: { mood: string | null; text: string }) => Promise<JournalEntry | null>;
+  isInFlight: () => boolean;
+  setInFlight: (saving: boolean) => void;
+  setSavingState: (saving: boolean) => void;
+  isMounted: () => boolean;
+  getSessionEpoch: () => number;
+  onSaved: () => void;
+}
+
+export async function runGuardedJournalSave(
+  input: { mood: string | null; text: string },
+  deps: JournalSaveControllerDeps,
+): Promise<"empty" | "in_flight" | "saved" | "failed" | "stale"> {
+  const text = input.text.trim();
+  if (!text) return "empty";
+  if (deps.isInFlight()) return "in_flight";
+
+  const epoch = deps.getSessionEpoch();
+  deps.setInFlight(true);
+  deps.setSavingState(true);
+
+  try {
+    const created = await deps.add({ mood: input.mood, text });
+    if (!deps.isMounted() || deps.getSessionEpoch() !== epoch) {
+      return "stale";
+    }
+    if (!created) return "failed";
+    deps.onSaved();
+    return "saved";
+  } catch {
+    return "failed";
+  } finally {
+    deps.setInFlight(false);
+    if (deps.isMounted()) {
+      deps.setSavingState(false);
+    }
+  }
+}
+
+export interface JournalDeleteControllerDeps {
+  getConfirmDeleteId: () => string | null;
+  setConfirmDeleteId: (id: string | null) => void;
+  closeOpenEntryIfId: (id: string) => void;
+  deletingIds: Set<string>;
+  getSessionEpoch: () => number;
+  remove: (id: string) => Promise<unknown>;
+}
+
+export async function runGuardedJournalDelete(
+  id: string,
+  deps: JournalDeleteControllerDeps,
+): Promise<"not_confirmed" | "in_flight" | "deleted" | "stale"> {
+  if (!id || deps.getConfirmDeleteId() !== id) return "not_confirmed";
+  if (deps.deletingIds.has(id)) return "in_flight";
+
+  const epoch = deps.getSessionEpoch();
+  deps.deletingIds.add(id);
+  deps.setConfirmDeleteId(null);
+  deps.closeOpenEntryIfId(id);
+
+  try {
+    await deps.remove(id);
+    return deps.getSessionEpoch() === epoch ? "deleted" : "stale";
+  } finally {
+    deps.deletingIds.delete(id);
+  }
+}
+
 function JournalScreen() {
   const { hasPersistentNav, hasAmbientBackdrop } = useAuthenticatedNav();
   const [mood, setMood] = useTodayMood();
@@ -150,21 +220,117 @@ function JournalScreen() {
   const { entries, hydrated, add, remove } = useJournalEntries();
   const [openEntry, setOpenEntry] = useState<JournalEntry | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const isSavingRef = useRef(false);
+  const confirmDeleteIdRef = useRef<string | null>(null);
+  confirmDeleteIdRef.current = confirmDeleteId;
+  const deletingIdsRef = useRef<Set<string>>(new Set());
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const sessionEpochRef = useRef(0);
+
+  const clearSavedTimer = useCallback(() => {
+    if (savedTimerRef.current !== null) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const onAuthCleanup = () => {
+      sessionEpochRef.current += 1;
+      clearSavedTimer();
+      isSavingRef.current = false;
+      confirmDeleteIdRef.current = null;
+      deletingIdsRef.current.clear();
+      setSaving(false);
+      setSaved(false);
+      setConfirmDeleteId(null);
+      setOpenEntry(null);
+    };
+    window.addEventListener(AUTH_CLEANUP_EVENT, onAuthCleanup);
+    return () => {
+      mountedRef.current = false;
+      clearSavedTimer();
+      window.removeEventListener(AUTH_CLEANUP_EVENT, onAuthCleanup);
+    };
+  }, [clearSavedTimer]);
+
+  // Clear stale confirmation / modal state if entries change (e.g. deleted or account switched)
+  useEffect(() => {
+    if (confirmDeleteId && !entries.some((e) => e.id === confirmDeleteId)) {
+      confirmDeleteIdRef.current = null;
+      setConfirmDeleteId(null);
+    }
+    setOpenEntry((curr) => (curr && !entries.some((e) => e.id === curr.id) ? null : curr));
+  }, [entries, confirmDeleteId]);
+
+  const openEntryModal = useCallback((target: JournalEntry) => {
+    confirmDeleteIdRef.current = null;
+    setConfirmDeleteId(null);
+    setOpenEntry(target);
+  }, []);
+
+  const closeEntryModal = useCallback(() => {
+    confirmDeleteIdRef.current = null;
+    setConfirmDeleteId(null);
+    setOpenEntry(null);
+  }, []);
+
+  const cancelDeleteConfirm = useCallback(() => {
+    confirmDeleteIdRef.current = null;
+    setConfirmDeleteId(null);
+  }, []);
+
+  const requestDeleteConfirm = useCallback((id: string) => {
+    if (deletingIdsRef.current.has(id)) return;
+    confirmDeleteIdRef.current = id;
+    setConfirmDeleteId(id);
+  }, []);
 
   const handleSave = async () => {
-    const text = entry.trim();
-    if (!text) return;
-    const created = await add({ mood, text });
-    if (!created) return;
-    setEntry("");
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2200);
+    await runGuardedJournalSave(
+      { mood, text: entry },
+      {
+        add,
+        isInFlight: () => isSavingRef.current,
+        setInFlight: (next) => {
+          isSavingRef.current = next;
+        },
+        setSavingState: setSaving,
+        isMounted: () => mountedRef.current,
+        getSessionEpoch: () => sessionEpochRef.current,
+        onSaved: () => {
+          setEntry("");
+          setSaved(true);
+          clearSavedTimer();
+          savedTimerRef.current = setTimeout(() => {
+            savedTimerRef.current = null;
+            if (mountedRef.current) {
+              setSaved(false);
+            }
+          }, 2200);
+        },
+      },
+    );
   };
 
   const handleDelete = (id: string) => {
-    void remove(id);
-    setConfirmDeleteId(null);
-    setOpenEntry((curr) => (curr?.id === id ? null : curr));
+    void runGuardedJournalDelete(id, {
+      getConfirmDeleteId: () => confirmDeleteIdRef.current,
+      setConfirmDeleteId: (next) => {
+        confirmDeleteIdRef.current = next;
+        setConfirmDeleteId(next);
+      },
+      closeOpenEntryIfId: (targetId) => {
+        setOpenEntry((curr) => (curr?.id === targetId ? null : curr));
+      },
+      deletingIds: deletingIdsRef.current,
+      getSessionEpoch: () => sessionEpochRef.current,
+      remove,
+    });
   };
 
   const recentEntries = useMemo(() => entries.slice(0, 3), [entries]);
@@ -354,12 +520,15 @@ function JournalScreen() {
                 <span className="text-[11px] uppercase tracking-wider">Write freely</span>
               </div>
               <motion.button
-                whileTap={{ scale: 0.9 }}
+                type="button"
+                disabled={saving}
+                aria-busy={saving}
+                whileTap={!saving ? { scale: 0.9 } : undefined}
                 onClick={handleSave}
-                className="flex h-8 items-center gap-1.5 rounded-full bg-gradient-hero px-3 text-[11px] text-primary-foreground shadow-soft"
+                className="flex h-8 items-center gap-1.5 rounded-full bg-gradient-hero px-3 text-[11px] text-primary-foreground shadow-soft disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="h-3 w-3" />
-                Save
+                {saving ? "Saving…" : "Save"}
               </motion.button>
             </div>
 
@@ -461,7 +630,7 @@ function JournalScreen() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 4 }}
                   whileTap={{ scale: 0.98 }}
-                  onClick={() => !isConfirming && setOpenEntry(e)}
+                  onClick={() => !isConfirming && openEntryModal(e)}
                   className="glass relative flex items-start gap-3 overflow-hidden rounded-2xl p-4 shadow-soft cursor-pointer"
                 >
                   <div
@@ -490,13 +659,15 @@ function JournalScreen() {
                     {isConfirming ? (
                       <div className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => handleDelete(e.id)}
                           className="rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-medium text-white shadow-soft dark:bg-rose-500/90"
                         >
                           Release
                         </button>
                         <button
-                          onClick={() => setConfirmDeleteId(null)}
+                          type="button"
+                          onClick={cancelDeleteConfirm}
                           className="rounded-full bg-white/60 px-2.5 py-1 text-[10px] text-foreground shadow-soft dark:bg-white/10"
                         >
                           Keep
@@ -504,7 +675,8 @@ function JournalScreen() {
                       </div>
                     ) : (
                       <button
-                        onClick={() => setConfirmDeleteId(e.id)}
+                        type="button"
+                        onClick={() => requestDeleteConfirm(e.id)}
                         aria-label="Delete entry"
                         className="flex h-7 w-7 items-center justify-center rounded-full bg-white/60 text-muted-foreground shadow-soft transition hover:text-rose-400 dark:bg-white/10"
                       >
@@ -571,7 +743,7 @@ function JournalScreen() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-30 flex items-end justify-center bg-black/30 backdrop-blur-sm sm:items-center"
-            onClick={() => setOpenEntry(null)}
+            onClick={closeEntryModal}
           >
             <motion.div
               initial={{ y: 40, opacity: 0, scale: 0.98 }}
@@ -605,7 +777,8 @@ function JournalScreen() {
                     )}
                   </div>
                   <button
-                    onClick={() => setOpenEntry(null)}
+                    type="button"
+                    onClick={closeEntryModal}
                     aria-label="Close"
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-white/60 text-muted-foreground shadow-soft dark:bg-white/10"
                   >
@@ -619,12 +792,14 @@ function JournalScreen() {
                   {confirmDeleteId === openEntry.id ? (
                     <>
                       <button
-                        onClick={() => setConfirmDeleteId(null)}
+                        type="button"
+                        onClick={cancelDeleteConfirm}
                         className="rounded-full bg-white/60 px-3 py-1.5 text-[11px] text-foreground shadow-soft dark:bg-white/10"
                       >
                         Keep
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleDelete(openEntry.id)}
                         className="rounded-full bg-rose-600 px-3 py-1.5 text-[11px] font-medium text-white shadow-soft dark:bg-rose-500/90"
                       >
@@ -633,7 +808,8 @@ function JournalScreen() {
                     </>
                   ) : (
                     <button
-                      onClick={() => setConfirmDeleteId(openEntry.id)}
+                      type="button"
+                      onClick={() => requestDeleteConfirm(openEntry.id)}
                       className="flex items-center gap-1.5 rounded-full bg-white/60 px-3 py-1.5 text-[11px] text-muted-foreground shadow-soft transition hover:text-rose-400 dark:bg-white/10"
                     >
                       <Trash2 className="h-3 w-3" />
