@@ -148,7 +148,8 @@ const themeInitScript = `(function(){try{var t=localStorage.getItem('bloom-theme
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    // Intentional pre-hydration mismatch: themeInitScript updates <html> before React hydrates to prevent FOUC.
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />

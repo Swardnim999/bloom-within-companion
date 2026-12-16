@@ -36,3 +36,4 @@ dist-ssr
 
 # Supabase CLI temporary metadata
 supabase/.temp/
+supabase/.branches/

@@ -145,11 +145,17 @@
     border-color: var(--color-border);
   }
 
+  html {
+    min-height: 100%;
+    background-color: var(--background);
+    background-image: var(--gradient-soft);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+  }
+
   html,
   body {
     font-family: var(--font-sans);
-    background: var(--gradient-soft);
-    background-attachment: fixed;
     color: var(--color-foreground);
     -webkit-font-smoothing: antialiased;
     scrollbar-width: none;
@@ -157,6 +163,11 @@
     transition:
       background-color 600ms ease,
       color 600ms ease;
+  }
+
+  body {
+    min-height: 100%;
+    background: transparent;
   }
 
   * {
