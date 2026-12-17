@@ -102,7 +102,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "Bloom Within — Cycle, Movement, Nourishment & Wellness Companion" },
       {
         name: "description",
@@ -110,6 +110,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "A calm, privacy-conscious cycle, movement, nourishment, journaling, and wellness companion.",
       },
       { name: "author", content: "Bloom Within" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
+      { name: "apple-mobile-web-app-title", content: "Bloom Within" },
       { property: "og:title", content: "Bloom Within — Cycle, Movement, Nourishment & Wellness Companion" },
       {
         property: "og:description",
@@ -126,6 +130,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
     links: [
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "icon", href: "/favicon.ico", sizes: "any" },
+      { rel: "icon", type: "image/png", sizes: "32x32", href: "/icons/icon-32.png" },
+      { rel: "apple-touch-icon", sizes: "180x180", href: "/icons/apple-touch-icon.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -151,6 +159,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
     // Intentional pre-hydration mismatch: themeInitScript updates <html> before React hydrates to prevent FOUC.
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
+        <meta name="theme-color" content="#21141e" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#fcf5f4" media="(prefers-color-scheme: light)" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />
       </head>
