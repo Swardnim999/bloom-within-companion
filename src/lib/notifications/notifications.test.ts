@@ -20,8 +20,9 @@ import {
   ALLOWED_NOTIFICATION_ROUTES,
   NOTIFICATION_CATEGORIES,
 } from "./types";
-import { sendWebPushNotification } from "./web-push.server";
+import { sendWebPushNotification, validateVapidKeys } from "./web-push.server";
 import { claimAndDispatchToUserDevices } from "./delivery-coordinator.server";
+import { runScheduledNotificationBatch } from "./scheduler.server";
 import { resolveGentleRemindersSnapshot } from "./client";
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -726,6 +727,566 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
 
       const cfg = getServerConfig();
       expect(cfg.enableScheduledNotifications).toBe(false);
+    });
+  });
+
+  describe("7. Phase 2 — Automated Scheduled Dispatcher, Bounded Retries & Concurrency", () => {
+    it("remains disabled by default and skips cleanly when VAPID configuration is missing or invalid", async () => {
+      const disabledResult = await runScheduledNotificationBatch();
+      expect(disabledResult.enabled).toBe(false);
+      expect(disabledResult.skipped).toBe(true);
+      expect(disabledResult.reason).toBe("scheduled_notifications_disabled");
+      expect(disabledResult.processedUsers).toBe(0);
+
+      expect(validateVapidKeys(null).valid).toBe(false);
+      expect(
+        validateVapidKeys({ publicKey: "short", privateKey: "short", subject: "http://bad" }).valid,
+      ).toBe(false);
+
+      const missingVapidResult = await runScheduledNotificationBatch({
+        enableScheduledNotifications: true,
+        vapidKeys: null,
+      });
+      expect(missingVapidResult.enabled).toBe(true);
+      expect(missingVapidResult.skipped).toBe(true);
+      expect(missingVapidResult.reason).toBe("invalid_vapid_config");
+    });
+
+    it("enforces atomic cross-category spacing and daily ceilings across concurrent claims", async () => {
+      const { vapidKeys, subscription } = await createDisposableWebPushKeys();
+      const claims: Array<{ userId: string; localDate: string; category: string }> = [];
+      let lockBusy = false;
+
+      // Simulate claim_notification_delivery RPC with serialization + 90-min spacing + 5/day cap
+      const mockSupabase = {
+        async rpc(fn: string, args: Record<string, unknown>) {
+          expect(fn).toBe("claim_notification_delivery");
+          while (lockBusy) {
+            await Promise.resolve();
+          }
+          lockBusy = true;
+          try {
+            const userId = String(args.p_user_id);
+            const localDate = String(args.p_local_date);
+            const category = String(args.p_category);
+            const maxDaily = Number(args.p_max_daily);
+
+            const sameDay = claims.filter((c) => c.userId === userId && c.localDate === localDate);
+            if (sameDay.length >= maxDaily) {
+              return { data: [{ claimed: false, delivery_id: null, reason: "daily_cap_reached" }], error: null };
+            }
+            if (sameDay.length > 0) {
+              // Concurrent claim within the same 90-minute window for a different category
+              return { data: [{ claimed: false, delivery_id: null, reason: "min_spacing" }], error: null };
+            }
+            claims.push({ userId, localDate, category });
+            return { data: [{ claimed: true, delivery_id: `del-${claims.length}`, reason: "claimed" }], error: null };
+          } finally {
+            lockBusy = false;
+          }
+        },
+        from() {
+          return {
+            update() {
+              return {
+                eq() {
+                  return {
+                    async eq() {
+                      return { error: null };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        },
+      };
+
+      const subs = [
+        {
+          id: "sub-1",
+          user_id: "user-concurrent",
+          endpoint: subscription.endpoint,
+          p256dh: subscription.keys.p256dh,
+          auth: subscription.keys.auth,
+          status: "active",
+        },
+      ];
+
+      const fetchImpl = (async () => new Response(null, { status: 201 })) as typeof fetch;
+
+      const [r1, r2] = await Promise.all([
+        claimAndDispatchToUserDevices({
+          supabase: mockSupabase as never,
+          userId: "user-concurrent",
+          localDate: "2026-12-18",
+          category: "morning_checkin",
+          dedupKey: "2026-12-18:morning_checkin",
+          payload: buildDiscreetPushPayload(selectNotificationTemplate("morning_checkin", "2026-12-18"), "2026-12-18"),
+          subscriptions: subs,
+          vapidKeys,
+          fetchImpl,
+        }),
+        claimAndDispatchToUserDevices({
+          supabase: mockSupabase as never,
+          userId: "user-concurrent",
+          localDate: "2026-12-18",
+          category: "hydration",
+          dedupKey: "2026-12-18:hydration",
+          payload: buildDiscreetPushPayload(selectNotificationTemplate("hydration", "2026-12-18"), "2026-12-18"),
+          subscriptions: subs,
+          vapidKeys,
+          fetchImpl,
+        }),
+      ]);
+
+      expect([r1.claimed, r2.claimed].filter(Boolean).length).toBe(1);
+      expect([r1.reason, r2.reason]).toContain("min_spacing");
+    });
+
+    it("rechecks consent and subscription ownership before send, and retries transient failures with a bounded cap", async () => {
+      const { vapidKeys, subscription } = await createDisposableWebPushKeys();
+      const subs = [
+        {
+          id: "sub-ok",
+          user_id: "user-retry",
+          endpoint: "https://fcm.googleapis.com/fcm/send/ok-device",
+          p256dh: subscription.keys.p256dh,
+          auth: subscription.keys.auth,
+          status: "active",
+        },
+        {
+          id: "sub-flaky",
+          user_id: "user-retry",
+          endpoint: "https://fcm.googleapis.com/fcm/send/flaky-device",
+          p256dh: subscription.keys.p256dh,
+          auth: subscription.keys.auth,
+          status: "active",
+        },
+      ];
+
+      const deliveryUpdates: Array<{ status?: string }> = [];
+      const mockSupabase = {
+        from(table: string) {
+          if (table === "notification_deliveries") {
+            return {
+              insert() {
+                return {
+                  select() {
+                    return {
+                      async single() {
+                        return { data: { id: "del-retry-1" }, error: null };
+                      },
+                    };
+                  },
+                };
+              },
+              update(values: { status?: string }) {
+                deliveryUpdates.push(values);
+                return {
+                  eq() {
+                    return {
+                      async eq() {
+                        return { error: null };
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          }
+          return {
+            update() {
+              return {
+                eq() {
+                  return {
+                    async eq() {
+                      return { error: null };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        },
+      };
+
+      // Opt-out immediately before send aborts without any network fetch
+      let fetchCalls = 0;
+      const optedOutResult = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: "user-retry",
+        localDate: "2026-12-18",
+        category: "hydration",
+        dedupKey: "2026-12-18:hydration:optout",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("hydration", "2026-12-18"), "2026-12-18"),
+        subscriptions: subs,
+        vapidKeys,
+        recheckBeforeSend: async () => ({ enabled: false, activeSubscriptionIds: new Set(["sub-ok"]) }),
+        fetchImpl: (async () => {
+          fetchCalls += 1;
+          return new Response(null, { status: 201 });
+        }) as typeof fetch,
+      });
+      expect(optedOutResult.sentCount).toBe(0);
+      expect(optedOutResult.reason).toBe("opted_out_before_send");
+      expect(fetchCalls).toBe(0);
+      expect(deliveryUpdates[0]?.status).toBe("suppressed");
+
+      // Transient 503 on flaky-device retries and succeeds without duplicating ok-device
+      const callsByEndpoint: Record<string, number> = {};
+      const retryResult = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: "user-retry",
+        localDate: "2026-12-18",
+        category: "hydration",
+        dedupKey: "2026-12-18:hydration:retry",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("hydration", "2026-12-18"), "2026-12-18"),
+        subscriptions: subs,
+        vapidKeys,
+        maxRetries: 2,
+        retryDelaysMs: [1, 1],
+        sleepImpl: async () => {},
+        recheckBeforeSend: async () => ({
+          enabled: true,
+          activeSubscriptionIds: new Set(["sub-ok", "sub-flaky"]),
+        }),
+        fetchImpl: (async (url) => {
+          const s = String(url);
+          callsByEndpoint[s] = (callsByEndpoint[s] ?? 0) + 1;
+          if (s.endsWith("flaky-device") && callsByEndpoint[s] === 1) {
+            return new Response(null, { status: 503 });
+          }
+          return new Response(null, { status: 201 });
+        }) as typeof fetch,
+      });
+      expect(retryResult.sentCount).toBe(2);
+      expect(callsByEndpoint["https://fcm.googleapis.com/fcm/send/ok-device"]).toBe(1);
+      expect(callsByEndpoint["https://fcm.googleapis.com/fcm/send/flaky-device"]).toBe(2);
+
+      // Persistent 503 stops after bounded maxRetries=2 (3 total attempts)
+      let persistentAttempts = 0;
+      const boundedFail = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: "user-retry",
+        localDate: "2026-12-18",
+        category: "hydration",
+        dedupKey: "2026-12-18:hydration:fail",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("hydration", "2026-12-18"), "2026-12-18"),
+        subscriptions: [subs[1]],
+        vapidKeys,
+        maxRetries: 2,
+        retryDelaysMs: [1, 1],
+        sleepImpl: async () => {},
+        fetchImpl: (async () => {
+          persistentAttempts += 1;
+          return new Response(null, { status: 503 });
+        }) as typeof fetch,
+      });
+      expect(boundedFail.sentCount).toBe(0);
+      expect(boundedFail.failedCount).toBe(1);
+      expect(persistentAttempts).toBe(3);
+    });
+
+    it("runs bounded scheduled batch across timezones, suppressing completed activity and dispatching relevant reminders", async () => {
+      const { vapidKeys, subscription } = await createDisposableWebPushKeys();
+      // 2026-12-18T03:30:00Z -> 09:00 AM in Asia/Kolkata (active window), 22:30 PM on 2026-12-17 in America/New_York (quiet hours!)
+      const now = new Date("2026-12-18T03:30:00.000Z");
+
+      const sentUrls: string[] = [];
+      const mockSupabase = {
+        async rpc() {
+          return { data: [{ claimed: true, delivery_id: "batch-del-1", reason: "claimed" }], error: null };
+        },
+        from(table: string) {
+          const state: Record<string, unknown> = { table };
+          const chain: Record<string, unknown> = {
+            select: () => chain,
+            eq: (col: string, val: unknown) => {
+              state[col] = val;
+              return chain;
+            },
+            gt: () => chain,
+            gte: () => chain,
+            order: () => chain,
+            limit: async () => {
+              if (table === "notification_preferences") {
+                return {
+                  data: [
+                    { user_id: "u-india", gentle_reminders_enabled: true, timezone: "Asia/Kolkata" },
+                    { user_id: "u-ny-quiet", gentle_reminders_enabled: true, timezone: "America/New_York" },
+                  ],
+                  error: null,
+                };
+              }
+              if (table === "journal_entries") {
+                return { data: [], error: null };
+              }
+              return { data: [], error: null };
+            },
+            maybeSingle: async () => {
+              if (table === "notification_preferences") {
+                return { data: { gentle_reminders_enabled: true }, error: null };
+              }
+              if (table === "profiles") {
+                return { data: { name: "Aria", goals: [], cycle_length: "28", period_length: "5" }, error: null };
+              }
+              if (table === "daily_logs") {
+                return { data: { mood: null, water_glasses: 0, symptoms: [], period_status: null }, error: null };
+              }
+              return { data: null, error: null };
+            },
+            then: undefined as unknown,
+          };
+
+          // Handle awaited queries on push_subscriptions, movement_sessions, nourish_plans, notification_deliveries
+          if (table === "push_subscriptions") {
+            return {
+              select: () => ({
+                eq: (_c: string, uid: string) => ({
+                  eq: async () => ({
+                    data: [
+                      {
+                        id: `sub-${uid}`,
+                        user_id: uid,
+                        endpoint: `https://fcm.googleapis.com/fcm/send/${uid}`,
+                        p256dh: subscription.keys.p256dh,
+                        auth: subscription.keys.auth,
+                        status: "active",
+                      },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+              update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+            };
+          }
+          if (table === "movement_sessions" || table === "nourish_plans") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: async () => ({ count: 0, error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === "notification_deliveries") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: async () => ({ data: [], error: null }),
+                }),
+              }),
+              update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+            };
+          }
+          return chain;
+        },
+      };
+
+      const res = await runScheduledNotificationBatch({
+        supabase: mockSupabase as never,
+        enableScheduledNotifications: true,
+        vapidKeys,
+        now,
+        batchSize: 10,
+        fetchImpl: (async (url) => {
+          sentUrls.push(String(url));
+          return new Response(null, { status: 201 });
+        }) as typeof fetch,
+      });
+
+      expect(res.enabled).toBe(true);
+      expect(res.skipped).toBe(false);
+      expect(res.processedUsers).toBe(2);
+      expect(res.sentUsers).toBe(1);
+      expect(res.suppressedUsers).toBe(1);
+      expect(sentUrls).toEqual(["https://fcm.googleapis.com/fcm/send/u-india"]);
+    });
+
+    it("wires Cloudflare Workers scheduled hook via Nitro plugin while keeping production scheduling off by default", () => {
+      const pluginPath = path.resolve(
+        process.cwd(),
+        "src/lib/notifications/cloudflare-scheduled-plugin.server.ts",
+      );
+      const pluginSource = fs.readFileSync(pluginPath, "utf8");
+      expect(pluginSource).toContain('hook("cloudflare:scheduled"');
+      expect(pluginSource).toContain("runScheduledNotificationBatch");
+    });
+
+    it("handles ambiguous push failures honestly without retrying or dropping spacing protection", async () => {
+      const { vapidKeys, subscription } = await createDisposableWebPushKeys();
+      const subs = [
+        {
+          id: "sub-ambig",
+          user_id: "user-ambig",
+          endpoint: "https://fcm.googleapis.com/fcm/send/ambig-device",
+          p256dh: subscription.keys.p256dh,
+          auth: subscription.keys.auth,
+          status: "active",
+        },
+      ];
+
+      const deliveryUpdates: Array<{ status?: string }> = [];
+      const mockSupabase = {
+        from(table: string) {
+          if (table === "notification_deliveries") {
+            return {
+              insert: () => ({
+                select: () => ({
+                  single: async () => ({ data: { id: "del-ambig-1" }, error: null }),
+                }),
+              }),
+              update: (values: { status?: string }) => {
+                deliveryUpdates.push(values);
+                return { eq: () => ({ eq: async () => ({ error: null }) }) };
+              },
+            };
+          }
+          return { update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) };
+        },
+      };
+
+      let calls = 0;
+      const netErrRes = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: "user-ambig",
+        localDate: "2026-12-18",
+        category: "hydration",
+        dedupKey: "2026-12-18:hydration:ambig-net",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("hydration", "2026-12-18"), "2026-12-18"),
+        subscriptions: subs,
+        vapidKeys,
+        maxRetries: 2,
+        sleepImpl: async () => {},
+        fetchImpl: (async () => {
+          calls += 1;
+          throw new Error("socket hang up");
+        }) as typeof fetch,
+      });
+
+      expect(calls).toBe(1);
+      expect(netErrRes.sentCount).toBe(0);
+      expect(netErrRes.ambiguousCount).toBe(1);
+      expect(netErrRes.reason).toBe("delivery_ambiguous");
+      expect(deliveryUpdates[0]?.status).toBe("claimed");
+
+      let http504Calls = 0;
+      const http504Res = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: "user-ambig",
+        localDate: "2026-12-18",
+        category: "hydration",
+        dedupKey: "2026-12-18:hydration:ambig-504",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("hydration", "2026-12-18"), "2026-12-18"),
+        subscriptions: subs,
+        vapidKeys,
+        maxRetries: 2,
+        sleepImpl: async () => {},
+        fetchImpl: (async () => {
+          http504Calls += 1;
+          return new Response(null, { status: 504 });
+        }) as typeof fetch,
+      });
+
+      expect(http504Calls).toBe(1);
+      expect(http504Res.ambiguousCount).toBe(1);
+      expect(http504Res.reason).toBe("delivery_ambiguous");
+      expect(deliveryUpdates[1]?.status).toBe("claimed");
+    });
+
+    it("persists scheduler pagination cursor across restarts and progresses past 50 users", async () => {
+      const { vapidKeys } = await createDisposableWebPushKeys();
+      const users = Array.from({ length: 60 }, (_, idx) => ({
+        user_id: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, "0")}`,
+        gentle_reminders_enabled: true,
+        timezone: "UTC",
+      }));
+
+      let persistedCursor: string | null = null;
+      const mockSupabase = {
+        from(table: string) {
+          if (table === "notification_scheduler_state") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: persistedCursor ? { last_user_id: persistedCursor } : null,
+                    error: null,
+                  }),
+                }),
+              }),
+              upsert: async (row: { last_user_id: string | null }) => {
+                persistedCursor = row.last_user_id;
+                return { error: null };
+              },
+            };
+          }
+          if (table === "notification_preferences") {
+            let afterId: string | null = null;
+            const chain = {
+              select: () => chain,
+              eq: () => chain,
+              order: () => chain,
+              gt: (_col: string, val: string) => {
+                afterId = val;
+                return chain;
+              },
+              limit: async (n: number) => {
+                const filtered = afterId ? users.filter((u) => u.user_id > afterId!) : users;
+                return { data: filtered.slice(0, n), error: null };
+              },
+            };
+            return chain;
+          }
+          if (table === "push_subscriptions") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: async () => ({ data: [], error: null }),
+                }),
+              }),
+            };
+          }
+          throw new Error(`Unexpected table ${table}`);
+        },
+      };
+
+      const run1 = await runScheduledNotificationBatch({
+        supabase: mockSupabase as never,
+        enableScheduledNotifications: true,
+        vapidKeys,
+        batchSize: 50,
+      });
+      expect(run1.processedUsers).toBe(50);
+      expect(run1.lastUserId).toBe(users[49].user_id);
+      expect(persistedCursor).toBe(users[49].user_id);
+
+      // Simulate Worker restart: new invocation reads persisted cursor from DB
+      const run2 = await runScheduledNotificationBatch({
+        supabase: mockSupabase as never,
+        enableScheduledNotifications: true,
+        vapidKeys,
+        batchSize: 50,
+      });
+      expect(run2.processedUsers).toBe(10);
+      expect(run2.lastUserId).toBe(users[59].user_id);
+      expect(persistedCursor).toBeNull();
+      expect(run2.nextCursorUserId).toBeNull();
+
+      // Verify SQL migration defines durable cursor table restricted to service_role and global spacing check
+      const sql = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "supabase/migrations/20261219000000_scheduled_notification_claim_rpc.sql",
+        ),
+        "utf8",
+      );
+      expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.notification_scheduler_state");
+      expect(sql).toContain("REVOKE ALL ON public.notification_scheduler_state FROM PUBLIC, anon, authenticated");
+      expect(sql).toContain("notif_user:");
+      expect(sql).toContain("GRANT EXECUTE ON FUNCTION public.claim_notification_delivery");
     });
   });
 });

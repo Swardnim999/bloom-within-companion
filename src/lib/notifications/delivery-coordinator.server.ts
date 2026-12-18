@@ -4,13 +4,17 @@ import type { Profile } from "@/lib/profile-store";
 import { fromDateOnly } from "@/lib/profile-store";
 import {
   evaluateNotificationDecision,
+  MAX_DAILY_REMINDERS,
+  MIN_SPACING_MINUTES,
   type NotificationActivitySnapshot,
   type NotificationDeliveryRecord,
 } from "./decision-engine";
 import { buildDiscreetPushPayload } from "./security";
 import type { DiscreetPushPayload, NotificationCategory } from "./types";
 import {
+  getServerVapidKeys,
   sendWebPushNotification,
+  validateVapidKeys,
   type FetchLike,
   type WebPushSendResult,
 } from "./web-push.server";
@@ -30,6 +34,7 @@ export interface MultiDeviceDispatchResult {
   sentCount: number;
   expiredIds: string[];
   failedCount: number;
+  ambiguousCount: number;
   reason?: string;
 }
 
@@ -42,6 +47,11 @@ export interface MultiDeviceDispatchResult {
  * - Expired endpoints (HTTP 404 / 410) are immediately marked `status = 'expired'`.
  * - Zero sensitive wellness details or keys are logged.
  */
+export interface PreSendRecheckResult {
+  enabled: boolean;
+  activeSubscriptionIds: ReadonlySet<string>;
+}
+
 export async function claimAndDispatchToUserDevices(params: {
   supabase: SupabaseClient<Database>;
   userId: string;
@@ -52,7 +62,26 @@ export async function claimAndDispatchToUserDevices(params: {
   subscriptions: readonly StoredPushSubscriptionRow[];
   vapidKeys?: VapidKeys | null;
   fetchImpl?: FetchLike;
+  nowImpl?: () => Date;
+  sleepImpl?: (ms: number) => Promise<void>;
+  maxRetries?: number;
+  retryDelaysMs?: readonly number[];
+  maxDispatchAgeMs?: number;
+  recheckBeforeSend?: () => Promise<PreSendRecheckResult>;
 }): Promise<MultiDeviceDispatchResult> {
+  const effectiveVapid = params.vapidKeys !== undefined ? params.vapidKeys : getServerVapidKeys();
+  const vapidCheck = validateVapidKeys(effectiveVapid);
+  if (!effectiveVapid || !vapidCheck.valid) {
+    return {
+      claimed: false,
+      sentCount: 0,
+      expiredIds: [],
+      failedCount: 0,
+      ambiguousCount: 0,
+      reason: "invalid_vapid_config",
+    };
+  }
+
   const activeSubs = params.subscriptions.filter(
     (s) => s.user_id === params.userId && s.status === "active",
   );
@@ -62,91 +91,216 @@ export async function claimAndDispatchToUserDevices(params: {
       sentCount: 0,
       expiredIds: [],
       failedCount: 0,
+      ambiguousCount: 0,
       reason: "no_active_subscriptions",
     };
   }
 
-  // Atomic claim via UNIQUE(user_id, dedup_key)
-  const { data: claimedRow, error: claimErr } = await params.supabase
-    .from("notification_deliveries")
-    .insert({
-      user_id: params.userId,
-      local_date: params.localDate,
-      category: params.category,
-      dedup_key: params.dedupKey,
-      status: "claimed",
-      device_count: activeSubs.length,
-    })
-    .select("id")
-    .single();
+  const nowFn = params.nowImpl ?? (() => new Date());
+  const sleepFn =
+    params.sleepImpl ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const maxRetries = Math.max(0, Math.min(params.maxRetries ?? 2, 3));
+  const retryDelays = params.retryDelaysMs ?? [150, 450];
+  const maxDispatchAgeMs = params.maxDispatchAgeMs ?? 60_000;
+  const claimStartedMs = nowFn().getTime();
 
-  if (claimErr) {
-    // 23505 = unique_violation (already claimed/sent for this dedupKey)
-    if (claimErr.code === "23505") {
+  let claimedDeliveryId: string | null = null;
+  const rpcClient = params.supabase as unknown as {
+    rpc?: (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+  };
+
+  if (typeof rpcClient.rpc === "function") {
+    const { data: rpcData, error: rpcErr } = await rpcClient.rpc("claim_notification_delivery", {
+      p_user_id: params.userId,
+      p_local_date: params.localDate,
+      p_category: params.category,
+      p_dedup_key: params.dedupKey,
+      p_device_count: activeSubs.length,
+      p_max_daily: MAX_DAILY_REMINDERS,
+      p_min_spacing_minutes: MIN_SPACING_MINUTES,
+      p_now: nowFn().toISOString(),
+    });
+
+    if (rpcErr) {
       return {
         claimed: false,
         sentCount: 0,
         expiredIds: [],
         failedCount: 0,
-        reason: "duplicate_claim",
+        ambiguousCount: 0,
+        reason: "claim_error",
       };
     }
-    return {
-      claimed: false,
-      sentCount: 0,
-      expiredIds: [],
-      failedCount: 0,
-      reason: "claim_error",
-    };
+
+    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    if (!row || !row.claimed || !row.delivery_id) {
+      return {
+        claimed: false,
+        sentCount: 0,
+        expiredIds: [],
+        failedCount: 0,
+        ambiguousCount: 0,
+        reason: typeof row?.reason === "string" ? row.reason : "duplicate_claim",
+      };
+    }
+    claimedDeliveryId = String(row.delivery_id);
+  } else {
+    // Fallback atomic claim via UNIQUE(user_id, dedup_key)
+    const { data: claimedRow, error: claimErr } = await params.supabase
+      .from("notification_deliveries")
+      .insert({
+        user_id: params.userId,
+        local_date: params.localDate,
+        category: params.category,
+        dedup_key: params.dedupKey,
+        status: "claimed",
+        device_count: activeSubs.length,
+      })
+      .select("id")
+      .single();
+
+    if (claimErr) {
+      if (claimErr.code === "23505") {
+        return {
+          claimed: false,
+          sentCount: 0,
+          expiredIds: [],
+          failedCount: 0,
+          ambiguousCount: 0,
+          reason: "duplicate_claim",
+        };
+      }
+      return {
+        claimed: false,
+        sentCount: 0,
+        expiredIds: [],
+        failedCount: 0,
+        ambiguousCount: 0,
+        reason: "claim_error",
+      };
+    }
+    claimedDeliveryId = claimedRow.id;
+  }
+
+  // Recheck consent and subscription ownership immediately before delivery
+  let allowedSubIds: ReadonlySet<string> | null = null;
+  if (params.recheckBeforeSend) {
+    const fresh = await params.recheckBeforeSend();
+    if (!fresh.enabled || fresh.activeSubscriptionIds.size === 0) {
+      await params.supabase
+        .from("notification_deliveries")
+        .update({ status: "suppressed", device_count: 0 })
+        .eq("id", claimedDeliveryId)
+        .eq("user_id", params.userId);
+      return {
+        claimed: true,
+        sentCount: 0,
+        expiredIds: [],
+        failedCount: 0,
+        ambiguousCount: 0,
+        reason: !fresh.enabled ? "opted_out_before_send" : "subscription_revoked_before_send",
+      };
+    }
+    allowedSubIds = fresh.activeSubscriptionIds;
   }
 
   let sentCount = 0;
   let failedCount = 0;
+  let ambiguousCount = 0;
   const expiredIds: string[] = [];
 
   for (const sub of activeSubs) {
-    const res: WebPushSendResult = await sendWebPushNotification({
-      subscription: {
-        endpoint: sub.endpoint,
-        expirationTime: null,
-        keys: {
-          p256dh: sub.p256dh,
-          auth: sub.auth,
-        },
-      },
-      payload: params.payload,
-      vapidKeys: params.vapidKeys,
-      fetchImpl: params.fetchImpl,
-    });
+    if (allowedSubIds && !allowedSubIds.has(sub.id)) {
+      continue;
+    }
 
-    if (res.ok) {
+    let attempt = 0;
+    let res: WebPushSendResult | null = null;
+
+    while (attempt <= maxRetries) {
+      if (attempt > 0) {
+        if (nowFn().getTime() - claimStartedMs > maxDispatchAgeMs) {
+          break;
+        }
+        const delayMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 150;
+        await sleepFn(delayMs);
+
+        if (params.recheckBeforeSend) {
+          const fresh = await params.recheckBeforeSend();
+          if (!fresh.enabled || !fresh.activeSubscriptionIds.has(sub.id)) {
+            res = {
+              ok: false,
+              status: 403,
+              expired: false,
+              retryable: false,
+              error: "Consent or subscription revoked before retry.",
+            };
+            break;
+          }
+        }
+      }
+
+      res = await sendWebPushNotification({
+        subscription: {
+          endpoint: sub.endpoint,
+          expirationTime: null,
+          keys: {
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+          },
+        },
+        payload: params.payload,
+        vapidKeys: effectiveVapid,
+        fetchImpl: params.fetchImpl,
+      });
+
+      if (res.ok || res.expired || !res.retryable) {
+        break;
+      }
+      attempt += 1;
+    }
+
+    if (res?.ok) {
       sentCount += 1;
-    } else if (res.expired) {
+    } else if (res?.expired) {
       expiredIds.push(sub.id);
       await params.supabase
         .from("push_subscriptions")
         .update({ status: "expired", last_error_code: res.status })
         .eq("id", sub.id)
         .eq("user_id", params.userId);
-    } else {
-      failedCount += 1;
+    } else if (res?.ambiguous) {
+      ambiguousCount += 1;
       await params.supabase
         .from("push_subscriptions")
         .update({ last_error_code: res.status })
         .eq("id", sub.id)
         .eq("user_id", params.userId);
+    } else {
+      failedCount += 1;
+      await params.supabase
+        .from("push_subscriptions")
+        .update({ last_error_code: res?.status ?? 502 })
+        .eq("id", sub.id)
+        .eq("user_id", params.userId);
     }
   }
 
-  const finalStatus = sentCount > 0 ? "sent" : "failed";
+  // Keep ambiguous outcomes as 'claimed' so daily ceiling and 90-minute spacing
+  // still protect the user from duplicate notifications when external delivery cannot be ruled out.
+  const finalStatus =
+    sentCount > 0 ? "sent" : ambiguousCount > 0 ? "claimed" : "failed";
   await params.supabase
     .from("notification_deliveries")
     .update({
       status: finalStatus,
       device_count: sentCount,
-      sent_at: sentCount > 0 ? new Date().toISOString() : null,
+      sent_at: sentCount > 0 ? nowFn().toISOString() : null,
     })
-    .eq("id", claimedRow.id)
+    .eq("id", claimedDeliveryId)
     .eq("user_id", params.userId);
 
   return {
@@ -154,6 +308,8 @@ export async function claimAndDispatchToUserDevices(params: {
     sentCount,
     expiredIds,
     failedCount,
+    ambiguousCount,
+    reason: sentCount === 0 && ambiguousCount > 0 ? "delivery_ambiguous" : undefined,
   };
 }
 
@@ -187,6 +343,11 @@ export async function evaluateAndDispatchForUser(params: {
   deliveriesToday: readonly NotificationDeliveryRecord[];
   vapidKeys?: VapidKeys | null;
   fetchImpl?: FetchLike;
+  nowImpl?: () => Date;
+  sleepImpl?: (ms: number) => Promise<void>;
+  maxRetries?: number;
+  retryDelaysMs?: readonly number[];
+  recheckBeforeSend?: () => Promise<PreSendRecheckResult>;
 }) {
   const profile: Profile | null = params.profileRow
     ? {
@@ -228,6 +389,11 @@ export async function evaluateAndDispatchForUser(params: {
     subscriptions: activeSubs,
     vapidKeys: params.vapidKeys,
     fetchImpl: params.fetchImpl,
+    nowImpl: params.nowImpl,
+    sleepImpl: params.sleepImpl,
+    maxRetries: params.maxRetries,
+    retryDelaysMs: params.retryDelaysMs,
+    recheckBeforeSend: params.recheckBeforeSend,
   });
 
   return { decision, dispatch };
