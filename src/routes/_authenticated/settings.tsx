@@ -16,8 +16,17 @@ import {
   Trash2,
   AlertTriangle,
   Loader2,
+  Bell,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  disableGentleReminders,
+  enableGentleReminders,
+  readGentleRemindersStatus,
+  sendDevTestPushNotification,
+  cleanupPushSubscriptionOnSignOut,
+  type GentleRemindersSnapshot,
+} from "@/lib/notifications/client";
 import { supabase } from "@/integrations/supabase/client";
 import { useSettings } from "@/lib/settings-store";
 import { downloadBloomArchive } from "@/lib/data-export";
@@ -83,6 +92,43 @@ export function SettingsScreen() {
   const { settings, update } = useSettings();
   const change = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
     void update(key, value);
+  };
+  const [remindersState, setRemindersState] = useState<GentleRemindersSnapshot>({
+    deviceState: "disabled",
+    enabled: false,
+    serverEnabled: false,
+    permission: "default",
+    hasLocalSubscription: false,
+    statusMessage: "Off. Turn on to allow gentle, discreet check-in reminders.",
+  });
+  const [remindersBusy, setRemindersBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void readGentleRemindersStatus().then((snap) => {
+      if (active) setRemindersState(snap);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleGentleReminders = async () => {
+    if (remindersBusy) return;
+    setRemindersBusy(true);
+    try {
+      const result = remindersState.enabled
+        ? await disableGentleReminders()
+        : await enableGentleReminders();
+      setRemindersState(result.snapshot);
+      if (result.ok) {
+        toast.success(result.message);
+      } else {
+        toast.error(result.message);
+      }
+    } finally {
+      setRemindersBusy(false);
+    }
   };
 
   return (
@@ -189,6 +235,56 @@ export function SettingsScreen() {
               active={settings.reducedMotion}
               onToggle={() => change("reducedMotion", !settings.reducedMotion)}
             />
+          </div>
+        </motion.section>
+
+        {/* Gentle reminders (single toggle, disabled by default) */}
+        <motion.section
+          variants={fadeUp}
+          initial="hidden"
+          animate="show"
+          custom={3.5}
+          className="glass mt-4 rounded-3xl p-5 shadow-soft"
+        >
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <Bell className="h-3.5 w-3.5 text-petal" strokeWidth={1.6} />
+            <span className="text-[11px] uppercase tracking-wider">Notifications</span>
+          </div>
+          <div className="mt-3 space-y-2">
+            <ComfortRow
+              icon={<Bell className="h-4 w-4" />}
+              label="Gentle reminders"
+              hint={remindersState.statusMessage}
+              active={remindersState.enabled}
+              disabled={
+                remindersBusy ||
+                remindersState.deviceState === "unsupported" ||
+                remindersState.deviceState === "not_configured"
+              }
+              onToggle={() => void toggleGentleReminders()}
+            />
+            {import.meta.env.DEV && remindersState.enabled && (
+              <button
+                type="button"
+                disabled={remindersBusy}
+                onClick={async () => {
+                  setRemindersBusy(true);
+                  try {
+                    const res = await sendDevTestPushNotification();
+                    if (res.ok) {
+                      toast.success("Test reminder sent to your active device.");
+                    } else {
+                      toast.error(res.error || "Unable to send test reminder.");
+                    }
+                  } finally {
+                    setRemindersBusy(false);
+                  }
+                }}
+                className="w-full rounded-2xl border border-white/30 bg-white/30 px-3.5 py-2 text-[12px] font-medium text-foreground/85 transition hover:bg-white/50 disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+              >
+                Send test reminder (dev)
+              </button>
+            )}
           </div>
         </motion.section>
 
@@ -329,6 +425,8 @@ function LogOutBlock() {
     queryClient.clear();
     // Capture user id before ending session to clear user-scoped local caches
     const userId = getLastKnownUserId();
+    // Best-effort revoke/unsubscribe local push subscription while auth token is still valid
+    await cleanupPushSubscriptionOnSignOut().catch(() => {});
     // End the session, then wipe local copies of private per-user data.
     await supabase.auth.signOut();
     clearAllLocalUserData(userId);

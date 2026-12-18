@@ -1173,4 +1173,48 @@ describe("Milestone D1 — Comprehensive Data Export & Archive Synchronization",
     expect(errMsg).toContain("Failed to retrieve cloud daily logs for export");
     expect(await downloadBloomArchive(userId)).toBe(false);
   });
+
+  it("22. includes notificationPreferences in the archive without ever querying or exposing push credentials", async () => {
+    const userId = "user-notif-export";
+    setCachedUserId(userId);
+    // @ts-expect-error mock
+    supabase.auth.getSession = async () => ({
+      data: { session: { user: { id: userId } } },
+      error: null,
+    });
+
+    const queriedTables: string[] = [];
+    // @ts-expect-error mock
+    supabase.from = mock((table: string) => {
+      queriedTables.push(table);
+      const chain: Record<string, unknown> = {
+        select: () => chain,
+        eq: () => chain,
+        lt: () => chain,
+        or: () => chain,
+        order: () => chain,
+        limit: async () => {
+          if (table === "notification_preferences") {
+            return {
+              data: [{ gentle_reminders_enabled: true, timezone: "Asia/Kolkata" }],
+              error: null,
+            };
+          }
+          return { data: [], error: null };
+        },
+      };
+      return chain;
+    });
+
+    const archive = await createBloomArchive(userId);
+    expect(archive.notificationPreferences).toEqual({
+      gentleRemindersEnabled: true,
+      timezone: "Asia/Kolkata",
+    });
+    expect(queriedTables).not.toContain("push_subscriptions");
+    const serialized = JSON.stringify(archive);
+    expect(serialized).not.toContain("p256dh");
+    expect(serialized).not.toContain("vapid");
+    expect(serialized).not.toContain("push_subscriptions");
+  });
 });

@@ -68,6 +68,12 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
     expect(existsSync(resolve(process.cwd(), "public/favicon.ico"))).toBe(true);
     expect(existsSync(resolve(process.cwd(), "public/icons/icon-32.png"))).toBe(true);
     expect(existsSync(resolve(process.cwd(), "public/icons/apple-touch-icon.png"))).toBe(true);
-    expect(existsSync(resolve(process.cwd(), "public/sw.js"))).toBe(false);
+
+    // Push-only service worker: permitted for Web Push, must NEVER intercept fetch or use Cache Storage
+    const swPath = resolve(process.cwd(), "public/sw.js");
+    expect(existsSync(swPath)).toBe(true);
+    const swSource = readFileSync(swPath, "utf8");
+    expect(swSource).not.toContain('addEventListener("fetch"');
+    expect(swSource).not.toContain("caches.");
   });
 });

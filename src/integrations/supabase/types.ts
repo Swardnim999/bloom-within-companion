@@ -239,12 +239,124 @@ export type Database = {
         };
         Relationships: [];
       };
+      notification_deliveries: {
+        Row: {
+          category: string;
+          created_at: string;
+          dedup_key: string;
+          device_count: number;
+          id: string;
+          local_date: string;
+          sent_at: string | null;
+          status: string;
+          user_id: string;
+        };
+        Insert: {
+          category: string;
+          created_at?: string;
+          dedup_key: string;
+          device_count?: number;
+          id?: string;
+          local_date: string;
+          sent_at?: string | null;
+          status?: string;
+          user_id: string;
+        };
+        Update: {
+          category?: string;
+          created_at?: string;
+          dedup_key?: string;
+          device_count?: number;
+          id?: string;
+          local_date?: string;
+          sent_at?: string | null;
+          status?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      notification_preferences: {
+        Row: {
+          created_at: string;
+          gentle_reminders_enabled: boolean;
+          timezone: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          created_at?: string;
+          gentle_reminders_enabled?: boolean;
+          timezone?: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          gentle_reminders_enabled?: boolean;
+          timezone?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      push_subscriptions: {
+        Row: {
+          auth: string;
+          created_at: string;
+          device_label: string | null;
+          endpoint: string;
+          id: string;
+          last_error_code: number | null;
+          last_seen_at: string;
+          p256dh: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          auth: string;
+          created_at?: string;
+          device_label?: string | null;
+          endpoint: string;
+          id?: string;
+          last_error_code?: number | null;
+          last_seen_at?: string;
+          p256dh: string;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          auth?: string;
+          created_at?: string;
+          device_label?: string | null;
+          endpoint?: string;
+          id?: string;
+          last_error_code?: number | null;
+          last_seen_at?: string;
+          p256dh?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      claim_push_subscription: {
+        Args: {
+          p_user_id: string;
+          p_endpoint: string;
+          p_p256dh: string;
+          p_auth: string;
+          p_device_label?: string | null;
+          p_timezone?: string;
+        };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;

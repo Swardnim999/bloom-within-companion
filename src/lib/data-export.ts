@@ -1,3 +1,4 @@
+import { supabase } from "@/integrations/supabase/client";
 import { fetchSettingsForExport, getSettings, type BloomSettings } from "@/lib/settings-store";
 import { fetchProfileForExport, readProfile, type Profile } from "@/lib/profile-store";
 import {
@@ -70,11 +71,17 @@ export interface ExportedDailyLogs {
   "bloom.water.byDay.v1": Record<string, number>;
 }
 
+export interface NotificationPreferencesExport {
+  gentleRemindersEnabled: boolean;
+  timezone: string;
+}
+
 export interface BloomArchiveData {
   schemaVersion: "2.0";
   exportedAt: string;
   profile: Profile;
   settings: BloomSettings;
+  notificationPreferences: NotificationPreferencesExport;
   journalEntries: JournalEntry[];
   dailyLogs: ExportedDailyLogs;
   movementSessions: CompletedMoveSession[];
@@ -293,6 +300,36 @@ export function getDailyLogsForExport(sources?: DailyLogExportSources): Exported
  * Throws an error if complete cloud retrieval fails or the active session changes,
  * preventing silent partial archives or cross-account leakage.
  */
+async function fetchNotificationPreferencesForExport(
+  userId: string,
+): Promise<NotificationPreferencesExport> {
+  try {
+    const { data, error } = await supabase
+      .from("notification_preferences")
+      .select("gentle_reminders_enabled, timezone")
+      .eq("user_id", userId)
+      .limit(1);
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return { gentleRemindersEnabled: false, timezone: "UTC" };
+    }
+
+    const row = data[0] as {
+      gentle_reminders_enabled?: boolean | null;
+      timezone?: string | null;
+    };
+    return {
+      gentleRemindersEnabled: Boolean(row.gentle_reminders_enabled),
+      timezone:
+        typeof row.timezone === "string" && row.timezone.trim()
+          ? row.timezone.trim()
+          : "UTC",
+    };
+  } catch {
+    return { gentleRemindersEnabled: false, timezone: "UTC" };
+  }
+}
+
 export async function createBloomArchive(
   explicitUserId?: string | null,
 ): Promise<BloomArchiveData> {
@@ -300,9 +337,17 @@ export async function createBloomArchive(
 
   if (activeUserId) {
     const journalEntries = await fetchAllJournalEntriesForExport(activeUserId);
-    const [profile, settings, dailyLogSources, movementSessions, nourish] = await Promise.all([
+    const [
+      profile,
+      settings,
+      notificationPreferences,
+      dailyLogSources,
+      movementSessions,
+      nourish,
+    ] = await Promise.all([
       fetchProfileForExport(activeUserId),
       fetchSettingsForExport(activeUserId),
+      fetchNotificationPreferencesForExport(activeUserId),
       fetchAllDailyLogsForExport(activeUserId),
       fetchAllMoveSessionsForExport(activeUserId),
       fetchAllNourishForExport(activeUserId),
@@ -313,6 +358,7 @@ export async function createBloomArchive(
       exportedAt: new Date().toISOString(),
       profile,
       settings,
+      notificationPreferences,
       journalEntries,
       dailyLogs: getDailyLogsForExport(dailyLogSources),
       movementSessions,
@@ -326,6 +372,7 @@ export async function createBloomArchive(
     exportedAt: new Date().toISOString(),
     profile: readProfile(),
     settings: getSettings(),
+    notificationPreferences: { gentleRemindersEnabled: false, timezone: "UTC" },
     journalEntries: getEntries(),
     dailyLogs: getDailyLogsForExport(),
     movementSessions: getMovementSessionsForExport(null),
@@ -347,6 +394,7 @@ export function createBloomArchiveSync(
     exportedAt: new Date().toISOString(),
     profile: readProfile(),
     settings: getSettings(),
+    notificationPreferences: { gentleRemindersEnabled: false, timezone: "UTC" },
     journalEntries: journalEntriesOverride ?? getEntries(),
     dailyLogs: getDailyLogsForExport(),
     movementSessions: getMovementSessionsForExport(activeUserId),

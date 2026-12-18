@@ -84,10 +84,11 @@ describe("Functional Polish & Placeholder Cleanup — SSR & Route Audits", () =>
     expect(html).toContain("Putting feelings into words");
   });
 
-  it("hides unavailable placeholders from Settings while keeping functional controls", () => {
+  it("shows single functional Gentle reminders toggle while hiding removed notification sub-options", () => {
     const html = renderToStaticMarkup(React.createElement(SettingsScreen));
-    // Hidden unavailable features & no Coming Soon placeholders
-    expect(html).not.toContain("Gentle reminders");
+    // Single Gentle reminders preference is now implemented and present
+    expect(html).toContain("Gentle reminders");
+    // Unimplemented sub-options & placeholders remain absent
     expect(html).not.toContain("Calming notifications");
     expect(html).not.toContain("Quiet hours");
     expect(html).not.toContain("When to whisper");
