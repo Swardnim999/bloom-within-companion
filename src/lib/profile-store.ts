@@ -235,6 +235,8 @@ export const PERIOD_OPTIONS = ["2–3 days", "4–5 days", "6–7 days", "8+ day
 export const GOAL_OPTIONS = [
   "Track my cycle",
   "Understand my moods",
+  "Move gently with my cycle",
+  "Nourish my body",
   "Build self-care habits",
   "Journal more often",
   "Learn body patterns",

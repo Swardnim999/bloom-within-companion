@@ -1,236 +1,281 @@
-import { createFileRoute, useNavigate, Navigate } from "@tanstack/react-router";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { motion } from "motion/react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Flower2,
-  CalendarHeart,
-  HeartHandshake,
-  Sparkles,
-  Sun,
+  ArrowLeft,
   ArrowRight,
   Check,
+  Clock,
+  Droplet,
+  Flower2,
+  HeartHandshake,
+  MessageCircleHeart,
+  Play,
+  ShieldCheck,
+  Sun,
+  Wind,
 } from "lucide-react";
+import { SignatureBloom } from "@/components/motion/SignatureBloom";
+import { ORGANIC_EASE, useBloomReducedMotion } from "@/lib/motion/bloom-motion";
+import {
+  BOOKLET_CHAPTERS,
+  hasBookletBeenSeen,
+  markBookletSeen,
+  resolveBookletEntryDestination,
+  type BookletChapterKey,
+} from "@/lib/onboarding-booklet";
+import { hydrateProfileFromCloud, isOnboardingComplete } from "@/lib/profile-store";
+import { getSessionState } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
-  component: Onboarding,
+  validateSearch: (search: Record<string, unknown>): { tour?: string } =>
+    search.tour === "1" || search.tour === 1 ? { tour: "1" } : {},
+  component: BookletIntroScreen,
   head: () => ({
     meta: [
-      { title: "Welcome to Bloom — gentle onboarding" },
+      { title: "Bloom Within — Your Gentle Wellness Booklet" },
       {
         name: "description",
-        content: "A soft, intimate welcome to Bloom — your calming cycle and wellness companion.",
+        content:
+          "Discover how Bloom Within brings together cycle awareness, emotional reflection, movement, nourishment, hydration, and a caring AI companion.",
       },
     ],
   }),
 });
 
-type Step = {
-  key: string;
-  eyebrow: string;
-  title: string;
-  body: string;
-  cta: string;
-  visual: React.ReactNode;
-  accent: "blush" | "lavender" | "peach";
-};
-
-function Onboarding() {
+export function BookletIntroScreen() {
   const navigate = useNavigate();
+  const { tour } = Route.useSearch();
+  const reducedMotion = useBloomReducedMotion();
   const [index, setIndex] = useState(0);
-  const [isExiting, setIsExiting] = useState(false);
 
-  // ensure dark/light pref carries over
   useEffect(() => {
-    const stored = (typeof window !== "undefined" && localStorage.getItem("bloom-theme")) || "dark";
-    document.documentElement.classList.toggle("dark", stored === "dark");
+    let active = true;
+    if (tour === "1") return;
+
+    const runEntryCheck = async () => {
+      const localDone = isOnboardingComplete();
+      const seenBooklet = hasBookletBeenSeen();
+      const session = await getSessionState();
+      if (!active) return;
+
+      let cloudDone: boolean | undefined;
+      if (session.status === "authenticated" && !localDone) {
+        const hydration = await hydrateProfileFromCloud();
+        if (!active) return;
+        if (hydration.status === "hydrated") {
+          cloudDone = hydration.onboardingComplete;
+        }
+      }
+
+      const destination = resolveBookletEntryDestination({
+        tourParam: tour,
+        sessionStatus: session.status,
+        localOnboardingComplete: localDone,
+        cloudOnboardingComplete: cloudDone,
+        hasSeenBooklet: seenBooklet,
+      });
+
+      if (destination === "redirect_dashboard") {
+        void navigate({ to: "/dashboard", replace: true });
+      } else if (destination === "redirect_onboarding") {
+        void navigate({ to: "/onboarding", replace: true });
+      } else if (destination === "redirect_welcome") {
+        void navigate({ to: "/welcome", replace: true });
+      }
+    };
+
+    void runEntryCheck();
+    return () => {
+      active = false;
+    };
+  }, [navigate, tour]);
+
+  const current = BOOKLET_CHAPTERS[index] ?? BOOKLET_CHAPTERS[0];
+  const isFirst = index === 0;
+  const isLast = index === BOOKLET_CHAPTERS.length - 1;
+
+  const skipBooklet = useCallback(() => {
+    markBookletSeen();
+    void navigate({ to: "/welcome" });
+  }, [navigate]);
+
+  const beginJourney = useCallback(() => {
+    markBookletSeen();
+    void navigate({ to: "/sign-up" });
+  }, [navigate]);
+
+  const goNext = useCallback(() => {
+    if (isLast) {
+      beginJourney();
+    } else {
+      setIndex((prev) => Math.min(BOOKLET_CHAPTERS.length - 1, prev + 1));
+    }
+  }, [beginJourney, isLast]);
+
+  const goPrev = useCallback(() => {
+    setIndex((prev) => Math.max(0, prev - 1));
   }, []);
 
-  const steps: Step[] = [
-    {
-      key: "welcome",
-      eyebrow: "Welcome",
-      title: "Hello, lovely.",
-      body: "Bloom is a softer way to listen to your body — a quiet companion for your cycle, mood, and small moments of care.",
-      cta: "Begin gently",
-      accent: "blush",
-      visual: <WelcomeVisual />,
-    },
-    {
-      key: "cycle",
-      eyebrow: "Your cycle",
-      title: "Tracked, never judged.",
-      body: "Personalized predictions for your period, ovulation, and fertile window — wrapped in a calm, beautiful timeline made just for you.",
-      cta: "Sounds lovely",
-      accent: "lavender",
-      visual: <CycleVisual />,
-    },
-    {
-      key: "mood",
-      eyebrow: "Mood & wellness",
-      title: "Hold space for how you feel.",
-      body: "Tiny moods, gentle symptoms, and intimate journaling — your inner weather, softly remembered, day by day.",
-      cta: "I love that",
-      accent: "peach",
-      visual: <MoodVisual />,
-    },
-    {
-      key: "insights",
-      eyebrow: "Personal insights",
-      title: "Quiet wisdom, just for you.",
-      body: "Soft AI insights notice your patterns and whisper gentle suggestions — for rest, hydration, and self-care that actually feels good.",
-      cta: "Tell me more",
-      accent: "lavender",
-      visual: <InsightsVisual />,
-    },
-    {
-      key: "start",
-      eyebrow: "You're ready",
-      title: "Let's bloom together.",
-      body: "Your softer companion is waiting. Take a breath — and step into something kinder.",
-      cta: "Enter Bloom",
-      accent: "blush",
-      visual: <StartVisual />,
-    },
-  ];
-
-  const step = steps[index];
-  const isLast = index === steps.length - 1;
-
-  const next = () => {
-    if (isLast) {
-      try {
-        localStorage.setItem("bloom-onboarded", "1");
-      } catch {}
-      setIsExiting(true);
-      setTimeout(() => {
-        navigate({ to: "/welcome" });
-      }, 600);
-    } else {
-      setIndex((i) => i + 1);
-    }
-  };
-
-  const skip = () => {
-    try {
-      localStorage.setItem("bloom-onboarded", "1");
-    } catch {}
-    setIsExiting(true);
-    setTimeout(() => {
-      navigate({ to: "/welcome" });
-    }, 600);
-  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        goNext();
+      } else if (event.key === "ArrowLeft" && !isFirst) {
+        goPrev();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [goNext, goPrev, isFirst]);
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      {/* ambient glows */}
-      <motion.div
-        key={step.accent + "-a"}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 1.2 }}
-        className="pointer-events-none absolute -top-32 -left-20 h-80 w-80 rounded-full bg-blush/60 blur-3xl"
+    <div className="relative min-h-screen overflow-x-clip bg-background">
+      {/* Soft ambient glows blended cleanly inside overflow-x-clip */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 -left-24 h-80 w-80 rounded-full bg-blush/50 blur-3xl dark:bg-blush/35"
       />
-      <div className="pointer-events-none absolute top-32 -right-24 h-72 w-72 rounded-full bg-lavender/60 blur-3xl" />
-      <div className="pointer-events-none absolute bottom-20 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/50 blur-3xl" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-40 -right-24 h-72 w-72 rounded-full bg-lavender/50 blur-3xl dark:bg-lavender/35"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-4 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-peach/40 blur-3xl dark:bg-peach/25"
+      />
 
-      <main className="relative mx-auto flex min-h-screen max-w-md flex-col px-6 pt-10 pb-10">
-        {/* Top row: skip + progress dots */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {steps.map((s, i) => (
-              <motion.span
-                key={s.key}
-                animate={{
-                  width: i === index ? 22 : 7,
-                  opacity: i === index ? 1 : 0.45,
-                }}
-                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                className="h-1.5 rounded-full bg-foreground/70"
-              />
-            ))}
+      <main className="relative mx-auto flex min-h-screen max-w-md flex-col px-6 pt-7 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+        {/* Top booklet bar */}
+        <header className="flex items-center justify-between gap-3">
+          <div
+            className="flex items-center gap-2.5"
+            aria-label={`Chapter ${index + 1} of ${BOOKLET_CHAPTERS.length}`}
+          >
+            <div className="flex items-center gap-1.5">
+              {BOOKLET_CHAPTERS.map((chapter, idx) => (
+                <button
+                  key={chapter.key}
+                  type="button"
+                  onClick={() => setIndex(idx)}
+                  aria-label={`Go to ${chapter.eyebrow}`}
+                  aria-current={idx === index ? "step" : undefined}
+                  className={cn(
+                    "h-1.5 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70",
+                    idx === index
+                      ? "w-6 bg-primary"
+                      : idx < index
+                        ? "w-2 bg-primary/45"
+                        : "w-2 bg-foreground/20 hover:bg-foreground/35",
+                  )}
+                />
+              ))}
+            </div>
+            <span className="text-[11px] font-medium tracking-wider text-muted-foreground">
+              {index + 1}/{BOOKLET_CHAPTERS.length}
+            </span>
           </div>
-          {!isLast && (
-            <button
-              onClick={skip}
-              className="text-xs font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Skip
-            </button>
-          )}
-        </div>
 
-        {/* Visual */}
-        <div className="relative mt-10 flex items-center justify-center">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={step.key + "-visual"}
-              initial={{ opacity: 0, y: 18, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.98 }}
-              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full"
-            >
-              {step.visual}
-            </motion.div>
-          </AnimatePresence>
-        </div>
+          <button
+            type="button"
+            onClick={skipBooklet}
+            className="min-h-10 rounded-full px-3 text-[12px] tracking-wide text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+          >
+            Skip
+          </button>
+        </header>
 
-        {/* Text */}
-        <div className="relative mt-10 flex-1">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={step.key + "-text"}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-primary/80">
-                {step.eyebrow}
+        {/* Booklet Visual + Copy */}
+        <div className="flex flex-1 flex-col justify-center py-3">
+          <motion.div
+            key={current.key}
+            initial={reducedMotion ? false : { opacity: 0.72, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={
+              reducedMotion
+                ? { duration: 0 }
+                : { duration: 0.28, ease: ORGANIC_EASE }
+            }
+          >
+            <ChapterVisual chapterKey={current.key} reducedMotion={reducedMotion} />
+
+            <div className="mt-5 text-center">
+              <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-primary/85">
+                {current.eyebrow}
               </p>
               <h1
-                className="mt-3 font-display text-[34px] leading-[1.08] tracking-tight text-foreground"
+                className="mt-2 font-display text-[28px] leading-[1.15] tracking-tight text-foreground sm:text-[31px]"
                 style={{ fontWeight: 500 }}
               >
-                {step.title}
+                {current.title}
               </h1>
-              <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">{step.body}</p>
-            </motion.div>
-          </AnimatePresence>
+              <p className="mx-auto mt-2.5 max-w-sm text-[14px] leading-relaxed text-muted-foreground">
+                {current.copy}
+              </p>
+              {current.note && (
+                <p className="mx-auto mt-2.5 inline-flex max-w-full items-center justify-center gap-1.5 rounded-full border border-border/50 bg-background/55 px-3.5 py-1.5 text-center text-[11px] leading-snug text-muted-foreground">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary/80" />
+                  <span>{current.note}</span>
+                </p>
+              )}
+            </div>
+          </motion.div>
         </div>
 
-        {/* CTA */}
-        <div className="relative mt-8">
-          <motion.button
-            onClick={next}
-            whileTap={{ scale: 0.97 }}
-            whileHover={{ y: -1 }}
-            transition={{ type: "spring", stiffness: 280, damping: 22 }}
-            className="bg-gradient-hero shadow-float relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-full py-4 text-[15px] font-medium text-primary-foreground"
-          >
-            <span className="relative z-10">{step.cta}</span>
-            <motion.span
-              key={step.key + "-arrow"}
-              initial={{ x: -4, opacity: 0 }}
-              animate={{ x: 0, opacity: 1 }}
-              transition={{ delay: 0.15, duration: 0.5 }}
-              className="relative z-10"
+        {/* Navigation footer */}
+        <footer className="flex flex-col gap-3 pt-2">
+          <div className="flex items-center gap-3">
+            {!isFirst && (
+              <button
+                type="button"
+                onClick={goPrev}
+                aria-label="Previous chapter"
+                className="glass shadow-soft flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={goNext}
+              className="bg-gradient-hero shadow-float relative flex flex-1 items-center justify-center gap-2 overflow-hidden rounded-full py-3.5 text-[15px] font-medium text-primary-foreground transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 focus-visible:ring-offset-2"
             >
-              {isLast ? <Check className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
-            </motion.span>
-            <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_0%,oklch(1_0_0/0.25),transparent_60%)]" />
-          </motion.button>
+              <span className="relative z-10">{current.ctaLabel}</span>
+              <ArrowRight className="relative z-10 h-4 w-4" />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_0%,oklch(1_0_0/0.22),transparent_60%)]"
+              />
+            </button>
+          </div>
 
-          <p className="mt-4 text-center text-[11px] tracking-wide text-muted-foreground">
-            Made softly · for you
+          <p className="text-center text-[12px] text-muted-foreground">
+            Already have an account?{" "}
+            <Link
+              to="/sign-in"
+              search={{ redirect: undefined }}
+              onClick={() => markBookletSeen()}
+              className="font-medium text-primary underline underline-offset-4 hover:text-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              Sign in
+            </Link>
           </p>
-        </div>
+        </footer>
       </main>
     </div>
   );
 }
-
-/* ---------- Visuals ---------- */
 
 function GlassCard({
   children,
@@ -240,269 +285,457 @@ function GlassCard({
   className?: string;
 }) {
   return (
-    <div className={`glass shadow-float rounded-[32px] ${className}`} style={{ borderRadius: 32 }}>
+    <div className={cn("glass shadow-soft rounded-3xl", className)}>
       {children}
     </div>
   );
 }
 
-function WelcomeVisual() {
-  return (
-    <div className="relative mx-auto h-72 w-full">
-      {/* floating petals */}
-      <motion.div
-        animate={{ y: [0, -8, 0], rotate: [0, 4, 0] }}
-        transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute left-6 top-6"
-      >
-        <div className="glass shadow-soft flex h-14 w-14 items-center justify-center rounded-3xl">
-          <Flower2 className="h-6 w-6 text-primary" />
-        </div>
-      </motion.div>
-      <motion.div
-        animate={{ y: [0, 10, 0], rotate: [0, -3, 0] }}
-        transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute right-4 top-16"
-      >
-        <div className="glass shadow-soft flex h-12 w-12 items-center justify-center rounded-2xl">
-          <Sparkles className="h-5 w-5 text-secondary-foreground" />
-        </div>
-      </motion.div>
+function ChapterVisual({
+  chapterKey,
+  reducedMotion,
+}: {
+  chapterKey: BookletChapterKey;
+  reducedMotion: boolean;
+}) {
+  switch (chapterKey) {
+    case "cover":
+      return <CoverVisual reducedMotion={reducedMotion} />;
+    case "cycle":
+      return <CycleVisual reducedMotion={reducedMotion} />;
+    case "emotions":
+      return <EmotionsVisual />;
+    case "care":
+      return <CareVisual />;
+    case "companion":
+      return <CompanionVisual />;
+    case "begin":
+      return <BeginVisual reducedMotion={reducedMotion} />;
+  }
+}
 
-      {/* central bloom */}
-      <div className="absolute inset-0 flex items-center justify-center">
-        <motion.div
-          animate={{ scale: [1, 1.04, 1] }}
-          transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-          className="bg-gradient-hero shadow-glow relative flex h-44 w-44 items-center justify-center rounded-full"
-        >
-          <div className="absolute inset-2 rounded-full border border-white/20" />
-          <div className="absolute inset-6 rounded-full border border-white/10" />
-          <Flower2 className="h-14 w-14 text-primary-foreground" strokeWidth={1.2} />
-        </motion.div>
+/* ─── Chapter I: Prominent Brand Lockup + Signature Bloom ──────────────── */
+
+function CoverVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  return (
+    <div className="relative mx-auto flex min-h-[248px] w-full flex-col items-center justify-center py-2">
+      <div className="relative flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute h-44 w-44 rounded-full bg-gradient-to-br from-blush/40 via-lavender/35 to-peach/30 blur-2xl dark:from-blush/25 dark:via-lavender/20"
+        />
+        <SignatureBloom size={166} reducedMotion={reducedMotion} />
       </div>
 
-      <motion.div
-        animate={{ y: [0, -6, 0] }}
-        transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute bottom-2 left-1/2 -translate-x-1/2"
-      >
-        <GlassCard className="px-4 py-2">
-          <p className="text-[12px] tracking-wide text-foreground/80">✿ a softer self-care space</p>
-        </GlassCard>
-      </motion.div>
+      <div className="mt-4 flex flex-col items-center text-center">
+        <p className="bloom-heading-gradient font-display text-[26px] font-medium tracking-tight sm:text-[28px]">
+          Bloom Within
+        </p>
+        <p className="mt-1 text-[11px] uppercase tracking-[0.26em] text-muted-foreground">
+          Personal Wellness Companion
+        </p>
+      </div>
     </div>
   );
 }
 
-function CycleVisual() {
-  // soft ring with phase markers
-  const size = 220;
-  const r = 92;
+/* ─── Chapter II: Cycle Ring + Compact Illustrative Cycle Calendar ──────── */
+
+type SampleCalendarCell = {
+  day: number;
+  variant: "recorded" | "est-period" | "est-fertile" | "est-ovulation" | "predicted" | "plain";
+};
+
+const SAMPLE_CYCLE_DAYS: readonly SampleCalendarCell[] = [
+  { day: 1, variant: "recorded" },
+  { day: 2, variant: "recorded" },
+  { day: 3, variant: "recorded" },
+  { day: 4, variant: "est-period" },
+  { day: 5, variant: "est-period" },
+  { day: 6, variant: "plain" },
+  { day: 7, variant: "plain" },
+  { day: 12, variant: "est-fertile" },
+  { day: 13, variant: "est-fertile" },
+  { day: 14, variant: "est-ovulation" },
+  { day: 15, variant: "est-fertile" },
+  { day: 16, variant: "est-fertile" },
+  { day: 28, variant: "plain" },
+  { day: 29, variant: "predicted" },
+];
+
+function CycleVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  const size = 142;
+  const r = 57;
   const c = 2 * Math.PI * r;
   return (
-    <div className="relative mx-auto flex h-72 w-full items-center justify-center">
-      <div className="absolute inset-x-6 top-2">
-        <GlassCard className="flex items-center justify-between px-4 py-3">
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-              Cycle day
-            </p>
-            <p className="font-display text-xl text-foreground">14 / 28</p>
-          </div>
-          <div className="bg-gradient-lavender rounded-full px-3 py-1 text-[11px] font-medium text-foreground/80">
-            Ovulation
-          </div>
-        </GlassCard>
-      </div>
-
-      <motion.svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        className="drop-shadow-[0_10px_30px_rgba(0,0,0,0.15)]"
-      >
-        <defs>
-          <linearGradient id="cycleGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="oklch(0.85 0.13 12)" />
-            <stop offset="100%" stopColor="oklch(0.78 0.13 295)" />
-          </linearGradient>
-        </defs>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke="oklch(1 0 0 / 0.18)"
-          strokeWidth={10}
-          fill="none"
-        />
-        <motion.circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke="url(#cycleGrad)"
-          strokeWidth={10}
-          strokeLinecap="round"
-          fill="none"
-          strokeDasharray={c}
-          initial={{ strokeDashoffset: c }}
-          animate={{ strokeDashoffset: c * 0.5 }}
-          transition={{ duration: 1.6, ease: [0.22, 1, 0.36, 1] }}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      </motion.svg>
-
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Fertile</p>
-          <p className="font-display text-2xl text-foreground">Window</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">peak today</p>
+    <div className="relative mx-auto flex min-h-[248px] w-full flex-col items-center justify-center gap-3">
+      {/* Cycle ring */}
+      <div className="relative flex items-center justify-center">
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+          <defs>
+            <linearGradient id="bookletCycleGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="oklch(0.85 0.13 12)" />
+              <stop offset="100%" stopColor="oklch(0.78 0.13 295)" />
+            </linearGradient>
+          </defs>
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            stroke="oklch(0.7 0.03 330 / 0.22)"
+            strokeWidth={8}
+            fill="none"
+          />
+          <motion.circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            stroke="url(#bookletCycleGrad)"
+            strokeWidth={8}
+            strokeLinecap="round"
+            fill="none"
+            strokeDasharray={c}
+            initial={reducedMotion ? false : { strokeDashoffset: c }}
+            animate={{ strokeDashoffset: c * 0.5 }}
+            transition={
+              reducedMotion
+                ? { duration: 0 }
+                : { duration: 1.0, ease: ORGANIC_EASE }
+            }
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
+          <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+            Day 14
+          </span>
+          <span className="mt-0.5 font-display text-[15px] font-medium leading-tight text-foreground">
+            Est. fertile
+          </span>
+          <span className="text-[10px] text-primary">Sample</span>
         </div>
       </div>
-    </div>
-  );
-}
 
-function MoodVisual() {
-  const moods = [
-    { label: "Joyful", emoji: "🌸" },
-    { label: "Calm", emoji: "🌿", active: true },
-    { label: "Tender", emoji: "🤍" },
-    { label: "Tired", emoji: "🌙" },
-  ];
-  return (
-    <div className="relative mx-auto h-72 w-full">
-      <div className="absolute inset-x-2 top-2">
-        <GlassCard className="px-5 py-4">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-            Today's mood
-          </p>
-          <p className="mt-1 font-display text-lg text-foreground">A soft, steady kind of calm.</p>
-          <div className="mt-3 flex justify-between gap-2">
-            {moods.map((m) => (
+      {/* Compact Cycle calendar preview matching Cycle screen visuals */}
+      <GlassCard className="w-full px-4 py-3">
+        <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-[0.18em]">Sample Cycle Days</span>
+          <span className="rounded-full bg-background/60 px-2 py-0.5 text-[10px] font-medium text-foreground/75">
+            Illustrative
+          </span>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium">
+          {SAMPLE_CYCLE_DAYS.map((cell) => {
+            const cls =
+              cell.variant === "recorded"
+                ? "bg-gradient-to-br from-petal to-primary text-primary-foreground shadow-soft"
+                : cell.variant === "est-period"
+                  ? "bg-gradient-to-br from-petal/45 via-primary/35 to-blush/35 text-foreground"
+                  : cell.variant === "est-fertile"
+                    ? "bg-gradient-to-br from-lavender to-secondary text-foreground/90 dark:text-foreground"
+                    : cell.variant === "est-ovulation"
+                      ? "bg-gradient-to-br from-peach to-accent text-foreground ring-2 ring-primary/50"
+                      : cell.variant === "predicted"
+                        ? "border border-dashed border-primary/60 bg-petal/15 text-foreground/85 dark:bg-primary/10"
+                        : "bg-white/30 text-muted-foreground dark:bg-white/5";
+
+            return (
               <div
-                key={m.label}
-                className={`flex flex-1 flex-col items-center gap-1 rounded-2xl px-2 py-2 ${
-                  m.active
-                    ? "bg-gradient-hero shadow-soft text-primary-foreground"
-                    : "bg-white/30 text-foreground/80 dark:bg-white/5"
-                }`}
+                key={cell.day}
+                className={cn(
+                  "flex h-7 items-center justify-center rounded-full",
+                  cls,
+                )}
               >
-                <span className="text-lg">{m.emoji}</span>
-                <span className="text-[10px] tracking-wide">{m.label}</span>
+                {cell.day}
               </div>
-            ))}
-          </div>
-        </GlassCard>
-      </div>
+            );
+          })}
+        </div>
 
-      <motion.div
-        animate={{ y: [0, -6, 0] }}
-        transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute bottom-2 left-2 right-2"
-      >
-        <div className="bg-gradient-peach shadow-float rounded-3xl p-5">
-          <div className="flex items-start gap-3">
-            <div className="glass flex h-10 w-10 items-center justify-center rounded-2xl">
-              <HeartHandshake className="h-5 w-5 text-primary-foreground" />
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-gradient-to-br from-petal to-primary" />
+            Recorded
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-gradient-to-br from-lavender to-secondary" />
+            Est. fertile
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-gradient-to-br from-peach to-accent" />
+            Est. ovulation
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full border border-dashed border-primary/60 bg-petal/15" />
+            Predicted
+          </span>
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+/* ─── Chapter III: Emotions, Readable History & Sample Journal ─────────── */
+
+const SAMPLE_MOODS: ReadonlyArray<{ label: string; emoji: string; active?: boolean }> = [
+  { label: "Blooming", emoji: "🌸" },
+  { label: "Calm", emoji: "🌿", active: true },
+  { label: "Tender", emoji: "🤍" },
+  { label: "Tired", emoji: "🌙" },
+];
+
+const SAMPLE_EMOTION_HISTORY = [
+  { day: "Mon", mood: "Tender", dot: "bg-petal/70" },
+  { day: "Tue", mood: "Tired", dot: "bg-amber-400/75" },
+  { day: "Wed", mood: "Calm", dot: "bg-lavender" },
+  { day: "Today", mood: "Calm", dot: "bg-gradient-hero" },
+] as const;
+
+function EmotionsVisual() {
+  return (
+    <div className="relative mx-auto flex min-h-[248px] w-full flex-col justify-center gap-3">
+      <GlassCard className="px-4 py-3.5">
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="uppercase tracking-[0.18em] text-muted-foreground">
+            Illustrative mood check-in
+          </span>
+          <span className="font-medium text-primary">Recent flow</span>
+        </div>
+
+        <div className="mt-2.5 flex justify-between gap-2">
+          {SAMPLE_MOODS.map((m) => (
+            <div
+              key={m.label}
+              className={cn(
+                "flex flex-1 flex-col items-center gap-1 rounded-2xl px-2 py-2",
+                m.active
+                  ? "bg-gradient-hero text-primary-foreground shadow-soft"
+                  : "bg-white/35 text-foreground/80 dark:bg-white/5",
+              )}
+            >
+              <span className="text-base">{m.emoji}</span>
+              <span className="text-[10px]">{m.label}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 grid grid-cols-4 gap-1.5 border-t border-border/40 pt-2.5">
+          {SAMPLE_EMOTION_HISTORY.map((entry) => (
+            <div
+              key={entry.day}
+              className="flex flex-col items-center rounded-xl bg-white/30 px-1.5 py-1.5 text-center dark:bg-white/5"
+            >
+              <span className={cn("mb-1 h-2 w-2 rounded-full", entry.dot)} />
+              <span className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                {entry.day}
+              </span>
+              <span className="text-[10px] font-medium text-foreground/90">{entry.mood}</span>
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+
+      <div className="bg-gradient-peach shadow-soft rounded-2xl px-4 py-3">
+        <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-primary-foreground/80">
+          Sample journal entry
+        </p>
+        <div className="mt-1 flex items-center gap-2.5">
+          <HeartHandshake className="h-4 w-4 shrink-0 text-primary-foreground" />
+          <p className="text-[12px] leading-snug text-primary-foreground">
+            “A slow evening walk and herbal tea helped me unwind today.”
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Chapter IV: Move & Flow Media, Nourish Meal Card, Hydration Pills ─── */
+
+function CareVisual() {
+  const [moveImgOk, setMoveImgOk] = useState(true);
+  const sampleGlasses = 5;
+  const filledCount = 3;
+
+  return (
+    <div className="relative mx-auto flex min-h-[248px] w-full flex-col justify-center gap-2.5">
+      {/* 1. Move & Flow with real movement media thumbnail */}
+      <GlassCard className="flex items-center gap-3 p-3">
+        <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-2xl bg-gradient-lavender/40">
+          {moveImgOk ? (
+            <img
+              src="/move-media/supine-pelvic-tilts.png"
+              alt="Supine Pelvic Tilts gentle movement preview"
+              className="h-full w-full object-cover"
+              onError={() => setMoveImgOk(false)}
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center">
+              <Wind className="h-5 w-5 text-primary" />
+            </div>
+          )}
+          <span
+            aria-hidden="true"
+            className="absolute right-1.5 bottom-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white"
+          >
+            <Play className="h-2.5 w-2.5 fill-current" />
+          </span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-primary">
+            Move & Flow
+          </p>
+          <p className="truncate text-[13px] font-medium text-foreground">
+            Supine Pelvic Tilts
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            5 min · Restorative stretch
+          </p>
+        </div>
+      </GlassCard>
+
+      {/* 2. Nourish representative meal card */}
+      <GlassCard className="p-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="bg-gradient-peach flex h-7 w-7 items-center justify-center rounded-xl text-primary-foreground">
+              <Sun className="h-3.5 w-3.5" />
+            </span>
+            <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-primary">
+              Nourish · Sample Meal
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/45 px-2 py-0.5 text-[10px] font-medium text-muted-foreground dark:bg-white/10">
+            <Clock className="h-2.5 w-2.5 text-primary" />
+            10 min
+          </span>
+        </div>
+        <p className="mt-2 text-[13px] font-medium text-foreground">
+          Warm Oats with Almond Milk & Berries
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+          <span className="rounded-full bg-white/40 px-2 py-0.5 dark:bg-white/5">
+            Breakfast
+          </span>
+          <span className="rounded-full bg-white/40 px-2 py-0.5 dark:bg-white/5">
+            Plant-based
+          </span>
+          <span className="rounded-full bg-white/40 px-2 py-0.5 dark:bg-white/5">
+            Fiber-rich
+          </span>
+        </div>
+      </GlassCard>
+
+      {/* 3. Hydration glass visual without 8-glass universal claim */}
+      <GlassCard className="flex items-center justify-between gap-3 px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500 dark:text-sky-400">
+            <Droplet className="h-4 w-4 fill-sky-400/70" />
+          </div>
+          <div>
+            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+              Hydration · Sample
+            </p>
+            <p className="text-[12px] font-medium text-foreground">
+              {filledCount} glasses today
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5" aria-hidden="true">
+          {Array.from({ length: sampleGlasses }, (_, idx) => {
+            const filled = idx < filledCount;
+            return (
+              <span
+                key={idx}
+                className={cn(
+                  "flex h-7 w-4 items-end justify-center overflow-hidden rounded-md border",
+                  filled
+                    ? "border-sky-400/60 bg-sky-400/20"
+                    : "border-sky-500/25 bg-sky-500/5 dark:border-border/50 dark:bg-background/30",
+                )}
+              >
+                <span
+                  className={cn(
+                    "w-full transition-all",
+                    filled ? "h-4 bg-gradient-to-t from-sky-500 to-sky-300" : "h-0",
+                  )}
+                />
+              </span>
+            );
+          })}
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+/* ─── Chapter V: Authentic Bloom Companion Conversation Preview ────────── */
+
+function CompanionVisual() {
+  return (
+    <div className="relative mx-auto flex min-h-[248px] w-full flex-col justify-center">
+      <GlassCard className="px-4 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-border/40 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="bg-gradient-hero shadow-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary-foreground">
+              <MessageCircleHeart className="h-4 w-4" />
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-[0.2em] text-primary-foreground/80">
-                Journal
-              </p>
-              <p className="mt-1 text-sm leading-snug text-primary-foreground">
-                "Today I chose tea, a slow walk, and one kind thing for myself."
-              </p>
+              <p className="text-[12px] font-medium text-foreground">Bloom Companion</p>
+              <p className="text-[10px] text-muted-foreground">Illustrative AI conversation</p>
+            </div>
+          </div>
+          <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-[10px] font-medium text-primary">
+            You decide
+          </span>
+        </div>
+
+        <div className="mt-3 space-y-2.5">
+          {/* User bubble */}
+          <div className="flex justify-end">
+            <div className="bg-gradient-hero max-w-[82%] rounded-2xl rounded-br-sm px-3.5 py-2 text-[12px] text-primary-foreground shadow-soft">
+              “I've had a really tiring day.”
+            </div>
+          </div>
+
+          {/* Companion reply bubble */}
+          <div className="flex justify-start">
+            <div className="max-w-[90%] rounded-2xl rounded-bl-sm border border-border/50 bg-white/55 px-3.5 py-2.5 text-[12px] leading-relaxed text-foreground dark:bg-white/10">
+              “That sounds exhausting. Would you like to talk about what happened, or take a moment to unwind?”
             </div>
           </div>
         </div>
-      </motion.div>
+
+        <div className="mt-3 flex items-center justify-center gap-1.5 rounded-2xl bg-background/45 px-3 py-2 text-[11px] text-muted-foreground">
+          <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span>Suggested logs require your confirmation before saving.</span>
+        </div>
+      </GlassCard>
     </div>
   );
 }
 
-function InsightsVisual() {
-  const bars = [40, 60, 48, 72, 90, 68, 55];
-  return (
-    <div className="relative mx-auto h-72 w-full">
-      <div className="absolute inset-x-2 top-0">
-        <GlassCard className="px-5 py-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                Soft insight
-              </p>
-              <p className="mt-1 font-display text-base text-foreground">
-                Your energy tends to rise mid-cycle ✿
-              </p>
-            </div>
-            <div className="bg-gradient-lavender flex h-10 w-10 items-center justify-center rounded-2xl">
-              <Sparkles className="h-5 w-5 text-primary-foreground" />
-            </div>
-          </div>
+/* ─── Chapter VI: Returning Signature Bloom + Unhurried Support ────────── */
 
-          <div className="mt-4 flex h-24 items-end gap-2">
-            {bars.map((h, i) => (
-              <motion.div
-                key={i}
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: `${h}%`, opacity: 1 }}
-                transition={{ delay: 0.1 + i * 0.08, duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-                className="flex-1 rounded-full bg-gradient-to-t from-blush to-lavender"
-              />
-            ))}
-          </div>
-          <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
-            <span>Mon</span>
-            <span>Tue</span>
-            <span>Wed</span>
-            <span>Thu</span>
-            <span>Fri</span>
-            <span>Sat</span>
-            <span>Sun</span>
-          </div>
-        </GlassCard>
+function BeginVisual({ reducedMotion }: { reducedMotion: boolean }) {
+  return (
+    <div className="relative mx-auto flex min-h-[248px] w-full flex-col items-center justify-center py-2">
+      <div className="relative flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute h-40 w-40 rounded-full bg-gradient-to-br from-petal/35 via-lavender/30 to-peach/25 blur-2xl dark:from-petal/25"
+        />
+        <SignatureBloom size={146} reducedMotion={reducedMotion} />
       </div>
 
-      <motion.div
-        animate={{ y: [0, -6, 0] }}
-        transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute bottom-2 left-6 right-6"
-      >
-        <GlassCard className="flex items-center gap-3 px-4 py-3">
-          <CalendarHeart className="h-5 w-5 text-primary" />
-          <p className="text-[12px] text-foreground/80">
-            Period predicted in <span className="font-medium">12 days</span>
-          </p>
-        </GlassCard>
-      </motion.div>
-    </div>
-  );
-}
-
-function StartVisual() {
-  return (
-    <div className="relative mx-auto h-72 w-full">
-      <div className="absolute inset-0 flex items-center justify-center">
-        <motion.div
-          animate={{ scale: [1, 1.05, 1], rotate: [0, 6, 0] }}
-          transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-          className="bg-gradient-peach shadow-glow flex h-52 w-52 items-center justify-center rounded-full"
-        >
-          <Sun className="h-16 w-16 text-primary-foreground" strokeWidth={1.2} />
-        </motion.div>
-      </div>
-      <motion.div
-        animate={{ y: [0, -8, 0] }}
-        transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute bottom-2 left-1/2 -translate-x-1/2"
-      >
-        <GlassCard className="px-5 py-3">
-          <p className="text-center text-[12px] tracking-wide text-foreground/80">
-            "Soft days ahead." ✿
-          </p>
-        </GlassCard>
-      </motion.div>
+      <GlassCard className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 text-center">
+        <Flower2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <p className="text-[12px] font-medium text-foreground/85">
+          A few quick questions. At your own pace.
+        </p>
+      </GlassCard>
     </div>
   );
 }
