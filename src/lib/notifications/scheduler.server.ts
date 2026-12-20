@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VapidKeys } from "@block65/webcrypto-web-push";
 import type { Database } from "@/integrations/supabase/types";
-import { getServerConfig } from "@/lib/config.server";
+import { getServerConfig, parseNotificationCanaryAllowlist } from "@/lib/config.server";
 import {
   resolveLocalTimeParts,
   type NotificationActivitySnapshot,
@@ -31,6 +31,8 @@ export interface ScheduledBatchOptions {
   sleepImpl?: (ms: number) => Promise<void>;
   maxRetries?: number;
   retryDelaysMs?: readonly number[];
+  canaryMode?: boolean;
+  canaryAllowlistRaw?: string | undefined;
 }
 
 export interface ScheduledBatchResult {
@@ -233,6 +235,31 @@ export async function runScheduledNotificationBatch(
     };
   }
 
+  const isCanaryMode = options.canaryMode ?? cfg.notificationCanaryMode;
+  let canaryUserIds: string[] | null = null;
+  if (isCanaryMode) {
+    const parsedAllowlist = parseNotificationCanaryAllowlist(
+      options.canaryAllowlistRaw !== undefined
+        ? options.canaryAllowlistRaw
+        : cfg.notificationCanaryUserIdsRaw,
+    );
+    if (!parsedAllowlist.valid) {
+      return {
+        enabled: true,
+        skipped: true,
+        reason: "canary_allowlist_invalid",
+        processedUsers: 0,
+        sentUsers: 0,
+        suppressedUsers: 0,
+        failedUsers: 0,
+        ambiguousUsers: 0,
+        stoppedEarly: false,
+        wrappedAround: false,
+      };
+    }
+    canaryUserIds = parsedAllowlist.userIds;
+  }
+
   const supabase =
     options.supabase ??
     (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -241,7 +268,7 @@ export async function runScheduledNotificationBatch(
   const batchSize = clampBatchSize(options.batchSize);
   const maxRuntimeMs = options.maxRuntimeMs ?? DEFAULT_SCHEDULER_MAX_RUNTIME_MS;
   const startedAtMs = Date.now();
-  const usePersistedCursor = options.afterUserId === undefined;
+  const usePersistedCursor = options.afterUserId === undefined && !isCanaryMode;
   const initialCursor = usePersistedCursor
     ? await readSchedulerCursor(supabase)
     : options.afterUserId ?? null;
@@ -252,6 +279,9 @@ export async function runScheduledNotificationBatch(
       .select("user_id, gentle_reminders_enabled, timezone")
       .eq("gentle_reminders_enabled", true)
       .order("user_id", { ascending: true });
+    if (canaryUserIds && typeof (q as { in?: unknown }).in === "function") {
+      q = q.in("user_id", canaryUserIds);
+    }
     if (afterId) {
       q = q.gt("user_id", afterId);
     }
@@ -304,6 +334,12 @@ export async function runScheduledNotificationBatch(
 
     lastUserId = pref.user_id;
     processedUsers += 1;
+
+    // Defense-in-depth canary filter (in addition to SQL .in(...) filter and coordinator guard)
+    if (canaryUserIds && !canaryUserIds.includes(pref.user_id.toLowerCase())) {
+      suppressedUsers += 1;
+      continue;
+    }
 
     const { data: subs } = await supabase
       .from("push_subscriptions")
@@ -364,6 +400,8 @@ export async function runScheduledNotificationBatch(
       maxRetries: options.maxRetries,
       retryDelaysMs: options.retryDelaysMs,
       recheckBeforeSend,
+      canaryMode: isCanaryMode,
+      canaryUserIds,
     });
 
     if (decision.action !== "send" || !dispatch || !dispatch.claimed) {

@@ -24,6 +24,38 @@ function readEnv(key: string): string | undefined {
   return typeof fromCf === "string" && fromCf !== "" ? fromCf : undefined;
 }
 
+const CANARY_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseNotificationCanaryAllowlist(raw: string | undefined): {
+  valid: boolean;
+  userIds: string[];
+  reason?: string;
+} {
+  if (typeof raw !== "string") {
+    return { valid: false, userIds: [], reason: "Canary allowlist is missing." };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, userIds: [], reason: "Canary allowlist is empty." };
+  }
+  const parts = trimmed.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    return { valid: false, userIds: [], reason: "Canary allowlist is empty." };
+  }
+  const normalized: string[] = [];
+  for (const part of parts) {
+    if (!CANARY_UUID_RE.test(part)) {
+      return { valid: false, userIds: [], reason: "Canary allowlist contains an invalid UUID." };
+    }
+    const lower = part.toLowerCase();
+    if (!normalized.includes(lower)) {
+      normalized.push(lower);
+    }
+  }
+  return { valid: true, userIds: normalized };
+}
+
 export function getServerConfig() {
   const nodeEnv = readEnv("NODE_ENV");
   return {
@@ -37,5 +69,8 @@ export function getServerConfig() {
       nodeEnv !== "production" || readEnv("ALLOW_DEV_PUSH_TEST") === "true",
     enableScheduledNotifications:
       readEnv("ENABLE_SCHEDULED_NOTIFICATIONS") === "true",
+    notificationCanaryMode:
+      readEnv("NOTIFICATION_CANARY_MODE") === "true",
+    notificationCanaryUserIdsRaw: readEnv("NOTIFICATION_CANARY_USER_IDS"),
   };
 }

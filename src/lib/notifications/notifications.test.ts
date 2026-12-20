@@ -14,7 +14,7 @@ import {
   validatePushEndpointUrl,
   validatePushSubscriptionKeys,
 } from "./security";
-import { getServerConfig } from "@/lib/config.server";
+import { getServerConfig, parseNotificationCanaryAllowlist } from "@/lib/config.server";
 import { registerPushSubscriptionForUser } from "@/lib/api/notifications.functions";
 import {
   ALLOWED_NOTIFICATION_ROUTES,
@@ -1287,6 +1287,247 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       expect(sql).toContain("REVOKE ALL ON public.notification_scheduler_state FROM PUBLIC, anon, authenticated");
       expect(sql).toContain("notif_user:");
       expect(sql).toContain("GRANT EXECUTE ON FUNCTION public.claim_notification_delivery");
+    });
+  });
+
+  describe("8. Server-Enforced Canary Mode & Fail-Closed Allowlist", () => {
+    const CANARY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const OTHER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+    it("fails closed when canary allowlist is missing, empty, whitespace, or contains invalid UUIDs", () => {
+      expect(parseNotificationCanaryAllowlist(undefined).valid).toBe(false);
+      expect(parseNotificationCanaryAllowlist("").valid).toBe(false);
+      expect(parseNotificationCanaryAllowlist("   ,  ").valid).toBe(false);
+      expect(parseNotificationCanaryAllowlist("not-a-uuid").valid).toBe(false);
+      expect(parseNotificationCanaryAllowlist(`${CANARY_ID}, bad-id`).valid).toBe(false);
+
+      const valid = parseNotificationCanaryAllowlist(` ${CANARY_ID.toUpperCase()} , ${CANARY_ID} `);
+      expect(valid.valid).toBe(true);
+      expect(valid.userIds).toEqual([CANARY_ID]);
+    });
+
+    it("skips entire scheduled batch when canaryMode is enabled with missing or invalid allowlist", async () => {
+      const { vapidKeys } = await createDisposableWebPushKeys();
+      const missingRes = await runScheduledNotificationBatch({
+        enableScheduledNotifications: true,
+        canaryMode: true,
+        canaryAllowlistRaw: undefined,
+        vapidKeys,
+      });
+      expect(missingRes.skipped).toBe(true);
+      expect(missingRes.reason).toBe("canary_allowlist_invalid");
+      expect(missingRes.processedUsers).toBe(0);
+
+      const invalidRes = await runScheduledNotificationBatch({
+        enableScheduledNotifications: true,
+        canaryMode: true,
+        canaryAllowlistRaw: `${CANARY_ID}, invalid`,
+        vapidKeys,
+      });
+      expect(invalidRes.skipped).toBe(true);
+      expect(invalidRes.reason).toBe("canary_allowlist_invalid");
+      expect(invalidRes.processedUsers).toBe(0);
+    });
+
+    it("blocks non-canary users inside claimAndDispatchToUserDevices with zero DB writes or fetches", async () => {
+      const { vapidKeys, subscription } = await createDisposableWebPushKeys();
+      let dbTouched = false;
+      let fetchCalls = 0;
+
+      const mockSupabase = {
+        rpc: async () => {
+          dbTouched = true;
+          return { data: [], error: null };
+        },
+        from: () => {
+          dbTouched = true;
+          throw new Error("DB should not be touched for non-canary user");
+        },
+      };
+
+      const subs = [
+        {
+          id: "sub-other",
+          user_id: OTHER_ID,
+          endpoint: subscription.endpoint,
+          p256dh: subscription.keys.p256dh,
+          auth: subscription.keys.auth,
+          status: "active",
+        },
+      ];
+
+      const blocked = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: OTHER_ID,
+        localDate: "2026-12-20",
+        category: "morning_checkin",
+        dedupKey: "2026-12-20:morning_checkin",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("morning_checkin", "2026-12-20"), "2026-12-20"),
+        subscriptions: subs,
+        vapidKeys,
+        canaryMode: true,
+        canaryUserIds: [CANARY_ID],
+        fetchImpl: (async () => {
+          fetchCalls += 1;
+          return new Response(null, { status: 201 });
+        }) as typeof fetch,
+      });
+
+      expect(blocked.claimed).toBe(false);
+      expect(blocked.sentCount).toBe(0);
+      expect(blocked.reason).toBe("not_in_canary_allowlist");
+      expect(dbTouched).toBe(false);
+      expect(fetchCalls).toBe(0);
+
+      const emptyAllowlist = await claimAndDispatchToUserDevices({
+        supabase: mockSupabase as never,
+        userId: CANARY_ID,
+        localDate: "2026-12-20",
+        category: "morning_checkin",
+        dedupKey: "2026-12-20:morning_checkin",
+        payload: buildDiscreetPushPayload(selectNotificationTemplate("morning_checkin", "2026-12-20"), "2026-12-20"),
+        subscriptions: subs,
+        vapidKeys,
+        canaryMode: true,
+        canaryUserIds: [],
+      });
+      expect(emptyAllowlist.claimed).toBe(false);
+      expect(emptyAllowlist.reason).toBe("canary_allowlist_invalid");
+      expect(dbTouched).toBe(false);
+    });
+
+    it("evaluates and notifies only allowlisted canary users in runScheduledNotificationBatch", async () => {
+      const { vapidKeys, subscription } = await createDisposableWebPushKeys();
+      const now = new Date("2026-12-20T10:00:00.000Z"); // 15:30 IST (active window)
+      const inCalls: string[][] = [];
+      const sentUrls: string[] = [];
+
+      const mockSupabase = {
+        async rpc() {
+          return { data: [{ claimed: true, delivery_id: "canary-del-1", reason: "claimed" }], error: null };
+        },
+        from(table: string) {
+          if (table === "notification_preferences") {
+            const chain = {
+              select: () => chain,
+              eq: () => chain,
+              order: () => chain,
+              in: (_col: string, vals: string[]) => {
+                inCalls.push(vals);
+                return chain;
+              },
+              limit: async () => ({
+                // Intentionally return BOTH canary and non-canary rows to also test defense-in-depth filter
+                data: [
+                  { user_id: CANARY_ID, gentle_reminders_enabled: true, timezone: "Asia/Kolkata" },
+                  { user_id: OTHER_ID, gentle_reminders_enabled: true, timezone: "Asia/Kolkata" },
+                ],
+                error: null,
+              }),
+              maybeSingle: async () => ({ data: { gentle_reminders_enabled: true }, error: null }),
+            };
+            return chain;
+          }
+          if (table === "push_subscriptions") {
+            return {
+              select: () => ({
+                eq: (_c: string, uid: string) => ({
+                  eq: async () => ({
+                    data: [
+                      {
+                        id: `sub-${uid}`,
+                        user_id: uid,
+                        endpoint: `https://fcm.googleapis.com/fcm/send/${uid}`,
+                        p256dh: subscription.keys.p256dh,
+                        auth: subscription.keys.auth,
+                        status: "active",
+                      },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+              update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+            };
+          }
+          if (table === "profiles") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: { name: "Canary", goals: [], cycle_length: "28", period_length: "5" },
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "daily_logs") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: { mood: null, water_glasses: 0, symptoms: [], period_status: null },
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "movement_sessions" || table === "nourish_plans") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: async () => ({ count: 0, error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === "journal_entries") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  gte: () => ({
+                    limit: async () => ({ data: [], error: null }),
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "notification_deliveries") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: async () => ({ data: [], error: null }),
+                }),
+              }),
+              update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+            };
+          }
+          throw new Error(`Unexpected table ${table}`);
+        },
+      };
+
+      const res = await runScheduledNotificationBatch({
+        supabase: mockSupabase as never,
+        enableScheduledNotifications: true,
+        canaryMode: true,
+        canaryAllowlistRaw: CANARY_ID,
+        vapidKeys,
+        now,
+        fetchImpl: (async (url) => {
+          sentUrls.push(String(url));
+          return new Response(null, { status: 201 });
+        }) as typeof fetch,
+      });
+
+      expect(inCalls).toEqual([[CANARY_ID]]);
+      expect(res.sentUsers).toBe(1);
+      expect(res.suppressedUsers).toBe(1);
+      expect(sentUrls).toEqual([`https://fcm.googleapis.com/fcm/send/${CANARY_ID}`]);
+      expect(getServerConfig().enableScheduledNotifications).toBe(false);
     });
   });
 });

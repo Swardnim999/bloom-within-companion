@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { getServerConfig, parseNotificationCanaryAllowlist } from "@/lib/config.server";
 import type { Profile } from "@/lib/profile-store";
 import { fromDateOnly } from "@/lib/profile-store";
 import {
@@ -68,7 +69,45 @@ export async function claimAndDispatchToUserDevices(params: {
   retryDelaysMs?: readonly number[];
   maxDispatchAgeMs?: number;
   recheckBeforeSend?: () => Promise<PreSendRecheckResult>;
+  canaryMode?: boolean;
+  canaryUserIds?: readonly string[] | null;
+  canaryAllowlistRaw?: string | undefined;
 }): Promise<MultiDeviceDispatchResult> {
+  const cfg = getServerConfig();
+  const isCanaryMode = params.canaryMode ?? cfg.notificationCanaryMode;
+  if (isCanaryMode) {
+    const allowlist =
+      params.canaryUserIds !== undefined
+        ? params.canaryUserIds && params.canaryUserIds.length > 0
+          ? parseNotificationCanaryAllowlist(params.canaryUserIds.join(","))
+          : { valid: false, userIds: [], reason: "Canary allowlist is empty." }
+        : parseNotificationCanaryAllowlist(
+            params.canaryAllowlistRaw ?? cfg.notificationCanaryUserIdsRaw,
+          );
+
+    if (!allowlist.valid) {
+      return {
+        claimed: false,
+        sentCount: 0,
+        expiredIds: [],
+        failedCount: 0,
+        ambiguousCount: 0,
+        reason: "canary_allowlist_invalid",
+      };
+    }
+
+    if (!allowlist.userIds.includes(params.userId.toLowerCase())) {
+      return {
+        claimed: false,
+        sentCount: 0,
+        expiredIds: [],
+        failedCount: 0,
+        ambiguousCount: 0,
+        reason: "not_in_canary_allowlist",
+      };
+    }
+  }
+
   const effectiveVapid = params.vapidKeys !== undefined ? params.vapidKeys : getServerVapidKeys();
   const vapidCheck = validateVapidKeys(effectiveVapid);
   if (!effectiveVapid || !vapidCheck.valid) {
@@ -348,6 +387,9 @@ export async function evaluateAndDispatchForUser(params: {
   maxRetries?: number;
   retryDelaysMs?: readonly number[];
   recheckBeforeSend?: () => Promise<PreSendRecheckResult>;
+  canaryMode?: boolean;
+  canaryUserIds?: readonly string[] | null;
+  canaryAllowlistRaw?: string | undefined;
 }) {
   const profile: Profile | null = params.profileRow
     ? {
@@ -394,6 +436,9 @@ export async function evaluateAndDispatchForUser(params: {
     maxRetries: params.maxRetries,
     retryDelaysMs: params.retryDelaysMs,
     recheckBeforeSend: params.recheckBeforeSend,
+    canaryMode: params.canaryMode,
+    canaryUserIds: params.canaryUserIds,
+    canaryAllowlistRaw: params.canaryAllowlistRaw,
   });
 
   return { decision, dispatch };
