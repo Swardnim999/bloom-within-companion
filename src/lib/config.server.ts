@@ -16,17 +16,26 @@ import process from "node:process";
 //     and server (analytics IDs, public URLs). Define in .env with the
 //     VITE_ prefix. Never put secrets here — they ship to the browser.
 
+function readEnv(key: string): string | undefined {
+  const fromProcess = process.env[key];
+  if (fromProcess !== undefined && fromProcess !== "") return fromProcess;
+  const cfEnv = (globalThis as { __env__?: Record<string, unknown> }).__env__;
+  const fromCf = cfEnv?.[key];
+  return typeof fromCf === "string" && fromCf !== "" ? fromCf : undefined;
+}
+
 export function getServerConfig() {
-  const nodeEnv = process.env.NODE_ENV;
+  const nodeEnv = readEnv("NODE_ENV");
   return {
     nodeEnv,
-    geminiApiKey: process.env.GEMINI_API_KEY,
-    geminiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-    vapidPublicKey: process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY,
-    vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,
-    vapidSubject: process.env.VAPID_SUBJECT || "mailto:support@bloom-within.example",
+    geminiApiKey: readEnv("GEMINI_API_KEY"),
+    geminiModel: readEnv("GEMINI_MODEL") || "gemini-3.5-flash-lite",
+    vapidPublicKey: readEnv("VAPID_PUBLIC_KEY") || readEnv("VITE_VAPID_PUBLIC_KEY"),
+    vapidPrivateKey: readEnv("VAPID_PRIVATE_KEY"),
+    vapidSubject: readEnv("VAPID_SUBJECT") || "mailto:support@bloom-within.example",
     allowDevPushTest:
-      nodeEnv !== "production" || process.env.ALLOW_DEV_PUSH_TEST === "true",
-    enableScheduledNotifications: false,
+      nodeEnv !== "production" || readEnv("ALLOW_DEV_PUSH_TEST") === "true",
+    enableScheduledNotifications:
+      readEnv("ENABLE_SCHEDULED_NOTIFICATIONS") === "true",
   };
 }

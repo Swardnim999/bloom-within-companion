@@ -1,3 +1,5 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { runScheduledNotificationBatch } from "./scheduler.server";
 
 /**
@@ -8,10 +10,35 @@ import { runScheduledNotificationBatch } from "./scheduler.server";
  */
 export default function scheduledNotificationsPlugin(nitroApp: {
   hooks: {
-    hook: (name: string, fn: (event: unknown) => Promise<void> | void) => void;
+    hook: (
+      name: string,
+      fn: (event: { env?: Record<string, unknown> }) => Promise<void> | void,
+    ) => void;
   };
 }) {
-  nitroApp.hooks.hook("cloudflare:scheduled", async () => {
-    await runScheduledNotificationBatch();
+  nitroApp.hooks.hook("cloudflare:scheduled", async (event) => {
+    const cfEnv = event?.env;
+    const supabaseUrl =
+      typeof cfEnv?.SUPABASE_URL === "string" ? cfEnv.SUPABASE_URL : undefined;
+    const serviceRoleKey =
+      typeof cfEnv?.SUPABASE_SERVICE_ROLE_KEY === "string"
+        ? cfEnv.SUPABASE_SERVICE_ROLE_KEY
+        : undefined;
+
+    const supabase =
+      supabaseUrl && serviceRoleKey
+        ? createClient<Database>(supabaseUrl, serviceRoleKey, {
+            auth: {
+              storage: undefined,
+              persistSession: false,
+              autoRefreshToken: false,
+            },
+          })
+        : undefined;
+
+    const result = await runScheduledNotificationBatch({ supabase });
+    console.log(
+      `[ScheduledNotifications] enabled=${result.enabled} skipped=${result.skipped} reason=${result.reason ?? "none"} processed=${result.processedUsers} sent=${result.sentUsers} suppressed=${result.suppressedUsers} failed=${result.failedUsers} ambiguous=${result.ambiguousUsers}`,
+    );
   });
 }
