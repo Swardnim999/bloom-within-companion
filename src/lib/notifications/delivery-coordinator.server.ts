@@ -76,6 +76,16 @@ export async function claimAndDispatchToUserDevices(params: {
   const cfg = getServerConfig();
   const isCanaryMode = params.canaryMode ?? cfg.notificationCanaryMode;
   if (isCanaryMode) {
+    if (params.canaryMode === undefined && cfg.notificationCanaryModeInvalid) {
+      return {
+        claimed: false,
+        sentCount: 0,
+        expiredIds: [],
+        failedCount: 0,
+        ambiguousCount: 0,
+        reason: "canary_allowlist_invalid",
+      };
+    }
     const allowlist =
       params.canaryUserIds !== undefined
         ? params.canaryUserIds && params.canaryUserIds.length > 0

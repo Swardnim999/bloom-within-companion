@@ -16,12 +16,27 @@ import process from "node:process";
 //     and server (analytics IDs, public URLs). Define in .env with the
 //     VITE_ prefix. Never put secrets here — they ship to the browser.
 
+export function normalizeEnvValue(raw: string | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/^\uFEFF+/, "").trim().replace(/^\uFEFF+/, "").trim();
+  return cleaned === "" ? undefined : cleaned;
+}
+
 function readEnv(key: string): string | undefined {
-  const fromProcess = process.env[key];
-  if (fromProcess !== undefined && fromProcess !== "") return fromProcess;
+  const fromProcess = normalizeEnvValue(process.env[key]);
+  if (fromProcess !== undefined) return fromProcess;
   const cfEnv = (globalThis as { __env__?: Record<string, unknown> }).__env__;
   const fromCf = cfEnv?.[key];
-  return typeof fromCf === "string" && fromCf !== "" ? fromCf : undefined;
+  return typeof fromCf === "string" ? normalizeEnvValue(fromCf) : undefined;
+}
+
+function parseStrictBooleanEnv(raw: string | undefined): boolean | "invalid" {
+  const cleaned = normalizeEnvValue(raw);
+  if (cleaned === undefined) return false;
+  const lower = cleaned.toLowerCase();
+  if (lower === "true") return true;
+  if (lower === "false") return false;
+  return "invalid";
 }
 
 const CANARY_UUID_RE =
@@ -35,11 +50,11 @@ export function parseNotificationCanaryAllowlist(raw: string | undefined): {
   if (typeof raw !== "string") {
     return { valid: false, userIds: [], reason: "Canary allowlist is missing." };
   }
-  const trimmed = raw.trim();
+  const trimmed = normalizeEnvValue(raw);
   if (!trimmed) {
     return { valid: false, userIds: [], reason: "Canary allowlist is empty." };
   }
-  const parts = trimmed.split(",").map((p) => p.trim()).filter(Boolean);
+  const parts = trimmed.split(",").map((p) => normalizeEnvValue(p) ?? "").filter(Boolean);
   if (parts.length === 0) {
     return { valid: false, userIds: [], reason: "Canary allowlist is empty." };
   }
@@ -58,6 +73,8 @@ export function parseNotificationCanaryAllowlist(raw: string | undefined): {
 
 export function getServerConfig() {
   const nodeEnv = readEnv("NODE_ENV");
+  const canaryFlag = parseStrictBooleanEnv(readEnv("NOTIFICATION_CANARY_MODE"));
+  const notificationCanaryModeInvalid = canaryFlag === "invalid";
   return {
     nodeEnv,
     geminiApiKey: readEnv("GEMINI_API_KEY"),
@@ -66,11 +83,12 @@ export function getServerConfig() {
     vapidPrivateKey: readEnv("VAPID_PRIVATE_KEY"),
     vapidSubject: readEnv("VAPID_SUBJECT") || "mailto:support@bloom-within.example",
     allowDevPushTest:
-      nodeEnv !== "production" || readEnv("ALLOW_DEV_PUSH_TEST") === "true",
+      nodeEnv !== "production" || readEnv("ALLOW_DEV_PUSH_TEST")?.toLowerCase() === "true",
     enableScheduledNotifications:
-      readEnv("ENABLE_SCHEDULED_NOTIFICATIONS") === "true",
-    notificationCanaryMode:
-      readEnv("NOTIFICATION_CANARY_MODE") === "true",
+      readEnv("ENABLE_SCHEDULED_NOTIFICATIONS")?.toLowerCase() === "true",
+    // Fail closed if NOTIFICATION_CANARY_MODE is malformed
+    notificationCanaryMode: canaryFlag === true || notificationCanaryModeInvalid,
+    notificationCanaryModeInvalid,
     notificationCanaryUserIdsRaw: readEnv("NOTIFICATION_CANARY_USER_IDS"),
   };
 }

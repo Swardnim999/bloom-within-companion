@@ -238,6 +238,20 @@ export async function runScheduledNotificationBatch(
   const isCanaryMode = options.canaryMode ?? cfg.notificationCanaryMode;
   let canaryUserIds: string[] | null = null;
   if (isCanaryMode) {
+    if (options.canaryMode === undefined && cfg.notificationCanaryModeInvalid) {
+      return {
+        enabled: true,
+        skipped: true,
+        reason: "canary_allowlist_invalid",
+        processedUsers: 0,
+        sentUsers: 0,
+        suppressedUsers: 0,
+        failedUsers: 0,
+        ambiguousUsers: 0,
+        stoppedEarly: false,
+        wrappedAround: false,
+      };
+    }
     const parsedAllowlist = parseNotificationCanaryAllowlist(
       options.canaryAllowlistRaw !== undefined
         ? options.canaryAllowlistRaw

@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { getServerConfig } from "@/lib/config.server";
 import { runScheduledNotificationBatch } from "./scheduler.server";
 
 /**
@@ -36,9 +37,10 @@ export default function scheduledNotificationsPlugin(nitroApp: {
           })
         : undefined;
 
+    const cfg = getServerConfig();
     const result = await runScheduledNotificationBatch({ supabase });
     console.log(
-      `[ScheduledNotifications] enabled=${result.enabled} skipped=${result.skipped} reason=${result.reason ?? "none"} processed=${result.processedUsers} sent=${result.sentUsers} suppressed=${result.suppressedUsers} failed=${result.failedUsers} ambiguous=${result.ambiguousUsers}`,
+      `[ScheduledNotifications] enabled=${result.enabled} canaryMode=${cfg.notificationCanaryMode} canaryInvalid=${cfg.notificationCanaryModeInvalid} skipped=${result.skipped} reason=${result.reason ?? "none"} processed=${result.processedUsers} sent=${result.sentUsers} suppressed=${result.suppressedUsers} failed=${result.failedUsers} ambiguous=${result.ambiguousUsers}`,
     );
   });
 }
