@@ -47,7 +47,10 @@ import { clearMoveHandoff } from "@/lib/companion/move-handoff";
 import { clearNourishHandoff } from "@/lib/companion/nourish-handoff";
 import { resetInterventionEngine } from "@/lib/companion/intervention";
 import { clearAllOnboardingDrafts } from "@/lib/onboarding-draft";
-import { unsubscribeLocalPushBestEffort } from "@/lib/notifications/client";
+import {
+  clearCachedGentleRemindersSnapshot,
+  unsubscribeLocalPushBestEffort,
+} from "@/lib/notifications/client";
 
 export const ACTIVE_USER_STORAGE_KEY = "bloom.active_user_id.v1";
 export const AUTH_CLEANUP_EVENT = "bloom-auth-cleanup";
@@ -211,6 +214,7 @@ export function clearAllLocalUserData(targetUserId?: string | null): void {
   clearTransientCompanionState();
   clearLocalNourish(userToClear);
   clearAllOnboardingDrafts();
+  clearCachedGentleRemindersSnapshot();
   unsubscribeLocalPushBestEffort();
   clearLastKnownUserId();
   setCachedUserId(null);

@@ -14,7 +14,7 @@ import {
   validatePushEndpointUrl,
   validatePushSubscriptionKeys,
 } from "./security";
-import { getServerConfig, parseNotificationCanaryAllowlist } from "@/lib/config.server";
+import { getServerConfig, normalizeEnvValue, parseNotificationCanaryAllowlist } from "@/lib/config.server";
 import { registerPushSubscriptionForUser } from "@/lib/api/notifications.functions";
 import {
   ALLOWED_NOTIFICATION_ROUTES,
@@ -23,7 +23,14 @@ import {
 import { sendWebPushNotification, validateVapidKeys } from "./web-push.server";
 import { claimAndDispatchToUserDevices } from "./delivery-coordinator.server";
 import { runScheduledNotificationBatch } from "./scheduler.server";
-import { resolveGentleRemindersSnapshot } from "./client";
+import {
+  clearCachedGentleRemindersSnapshot,
+  getCachedGentleRemindersSnapshot,
+  LOADING_REMINDERS_SNAPSHOT,
+  readGentleRemindersStatus,
+  resolveGentleRemindersSnapshot,
+  setCachedGentleRemindersSnapshot,
+} from "./client";
 
 function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
@@ -1528,6 +1535,89 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       expect(res.suppressedUsers).toBe(1);
       expect(sentUrls).toEqual([`https://fcm.googleapis.com/fcm/send/${CANARY_ID}`]);
       expect(getServerConfig().enableScheduledNotifications).toBe(false);
+    });
+
+    it("normalizes UTF-8 BOM and CRLF in env config and fails closed on malformed NOTIFICATION_CANARY_MODE", () => {
+      const prevEnv = {
+        ENABLE_SCHEDULED_NOTIFICATIONS: process.env.ENABLE_SCHEDULED_NOTIFICATIONS,
+        NOTIFICATION_CANARY_MODE: process.env.NOTIFICATION_CANARY_MODE,
+        NOTIFICATION_CANARY_USER_IDS: process.env.NOTIFICATION_CANARY_USER_IDS,
+      };
+      try {
+        expect(normalizeEnvValue("\uFEFFtrue\r\n")).toBe("true");
+        expect(normalizeEnvValue("  \uFEFF  ")).toBeUndefined();
+
+        process.env.ENABLE_SCHEDULED_NOTIFICATIONS = "\uFEFFtrue\r\n";
+        process.env.NOTIFICATION_CANARY_MODE = "\uFEFFtrue\r\n";
+        process.env.NOTIFICATION_CANARY_USER_IDS = `\uFEFF${CANARY_ID}\r\n`;
+
+        const bomCfg = getServerConfig();
+        expect(bomCfg.enableScheduledNotifications).toBe(true);
+        expect(bomCfg.notificationCanaryMode).toBe(true);
+        expect(bomCfg.notificationCanaryModeInvalid).toBe(false);
+        expect(parseNotificationCanaryAllowlist(bomCfg.notificationCanaryUserIdsRaw).userIds).toEqual([
+          CANARY_ID,
+        ]);
+
+        // Malformed NOTIFICATION_CANARY_MODE must fail closed
+        process.env.NOTIFICATION_CANARY_MODE = "\uFEFFyes\r\n";
+        const malformedCfg = getServerConfig();
+        expect(malformedCfg.notificationCanaryMode).toBe(true);
+        expect(malformedCfg.notificationCanaryModeInvalid).toBe(true);
+      } finally {
+        for (const [k, v] of Object.entries(prevEnv)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+  });
+
+  describe("9. Notification Preference Hydration & Loading State", () => {
+    it("distinguishes loading state from disabled, caches confirmed snapshot per user, and hydrates strictly read-only", async () => {
+      expect(LOADING_REMINDERS_SNAPSHOT.deviceState).toBe("loading");
+      expect(LOADING_REMINDERS_SNAPSHOT.enabled).toBe(false);
+      expect(LOADING_REMINDERS_SNAPSHOT.statusMessage).toContain("Checking");
+
+      clearCachedGentleRemindersSnapshot();
+      expect(getCachedGentleRemindersSnapshot("user-1")).toBeNull();
+
+      const confirmedOn = resolveGentleRemindersSnapshot({
+        supported: true,
+        vapidConfigured: true,
+        permission: "granted",
+        hasLocalSubscription: true,
+        serverEnabled: true,
+      });
+
+      setCachedGentleRemindersSnapshot(confirmedOn, "user-1");
+      expect(getCachedGentleRemindersSnapshot("user-1")?.enabled).toBe(true);
+      expect(getCachedGentleRemindersSnapshot("user-1")?.deviceState).toBe("enabled");
+      // Isolated per user: user-2 never sees user-1's cached preference
+      expect(getCachedGentleRemindersSnapshot("user-2")).toBeNull();
+
+      // Loading snapshot is never cached over a confirmed snapshot
+      setCachedGentleRemindersSnapshot(LOADING_REMINDERS_SNAPSHOT, "user-1");
+      expect(getCachedGentleRemindersSnapshot("user-1")?.enabled).toBe(true);
+
+      // readGentleRemindersStatus hydrates strictly read-only with injected deps
+      let serverReads = 0;
+      const readSnap = await readGentleRemindersStatus({
+        userId: "user-2",
+        checkLocalSubscription: async () => true,
+        fetchServerState: async () => {
+          serverReads += 1;
+          return { gentleRemindersEnabled: true };
+        },
+      });
+      expect(serverReads).toBe(1);
+      expect(readSnap.deviceState).toBe("unsupported"); // headless Bun has no window.PushManager
+      expect(getCachedGentleRemindersSnapshot("user-2")?.serverEnabled).toBe(true);
+
+      // Clearing cache resets state cleanly on sign-out
+      clearCachedGentleRemindersSnapshot();
+      expect(getCachedGentleRemindersSnapshot("user-1")).toBeNull();
+      expect(getCachedGentleRemindersSnapshot("user-2")).toBeNull();
     });
   });
 });

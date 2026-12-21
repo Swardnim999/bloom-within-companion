@@ -5,8 +5,10 @@ import {
   sendTestNotificationServerFn,
   setGentleRemindersPreferenceServerFn,
 } from "@/lib/api/notifications.functions";
+import { getCachedUserId, getLastKnownUserId } from "@/lib/session";
 
 export type NotificationDeviceState =
+  | "loading"
   | "unsupported"
   | "not_configured"
   | "denied"
@@ -21,6 +23,44 @@ export interface GentleRemindersSnapshot {
   permission: NotificationPermission | "unsupported";
   hasLocalSubscription: boolean;
   statusMessage: string;
+}
+
+export const LOADING_REMINDERS_SNAPSHOT: GentleRemindersSnapshot = {
+  deviceState: "loading",
+  enabled: false,
+  serverEnabled: false,
+  permission: "default",
+  hasLocalSubscription: false,
+  statusMessage: "Checking reminder status…",
+};
+
+let cachedRemindersEntry: { userId: string; snapshot: GentleRemindersSnapshot } | null = null;
+
+function resolveActiveSnapshotUserId(explicitUserId?: string | null): string | null {
+  return explicitUserId ?? getCachedUserId() ?? getLastKnownUserId() ?? null;
+}
+
+export function getCachedGentleRemindersSnapshot(
+  userId?: string | null,
+): GentleRemindersSnapshot | null {
+  const uid = resolveActiveSnapshotUserId(userId);
+  if (!uid || !cachedRemindersEntry || cachedRemindersEntry.userId !== uid) {
+    return null;
+  }
+  return cachedRemindersEntry.snapshot;
+}
+
+export function setCachedGentleRemindersSnapshot(
+  snapshot: GentleRemindersSnapshot,
+  userId?: string | null,
+): void {
+  const uid = resolveActiveSnapshotUserId(userId);
+  if (!uid || snapshot.deviceState === "loading") return;
+  cachedRemindersEntry = { userId: uid, snapshot };
+}
+
+export function clearCachedGentleRemindersSnapshot(): void {
+  cachedRemindersEntry = null;
 }
 
 export interface GentleRemindersActionResult {
@@ -168,42 +208,49 @@ export function resolveGentleRemindersSnapshot(params: {
 
 /**
  * Reads current notification capability, browser permission, local push subscription,
- * and server preference, reconciling revoked browser permissions honestly.
+ * and server preference strictly read-only. Never triggers permission prompts,
+ * subscription mutations, or preference writes during hydration.
  */
-export async function readGentleRemindersStatus(): Promise<GentleRemindersSnapshot> {
+export async function readGentleRemindersStatus(deps?: {
+  fetchServerState?: () => Promise<{ gentleRemindersEnabled: boolean }>;
+  checkLocalSubscription?: () => Promise<boolean>;
+  userId?: string | null;
+}): Promise<GentleRemindersSnapshot> {
   const supported = isWebPushSupported();
   const vapidConfigured = Boolean(getConfiguredVapidPublicKey());
   const permission: NotificationPermission | "unsupported" = supported
     ? Notification.permission
     : "unsupported";
 
-  const localSub = await getExistingBrowserSubscription();
-  const hasLocalSubscription = Boolean(localSub);
+  const hasLocalSubscription = deps?.checkLocalSubscription
+    ? await deps.checkLocalSubscription()
+    : Boolean(await getExistingBrowserSubscription());
 
   let serverEnabled = false;
+  let fetchSucceeded = false;
   try {
-    const serverState = await getNotificationStateServerFn();
+    const serverState = deps?.fetchServerState
+      ? await deps.fetchServerState()
+      : await getNotificationStateServerFn();
     serverEnabled = serverState.gentleRemindersEnabled;
-
-    // Reconcile revoked permission or lost local subscription honestly
-    if (serverEnabled && supported && permission === "denied") {
-      await revokePushSubscriptionServerFn({ data: {} }).catch(() => {});
-      await setGentleRemindersPreferenceServerFn({
-        data: { enabled: false, timezone: getLocalIanaTimezone() },
-      }).catch(() => {});
-      serverEnabled = false;
-    }
+    fetchSucceeded = true;
   } catch {
     serverEnabled = false;
   }
 
-  return resolveGentleRemindersSnapshot({
+  const snapshot = resolveGentleRemindersSnapshot({
     supported,
     vapidConfigured,
     permission,
     hasLocalSubscription,
     serverEnabled,
   });
+
+  if (fetchSucceeded) {
+    setCachedGentleRemindersSnapshot(snapshot, deps?.userId);
+  }
+
+  return snapshot;
 }
 
 /**
@@ -298,6 +345,7 @@ export async function enableGentleReminders(): Promise<GentleRemindersActionResu
       hasLocalSubscription: true,
       serverEnabled: true,
     });
+    setCachedGentleRemindersSnapshot(snapshot);
 
     return {
       ok: true,
@@ -347,6 +395,7 @@ export async function disableGentleReminders(): Promise<GentleRemindersActionRes
       hasLocalSubscription: false,
       serverEnabled: false,
     });
+    setCachedGentleRemindersSnapshot(snapshot);
     return { ok: true, snapshot, message: "Gentle reminders turned off." };
   } catch {
     const snapshot = await readGentleRemindersStatus();
@@ -363,6 +412,7 @@ export async function disableGentleReminders(): Promise<GentleRemindersActionRes
  * so a subsequent user on the same device never receives the previous user's reminders.
  */
 export async function cleanupPushSubscriptionOnSignOut(): Promise<void> {
+  clearCachedGentleRemindersSnapshot();
   const localSub = await getExistingBrowserSubscription();
   if (!localSub) return;
 

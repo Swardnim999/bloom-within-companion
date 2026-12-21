@@ -22,6 +22,8 @@ import { useEffect, useState } from "react";
 import {
   disableGentleReminders,
   enableGentleReminders,
+  getCachedGentleRemindersSnapshot,
+  LOADING_REMINDERS_SNAPSHOT,
   readGentleRemindersStatus,
   sendDevTestPushNotification,
   cleanupPushSubscriptionOnSignOut,
@@ -93,14 +95,9 @@ export function SettingsScreen() {
   const change = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
     void update(key, value);
   };
-  const [remindersState, setRemindersState] = useState<GentleRemindersSnapshot>({
-    deviceState: "disabled",
-    enabled: false,
-    serverEnabled: false,
-    permission: "default",
-    hasLocalSubscription: false,
-    statusMessage: "Off. Turn on to allow gentle, discreet check-in reminders.",
-  });
+  const [remindersState, setRemindersState] = useState<GentleRemindersSnapshot>(
+    () => getCachedGentleRemindersSnapshot(getLastKnownUserId()) ?? LOADING_REMINDERS_SNAPSHOT,
+  );
   const [remindersBusy, setRemindersBusy] = useState(false);
 
   useEffect(() => {
@@ -114,7 +111,7 @@ export function SettingsScreen() {
   }, []);
 
   const toggleGentleReminders = async () => {
-    if (remindersBusy) return;
+    if (remindersBusy || remindersState.deviceState === "loading") return;
     setRemindersBusy(true);
     try {
       const result = remindersState.enabled
@@ -256,8 +253,10 @@ export function SettingsScreen() {
               label="Gentle reminders"
               hint={remindersState.statusMessage}
               active={remindersState.enabled}
+              loading={remindersState.deviceState === "loading"}
               disabled={
                 remindersBusy ||
+                remindersState.deviceState === "loading" ||
                 remindersState.deviceState === "unsupported" ||
                 remindersState.deviceState === "not_configured"
               }
@@ -376,6 +375,7 @@ function ComfortRow({
   label,
   hint,
   active,
+  loading = false,
   disabled = false,
   onToggle,
 }: {
@@ -383,6 +383,7 @@ function ComfortRow({
   label: string;
   hint: string;
   active: boolean;
+  loading?: boolean;
   disabled?: boolean;
   onToggle: () => void;
 }) {
@@ -391,7 +392,8 @@ function ComfortRow({
       type="button"
       disabled={disabled}
       onClick={onToggle}
-      aria-pressed={active}
+      aria-pressed={loading ? undefined : active}
+      aria-busy={loading || undefined}
       className="flex w-full items-center gap-3 rounded-2xl bg-white/40 p-3 text-left shadow-soft ring-1 ring-white/40 backdrop-blur-md transition hover:bg-white/55 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10"
     >
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blush/60 to-lavender/40 text-primary shadow-soft">
@@ -401,16 +403,23 @@ function ComfortRow({
         <p className="text-[13px] font-medium leading-tight">{label}</p>
         <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
       </div>
-      <motion.span
-        animate={{ backgroundColor: active ? "oklch(0.78 0.13 12)" : "oklch(0.9 0.02 20 / 0.5)" }}
-        className="relative flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 shadow-soft"
-      >
-        <motion.span
-          animate={{ x: active ? 20 : 0 }}
-          transition={{ type: "spring", stiffness: 400, damping: 28 }}
-          className="block h-5 w-5 rounded-full bg-white shadow-soft"
+      {loading ? (
+        <span
+          aria-hidden="true"
+          className="relative flex h-6 w-11 shrink-0 animate-pulse items-center rounded-full bg-white/30 p-0.5 shadow-soft dark:bg-white/10"
         />
-      </motion.span>
+      ) : (
+        <motion.span
+          animate={{ backgroundColor: active ? "oklch(0.78 0.13 12)" : "oklch(0.9 0.02 20 / 0.5)" }}
+          className="relative flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 shadow-soft"
+        >
+          <motion.span
+            animate={{ x: active ? 20 : 0 }}
+            transition={{ type: "spring", stiffness: 400, damping: 28 }}
+            className="block h-5 w-5 rounded-full bg-white shadow-soft"
+          />
+        </motion.span>
+      )}
     </button>
   );
 }
