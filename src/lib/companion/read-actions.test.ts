@@ -1397,7 +1397,8 @@ describe("Milestone 1J-C — Read-Only Companion Actions", () => {
     });
 
     describe("Authoritative execution & dynamic phase resolution", () => {
-      const testToday = new Date();
+      // Pin testToday to cycle day 18 (luteal) to match lastPeriod 2026-09-01 / nextPeriodDate 2026-09-29.
+      const testToday = new Date("2026-09-18T12:00:00Z");
       const mockProfile: DerivedProfile = {
         name: "Swardnim",
         cycleLengthDays: 28,
