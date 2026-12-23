@@ -545,15 +545,17 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       ).toBe(true);
     });
 
-    it("keeps public/sw.js strictly push-only with zero fetch interception or Cache Storage", () => {
+    it("limits public/sw.js to push + static /offline.html fallback with zero dynamic response caching", () => {
       const swPath = path.resolve(process.cwd(), "public/sw.js");
       const swSource = fs.readFileSync(swPath, "utf8");
 
       expect(swSource).toContain('addEventListener("push"');
       expect(swSource).toContain('addEventListener("notificationclick"');
       expect(swSource).toContain("ALLOWED_ROUTES");
-      expect(swSource).not.toContain('addEventListener("fetch"');
-      expect(swSource).not.toContain("caches.");
+      expect(swSource).toContain('const OFFLINE_FALLBACK_URL = "/offline.html";');
+      expect(swSource).toContain('event.request.mode !== "navigate"');
+      expect(swSource).not.toContain("cache.put(event.request");
+      expect(swSource).toContain('redirect: "follow"');
       expect(swSource).not.toContain("supabase");
       expect(swSource).not.toContain("localStorage");
     });

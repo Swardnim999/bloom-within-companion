@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#21141e" />
+    <title>Offline — Bloom Within</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #21141e;
+        --card: rgba(255, 255, 255, 0.06);
+        --border: rgba(255, 255, 255, 0.12);
+        --text: #f9eef2;
+        --muted: #cdb8c3;
+        --accent: #e59ab0;
+        --accent-text: #21141e;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #fcf5f4;
+          --card: rgba(255, 255, 255, 0.78);
+          --border: rgba(120, 74, 88, 0.14);
+          --text: #3a232b;
+          --muted: #72545f;
+          --accent: #c96f8b;
+          --accent-text: #fff9fb;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: calc(1.5rem + env(safe-area-inset-top, 0px)) 1.5rem
+          calc(1.5rem + env(safe-area-inset-bottom, 0px));
+      }
+      main {
+        width: 100%;
+        max-width: 24rem;
+        padding: 2.25rem 1.75rem;
+        border-radius: 1.5rem;
+        background: var(--card);
+        border: 1px solid var(--border);
+        text-align: center;
+        backdrop-filter: blur(12px);
+      }
+      .mark {
+        width: 3.25rem;
+        height: 3.25rem;
+        margin: 0 auto 1.25rem;
+        display: block;
+        opacity: 0.92;
+      }
+      h1 {
+        margin: 0 0 0.6rem;
+        font-size: 1.35rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 1.5rem;
+        font-size: 0.92rem;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 999px;
+        padding: 0.78rem 1.6rem;
+        font: inherit;
+        font-size: 0.92rem;
+        font-weight: 500;
+        color: var(--accent-text);
+        background: var(--accent);
+        cursor: pointer;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+      }
+      button:active {
+        transform: scale(0.98);
+        opacity: 0.9;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path
+          d="M32 10c7 7 7 19 0 26-7-7-7-19 0-26Z"
+          fill="currentColor"
+          fill-opacity="0.28"
+          stroke="currentColor"
+          stroke-width="1.6"
+        />
+        <path
+          d="M52 24c-2 9-12 15-20 12 2-9 12-15 20-12Z"
+          fill="currentColor"
+          fill-opacity="0.2"
+          stroke="currentColor"
+          stroke-width="1.6"
+        />
+        <path
+          d="M12 24c8-3 18 3 20 12-8 3-18-3-20-12Z"
+          fill="currentColor"
+          fill-opacity="0.2"
+          stroke="currentColor"
+          stroke-width="1.6"
+        />
+        <path
+          d="M46 46c-8 1-14-4-14-10 8-1 14 4 14 10Z"
+          fill="currentColor"
+          fill-opacity="0.16"
+          stroke="currentColor"
+          stroke-width="1.6"
+        />
+        <path
+          d="M18 46c0-6 6-11 14-10 0 6-6 11-14 10Z"
+          fill="currentColor"
+          fill-opacity="0.16"
+          stroke="currentColor"
+          stroke-width="1.6"
+        />
+        <circle cx="32" cy="36" r="3" fill="var(--accent)" />
+      </svg>
+      <h1>You're offline right now</h1>
+      <p>
+        Bloom Within needs a connection to keep your sanctuary private and up to date.
+        Take a gentle breath and try again when you're back online.
+      </p>
+      <button type="button" onclick="window.location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

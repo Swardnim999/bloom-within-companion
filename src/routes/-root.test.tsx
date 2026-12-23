@@ -12,15 +12,24 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
     expect(src).toContain("d.classList.remove('dark')");
   });
 
-  it("declares PWA manifest, icons, favicon, viewport-fit=cover, and theme-color metadata", () => {
+  it("declares PWA manifest, icons, favicon, viewport-fit=cover, safe-area top, and dynamic theme-color", () => {
     const src = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8");
     expect(src).toContain("viewport-fit=cover");
+    expect(src).toContain("pt-[env(safe-area-inset-top,0px)]");
     expect(src).toContain('rel: "manifest", href: "/manifest.webmanifest"');
     expect(src).toContain('rel: "icon", href: "/favicon.ico"');
     expect(src).toContain('rel: "apple-touch-icon"');
-    expect(src).toContain('name="theme-color" content="#21141e" media="(prefers-color-scheme: dark)"');
-    expect(src).toContain('name="theme-color" content="#fcf5f4" media="(prefers-color-scheme: light)"');
+    expect(src).toContain('<meta name="theme-color" content="#21141e" />');
+    expect(src).toContain("meta[name=\"theme-color\"]");
+    expect(src).toContain("t==='dark'?'#21141e':'#fcf5f4'");
     expect(src).toContain('name: "apple-mobile-web-app-title", content: "Bloom Within"');
+
+    const settingsSrc = readFileSync(
+      resolve(process.cwd(), "src/routes/_authenticated/settings.tsx"),
+      "utf8",
+    );
+    expect(settingsSrc).toContain("syncThemeColorMeta");
+    expect(settingsSrc).toContain('"#21141e" : "#fcf5f4"');
   });
 
   it("ships valid manifest.webmanifest with matching PNG icons, favicon, and no service worker cache", () => {
@@ -69,11 +78,109 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
     expect(existsSync(resolve(process.cwd(), "public/icons/icon-32.png"))).toBe(true);
     expect(existsSync(resolve(process.cwd(), "public/icons/apple-touch-icon.png"))).toBe(true);
 
-    // Push-only service worker: permitted for Web Push, must NEVER intercept fetch or use Cache Storage
+    // Branded static offline fallback page with retry and zero external dependencies
+    const offlinePath = resolve(process.cwd(), "public/offline.html");
+    expect(existsSync(offlinePath)).toBe(true);
+    const offlineHtml = readFileSync(offlinePath, "utf8");
+    expect(offlineHtml).toContain("You're offline right now");
+    expect(offlineHtml).toContain("window.location.reload()");
+    expect(offlineHtml).not.toContain("supabase");
+    expect(/https?:\/\//i.test(offlineHtml)).toBe(false);
+
+    // Service worker: precaches ONLY /offline.html, network-first for navigations, never caches responses
     const swPath = resolve(process.cwd(), "public/sw.js");
     expect(existsSync(swPath)).toBe(true);
     const swSource = readFileSync(swPath, "utf8");
-    expect(swSource).not.toContain('addEventListener("fetch"');
-    expect(swSource).not.toContain("caches.");
+    expect(swSource).toContain('const OFFLINE_CACHE = "bloom-static-offline-v1";');
+    expect(swSource).toContain('const OFFLINE_FALLBACK_URL = "/offline.html";');
+    expect(swSource).toContain('event.request.mode !== "navigate"');
+    expect(swSource).toContain('event.request.method !== "GET"');
+    expect(swSource).not.toContain("cache.put(event.request");
+    expect(swSource).toContain('redirect: "follow"');
+    expect(swSource).toContain("ALLOWED_ROUTES");
+  });
+
+  it("throttles passive service worker update checks and never registers when absent", async () => {
+    const { checkForServiceWorkerUpdate, resetSwUpdateCheckThrottleForTest } = await import(
+      "@/lib/notifications/client"
+    );
+    resetSwUpdateCheckThrottleForTest();
+
+    const originalNav = globalThis.navigator;
+    const originalWin = globalThis.window;
+    let updateCalls = 0;
+    const getRegistration = async () => ({
+      update: async () => {
+        updateCalls += 1;
+      },
+    });
+
+    Object.defineProperty(globalThis, "window", { value: {}, configurable: true });
+    Object.defineProperty(globalThis, "navigator", {
+      value: { serviceWorker: { getRegistration } },
+      configurable: true,
+    });
+
+    try {
+      expect(await checkForServiceWorkerUpdate(60_000)).toBe(true);
+      expect(updateCalls).toBe(1);
+      // Immediate second call is throttled
+      expect(await checkForServiceWorkerUpdate(60_000)).toBe(false);
+      expect(updateCalls).toBe(1);
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { value: originalNav, configurable: true });
+      Object.defineProperty(globalThis, "window", { value: originalWin, configurable: true });
+      resetSwUpdateCheckThrottleForTest();
+    }
+  });
+
+  it("registers /sw.js independently of notification consent without requesting permission", async () => {
+    const { registerServiceWorkerForOffline, resetSwUpdateCheckThrottleForTest } = await import(
+      "@/lib/notifications/client"
+    );
+    resetSwUpdateCheckThrottleForTest();
+
+    const originalNav = globalThis.navigator;
+    const originalWin = globalThis.window;
+    let registerArgs: [string, RegistrationOptions | undefined] | null = null;
+    let permissionRequested = false;
+
+    Object.defineProperty(globalThis, "window", {
+      value: { isSecureContext: true },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, "navigator", {
+      value: {
+        serviceWorker: {
+          getRegistration: async () => undefined,
+          register: async (url: string, opts?: RegistrationOptions) => {
+            registerArgs = [url, opts];
+            return {};
+          },
+        },
+      },
+      configurable: true,
+    });
+    const originalNotif = (globalThis as { Notification?: unknown }).Notification;
+    Object.defineProperty(globalThis, "Notification", {
+      value: {
+        requestPermission: async () => {
+          permissionRequested = true;
+          return "granted";
+        },
+      },
+      configurable: true,
+    });
+
+    try {
+      expect(await registerServiceWorkerForOffline(60_000)).toBe(true);
+      expect(registerArgs).toEqual(["/sw.js", { scope: "/" }]);
+      expect(permissionRequested).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { value: originalNav, configurable: true });
+      Object.defineProperty(globalThis, "window", { value: originalWin, configurable: true });
+      Object.defineProperty(globalThis, "Notification", { value: originalNotif, configurable: true });
+      resetSwUpdateCheckThrottleForTest();
+    }
   });
 });

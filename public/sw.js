@@ -1,12 +1,15 @@
 /**
- * Bloom Within — Push-Only Service Worker (Phase 1)
+ * Bloom Within — Push + Static Offline Fallback Service Worker
  *
  * Strict security & privacy boundaries:
- * - ZERO fetch interception (no offline caching of HTML, APIs, or wellness data).
- * - ZERO Cache Storage usage.
- * - ZERO auth tokens or Supabase credentials stored here.
+ * - ZERO caching of authenticated HTML, API responses, credentials, or wellness data.
+ * - Precaches ONLY the static, zero-user-data /offline.html shell.
+ * - Navigation requests are ALWAYS network-first; /offline.html is served ONLY when offline.
  * - Validates notification click routes against a strict same-origin allowlist.
  */
+
+const OFFLINE_CACHE = "bloom-static-offline-v1";
+const OFFLINE_FALLBACK_URL = "/offline.html";
 
 const ALLOWED_ROUTES = [
   "/dashboard",
@@ -24,12 +27,66 @@ function resolveSafeRoute(route) {
   return "/dashboard";
 }
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(OFFLINE_CACHE)
+      .then(async (cache) => {
+        // Cloudflare Workers Static Assets redirects /offline.html -> /offline (307).
+        // Rebuild a clean non-redirected 200 Response so Chromium accepts it for navigate fallback.
+        const response = await fetch(OFFLINE_FALLBACK_URL, {
+          cache: "reload",
+          redirect: "follow",
+        });
+        if (!response.ok) return;
+        const body = await response.text();
+        await cache.put(
+          OFFLINE_FALLBACK_URL,
+          new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+        );
+      })
+      .catch(() => {})
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith("bloom-static-offline-") && k !== OFFLINE_CACHE)
+            .map((k) => caches.delete(k)),
+        ),
+      )
+      .catch(() => {})
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  // Strictly network-first for document navigations only; never cache any response.
+  if (event.request.mode !== "navigate" || event.request.method !== "GET") {
+    return;
+  }
+  event.respondWith(
+    fetch(event.request).catch(async () => {
+      const cache = await caches.open(OFFLINE_CACHE);
+      const fallback = await cache.match(OFFLINE_FALLBACK_URL);
+      return (
+        fallback ||
+        new Response("You are offline. Please reconnect and try again.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        })
+      );
+    }),
+  );
 });
 
 self.addEventListener("push", (event) => {

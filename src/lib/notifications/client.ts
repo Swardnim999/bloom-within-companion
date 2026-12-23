@@ -435,6 +435,68 @@ export function unsubscribeLocalPushBestEffort(): void {
     .catch(() => {});
 }
 
+let lastSwUpdateCheckAt = 0;
+
+/**
+ * Registers /sw.js independently of notification consent so the static /offline.html
+ * fallback works for all users. Never requests Notification permission or creates a
+ * PushManager subscription. Falls back to a passive, throttled update check when
+ * already registered.
+ */
+export async function registerServiceWorkerForOffline(
+  minIntervalMs = 30 * 60 * 1000,
+): Promise<boolean> {
+  if (
+    typeof window === "undefined" ||
+    !window.isSecureContext ||
+    typeof navigator === "undefined" ||
+    !("serviceWorker" in navigator)
+  ) {
+    return false;
+  }
+  try {
+    const existing = await navigator.serviceWorker.getRegistration("/");
+    if (existing) {
+      return await checkForServiceWorkerUpdate(minIntervalMs);
+    }
+    await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    lastSwUpdateCheckAt = Date.now();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Passive, throttled update check for an already-registered service worker.
+ * Never registers a new SW for users who haven't enabled notifications and never
+ * touches active push subscriptions.
+ */
+export async function checkForServiceWorkerUpdate(
+  minIntervalMs = 30 * 60 * 1000,
+): Promise<boolean> {
+  if (typeof window === "undefined" || typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+    return false;
+  }
+  const now = Date.now();
+  if (now - lastSwUpdateCheckAt < minIntervalMs) {
+    return false;
+  }
+  lastSwUpdateCheckAt = now;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    if (!reg || typeof reg.update !== "function") return false;
+    await reg.update();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resetSwUpdateCheckThrottleForTest(): void {
+  lastSwUpdateCheckAt = 0;
+}
+
 export async function sendDevTestPushNotification(): Promise<{
   ok: boolean;
   sentCount: number;

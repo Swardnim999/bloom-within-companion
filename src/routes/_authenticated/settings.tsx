@@ -59,6 +59,14 @@ export const Route = createFileRoute("/_authenticated/settings")({
   }),
 });
 
+function syncThemeColorMeta(theme: "light" | "dark") {
+  if (typeof document === "undefined") return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content", theme === "dark" ? "#21141e" : "#fcf5f4");
+  }
+}
+
 function useTheme() {
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     if (typeof document === "undefined") return "dark";
@@ -69,12 +77,14 @@ function useTheme() {
     const next = stored ?? (document.documentElement.classList.contains("dark") ? "dark" : "light");
     setTheme(next);
     document.documentElement.classList.toggle("dark", next === "dark");
+    syncThemeColorMeta(next);
   }, []);
   const toggle = () =>
     setTheme((t) => {
       const next = t === "dark" ? "light" : "dark";
       document.documentElement.classList.toggle("dark", next === "dark");
       localStorage.setItem("bloom-theme", next);
+      syncThemeColorMeta(next);
       return next;
     });
   return { theme, toggle };

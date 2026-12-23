@@ -49,10 +49,20 @@ export function BookletIntroScreen() {
   const { tour } = Route.useSearch();
   const reducedMotion = useBloomReducedMotion();
   const [index, setIndex] = useState(0);
+  // Avoid flashing the intro booklet for returning/authenticated users on standalone launch,
+  // while keeping SSR and first-time visitor Chapter I rendering immediate.
+  const [entryReady, setEntryReady] = useState(() => {
+    if (tour === "1") return true;
+    if (typeof window === "undefined") return true;
+    return !(isOnboardingComplete() || hasBookletBeenSeen());
+  });
 
   useEffect(() => {
     let active = true;
-    if (tour === "1") return;
+    if (tour === "1") {
+      setEntryReady(true);
+      return;
+    }
 
     const runEntryCheck = async () => {
       const localDone = isOnboardingComplete();
@@ -83,6 +93,8 @@ export function BookletIntroScreen() {
         void navigate({ to: "/onboarding", replace: true });
       } else if (destination === "redirect_welcome") {
         void navigate({ to: "/welcome", replace: true });
+      } else {
+        setEntryReady(true);
       }
     };
 
@@ -138,6 +150,18 @@ export function BookletIntroScreen() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goNext, goPrev, isFirst]);
+
+  if (!entryReady) {
+    return (
+      <div
+        className="relative flex min-h-screen items-center justify-center bg-background"
+        aria-busy="true"
+        aria-label="Loading Bloom Within"
+      >
+        <SignatureBloom size={64} />
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-background">

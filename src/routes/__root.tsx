@@ -31,6 +31,10 @@ import { handleAuthUserTransition } from "@/lib/auth-session-cleanup";
 import { getCachedUserId } from "@/lib/session";
 import { emitTelemetry, classifyUiError } from "@/lib/telemetry";
 import { isAccountDeletionInProgress } from "@/lib/account-deletion";
+import {
+  checkForServiceWorkerUpdate,
+  registerServiceWorkerForOffline,
+} from "@/lib/notifications/client";
 
 function NotFoundComponent() {
   return (
@@ -152,19 +156,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
-const themeInitScript = `(function(){try{var t=localStorage.getItem('bloom-theme');if(!t){t='dark';}var d=document.documentElement;if(t==='dark'){d.classList.add('dark');}else{d.classList.remove('dark');}}catch(e){document.documentElement.classList.add('dark');}})();`;
+const themeInitScript = `(function(){try{var t=localStorage.getItem('bloom-theme');if(!t){t='dark';}var d=document.documentElement;if(t==='dark'){d.classList.add('dark');}else{d.classList.remove('dark');}var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',t==='dark'?'#21141e':'#fcf5f4');}}catch(e){document.documentElement.classList.add('dark');}})();`;
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
     // Intentional pre-hydration mismatch: themeInitScript updates <html> before React hydrates to prevent FOUC.
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
-        <meta name="theme-color" content="#21141e" media="(prefers-color-scheme: dark)" />
-        <meta name="theme-color" content="#fcf5f4" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#21141e" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />
       </head>
-      <body>
+      <body className="pt-[env(safe-area-inset-top,0px)]">
         {children}
         <Scripts />
       </body>
@@ -191,8 +194,15 @@ function RootComponent() {
     void hydrateMoveSessionsFromCloud();
     void hydrateNourishFromCloud();
 
+    // Register /sw.js for static /offline.html fallback independently of notification consent.
+    // Never requests Notification permission or creates push subscriptions.
+    void registerServiceWorkerForOffline();
+
     const onVisibilityChange = () => {
       document.documentElement.classList.toggle("bloom-hidden", document.hidden);
+      if (!document.hidden) {
+        void checkForServiceWorkerUpdate();
+      }
     };
     onVisibilityChange();
     document.addEventListener("visibilitychange", onVisibilityChange);
