@@ -2,6 +2,14 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+// Restore the complete descriptor, including writable/getter state, or remove
+// a global that did not exist. Restoring just a value can leave a readonly
+// browser mock in the shared Bun process and break other test files.
+function restoreGlobal(key: string, descriptor: PropertyDescriptor | undefined) {
+  if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+  else Reflect.deleteProperty(globalThis, key);
+}
+
 describe("RootShell theme hydration guard & PWA metadata", () => {
   it("scopes suppressHydrationWarning strictly to the root html element", () => {
     const src = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8");
@@ -106,8 +114,8 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
     );
     resetSwUpdateCheckThrottleForTest();
 
-    const originalNav = globalThis.navigator;
-    const originalWin = globalThis.window;
+    const originalNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const originalWin = Object.getOwnPropertyDescriptor(globalThis, "window");
     let updateCalls = 0;
     const getRegistration = async () => ({
       update: async () => {
@@ -128,8 +136,8 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
       expect(await checkForServiceWorkerUpdate(60_000)).toBe(false);
       expect(updateCalls).toBe(1);
     } finally {
-      Object.defineProperty(globalThis, "navigator", { value: originalNav, configurable: true });
-      Object.defineProperty(globalThis, "window", { value: originalWin, configurable: true });
+      restoreGlobal("navigator", originalNav);
+      restoreGlobal("window", originalWin);
       resetSwUpdateCheckThrottleForTest();
     }
   });
@@ -140,8 +148,8 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
     );
     resetSwUpdateCheckThrottleForTest();
 
-    const originalNav = globalThis.navigator;
-    const originalWin = globalThis.window;
+    const originalNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const originalWin = Object.getOwnPropertyDescriptor(globalThis, "window");
     let registerArgs: [string, RegistrationOptions | undefined] | null = null;
     let permissionRequested = false;
 
@@ -161,7 +169,7 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
       },
       configurable: true,
     });
-    const originalNotif = (globalThis as { Notification?: unknown }).Notification;
+    const originalNotif = Object.getOwnPropertyDescriptor(globalThis, "Notification");
     Object.defineProperty(globalThis, "Notification", {
       value: {
         requestPermission: async () => {
@@ -177,9 +185,9 @@ describe("RootShell theme hydration guard & PWA metadata", () => {
       expect(registerArgs).toEqual(["/sw.js", { scope: "/" }]);
       expect(permissionRequested).toBe(false);
     } finally {
-      Object.defineProperty(globalThis, "navigator", { value: originalNav, configurable: true });
-      Object.defineProperty(globalThis, "window", { value: originalWin, configurable: true });
-      Object.defineProperty(globalThis, "Notification", { value: originalNotif, configurable: true });
+      restoreGlobal("navigator", originalNav);
+      restoreGlobal("window", originalWin);
+      restoreGlobal("Notification", originalNotif);
       resetSwUpdateCheckThrottleForTest();
     }
   });
