@@ -342,6 +342,12 @@ Configure the following environment variables in the appropriate local developme
 | `SUPABASE_SERVICE_ROLE_KEY` | Privileged server-only operations |
 | `GEMINI_API_KEY` | Server-only Gemini authentication |
 | `GEMINI_MODEL` | Optional model configuration |
+| `VITE_VAPID_PUBLIC_KEY` | Public push key baked into the client build |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Server Web Push credentials and contact URI. Use separate staging and production pairs |
+| `ENABLE_SCHEDULED_NOTIFICATIONS` | Server scheduling switch. Leave off by default |
+| `NOTIFICATION_CANARY_MODE` | Explicit true for restricted delivery. Explicit false permits wider delivery to opted-in users. Missing or invalid mode blocks scheduled dispatch in this revision |
+| `NOTIFICATION_CANARY_USER_IDS` | Server-only comma-separated test UUIDs required in canary mode |
+| `ALLOW_DEV_PUSH_TEST` | Explicit opt-in for development/test runtimes only. Leave unset in production |
 
 Never commit environment files containing credentials. Never expose the Supabase service-role key or Gemini API key through client-side environment variables.
 
@@ -370,35 +376,17 @@ bun x tsc --noEmit
 bun run build
 ```
 
-### Recorded v1.0 Verification Results
+### Verification history
 
-| Metric | Result |
-| --- | --- |
-| Automated tests passing | 1,855 |
-| Known test failures | 1 |
-| Functional polish tests | 19/19 passing |
-| TypeScript errors | 0 |
-| Production build | Successful |
-| Exercise demonstrations | 20/20 |
-| Curated affirmations | 60 |
-| Recommendation simulation contexts | 3,600 |
+The December 2026 release at `c9b3903` recorded 2,069 passing tests across 89 files, zero failures, a successful TypeScript check and a successful build. This historical count excludes subsequent changes. Run the commands above for current results.
 
-These results reflect the documented v1.0 verification milestone.
-
-The remaining test failure concerns a date-dependent month-boundary case in the journal pagination test suite and is documented in the project roadmap.
+Physical Android Chrome testing against an isolated build covered a real push, a tap opening Cycle, device opt-out, offline fallback and recovery to the requested route. Installed standalone appearance requires a separate device check.
 
 ---
 
 ## Deployment
 
-The application is deployed to Cloudflare Workers using the Nitro production build.
-
-```bash
-bun run build
-npx wrangler deploy --config .output/server/wrangler.json
-```
-
-Deployment requires authorized access to the configured Cloudflare account and correctly configured runtime secrets.
+The app uses a Nitro production build on Cloudflare Workers. Use an isolated Supabase project and separate VAPID credentials for testing. Never promote a local preview bundle. Review [the release checklist](./docs/PWA_RELEASE.md) before deploying.
 
 Live application:
 https://swardnim999-bloom-within-companion.bloom-within-companion.workers.dev
@@ -415,7 +403,9 @@ The current release includes the core wellness modules, AI companion, contextual
 
 - Cycle-phase predictions are estimates rather than clinical measurements.
 - Companion conversation history is not retained across page reloads.
-- Native notifications and biometric authentication are not currently available.
+- Web Push requires browser support, consent and a registered device. Delivery during a canary is restricted to approved test accounts.
+- A service worker caches a static recovery page for failed navigations. A connection is still needed to load the full app. Journal outbox behavior is separate.
+- Biometric authentication is unavailable.
 - Some recommendation inputs are supported by the engine but not exposed through the current interface.
 - Some local caches rely on account-transition cleanup for isolation.
 - Journal synchronization has documented retry and cross-tab coordination follow-ups.
@@ -427,7 +417,7 @@ The current release includes the core wellness modules, AI companion, contextual
 ## Future Roadmap
 
 - Enhanced motion design and microinteractions.
-- Progressive Web App installation.
+- Validate standalone installation across more devices.
 - Android application feasibility and development.
 - Native haptic feedback and device integration.
 - Private beta testing and user feedback.

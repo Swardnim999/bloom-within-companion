@@ -32,7 +32,7 @@ function readEnv(key: string): string | undefined {
 
 function parseStrictBooleanEnv(raw: string | undefined): boolean | "invalid" {
   const cleaned = normalizeEnvValue(raw);
-  if (cleaned === undefined) return false;
+  if (cleaned === undefined) return "invalid";
   const lower = cleaned.toLowerCase();
   if (lower === "true") return true;
   if (lower === "false") return false;
@@ -54,10 +54,7 @@ export function parseNotificationCanaryAllowlist(raw: string | undefined): {
   if (!trimmed) {
     return { valid: false, userIds: [], reason: "Canary allowlist is empty." };
   }
-  const parts = trimmed.split(",").map((p) => normalizeEnvValue(p) ?? "").filter(Boolean);
-  if (parts.length === 0) {
-    return { valid: false, userIds: [], reason: "Canary allowlist is empty." };
-  }
+  const parts = trimmed.split(",").map((p) => normalizeEnvValue(p) ?? "");
   const normalized: string[] = [];
   for (const part of parts) {
     if (!CANARY_UUID_RE.test(part)) {
@@ -83,10 +80,11 @@ export function getServerConfig() {
     vapidPrivateKey: readEnv("VAPID_PRIVATE_KEY"),
     vapidSubject: readEnv("VAPID_SUBJECT") || "mailto:support@bloom-within.example",
     allowDevPushTest:
-      nodeEnv !== "production" || readEnv("ALLOW_DEV_PUSH_TEST")?.toLowerCase() === "true",
+      (nodeEnv === "development" || nodeEnv === "test") &&
+      parseStrictBooleanEnv(readEnv("ALLOW_DEV_PUSH_TEST")) === true,
     enableScheduledNotifications:
       readEnv("ENABLE_SCHEDULED_NOTIFICATIONS")?.toLowerCase() === "true",
-    // Fail closed if NOTIFICATION_CANARY_MODE is malformed
+    // Only an explicit false allows the scheduler to bypass the canary list.
     notificationCanaryMode: canaryFlag === true || notificationCanaryModeInvalid,
     notificationCanaryModeInvalid,
     notificationCanaryUserIdsRaw: readEnv("NOTIFICATION_CANARY_USER_IDS"),
