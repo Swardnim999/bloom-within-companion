@@ -468,6 +468,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       }) as typeof fetch;
 
       const first = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-1",
         localDate: "2026-12-18",
@@ -487,6 +488,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
 
       // Duplicate claim for same dedupKey is blocked
       const duplicate = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-1",
         localDate: "2026-12-18",
@@ -753,6 +755,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       ).toBe(false);
 
       const missingVapidResult = await runScheduledNotificationBatch({
+        canaryMode: false,
         enableScheduledNotifications: true,
         vapidKeys: null,
       });
@@ -826,6 +829,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
 
       const [r1, r2] = await Promise.all([
         claimAndDispatchToUserDevices({
+          canaryMode: false,
           supabase: mockSupabase as never,
           userId: "user-concurrent",
           localDate: "2026-12-18",
@@ -837,6 +841,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
           fetchImpl,
         }),
         claimAndDispatchToUserDevices({
+          canaryMode: false,
           supabase: mockSupabase as never,
           userId: "user-concurrent",
           localDate: "2026-12-18",
@@ -923,6 +928,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       // Opt-out immediately before send aborts without any network fetch
       let fetchCalls = 0;
       const optedOutResult = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-retry",
         localDate: "2026-12-18",
@@ -945,6 +951,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       // Transient 503 on flaky-device retries and succeeds without duplicating ok-device
       const callsByEndpoint: Record<string, number> = {};
       const retryResult = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-retry",
         localDate: "2026-12-18",
@@ -976,6 +983,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       // Persistent 503 stops after bounded maxRetries=2 (3 total attempts)
       let persistentAttempts = 0;
       const boundedFail = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-retry",
         localDate: "2026-12-18",
@@ -1095,6 +1103,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       };
 
       const res = await runScheduledNotificationBatch({
+        canaryMode: false,
         supabase: mockSupabase as never,
         enableScheduledNotifications: true,
         vapidKeys,
@@ -1159,6 +1168,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
 
       let calls = 0;
       const netErrRes = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-ambig",
         localDate: "2026-12-18",
@@ -1183,6 +1193,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
 
       let http504Calls = 0;
       const http504Res = await claimAndDispatchToUserDevices({
+        canaryMode: false,
         supabase: mockSupabase as never,
         userId: "user-ambig",
         localDate: "2026-12-18",
@@ -1263,6 +1274,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       };
 
       const run1 = await runScheduledNotificationBatch({
+        canaryMode: false,
         supabase: mockSupabase as never,
         enableScheduledNotifications: true,
         vapidKeys,
@@ -1274,6 +1286,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
 
       // Simulate Worker restart: new invocation reads persisted cursor from DB
       const run2 = await runScheduledNotificationBatch({
+        canaryMode: false,
         supabase: mockSupabase as never,
         enableScheduledNotifications: true,
         vapidKeys,
@@ -1303,9 +1316,84 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
     const CANARY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const OTHER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
+    it("blocks missing, blank and malformed modes before querying or claiming", async () => {
+      const prev = process.env.NOTIFICATION_CANARY_MODE;
+      const { vapidKeys } = await createDisposableWebPushKeys();
+      const calls: PropertyKey[] = [];
+      const failOnAccess = new Proxy({}, {
+        get(_, key) {
+          calls.push(key);
+          throw new Error("Unexpected database access");
+        },
+      }) as never;
+      try {
+        for (const mode of [undefined, "", "  ", "\uFEFF\r\n", "yes", "0"]) {
+          if (mode === undefined) delete process.env.NOTIFICATION_CANARY_MODE;
+          else process.env.NOTIFICATION_CANARY_MODE = mode;
+          expect(getServerConfig().notificationCanaryModeInvalid).toBe(true);
+          const batch = await runScheduledNotificationBatch({
+            enableScheduledNotifications: true,
+            supabase: failOnAccess,
+            vapidKeys,
+            canaryAllowlistRaw: CANARY_ID,
+          });
+          expect(batch.skipped).toBe(true);
+          expect(batch.reason).toBe("canary_allowlist_invalid");
+          const dispatch = await claimAndDispatchToUserDevices({
+            supabase: failOnAccess,
+            userId: CANARY_ID,
+            localDate: "2026-12-20",
+            category: "morning_checkin",
+            dedupKey: "2026-12-20:morning_checkin",
+            subscriptions: [],
+            payload: buildDiscreetPushPayload(
+              selectNotificationTemplate("morning_checkin", "2026-12-20"), "2026-12-20",
+            ),
+            canaryUserIds: [CANARY_ID],
+            vapidKeys,
+          });
+          expect(dispatch.claimed).toBe(false);
+          expect(dispatch.reason).toBe("canary_allowlist_invalid");
+          expect(calls).toEqual([]);
+        }
+        process.env.NOTIFICATION_CANARY_MODE = " false\r\n";
+        expect(getServerConfig().notificationCanaryMode).toBe(false);
+        expect(getServerConfig().notificationCanaryModeInvalid).toBe(false);
+      } finally {
+        if (prev === undefined) delete process.env.NOTIFICATION_CANARY_MODE;
+        else process.env.NOTIFICATION_CANARY_MODE = prev;
+      }
+    });
+
+    it("requires an explicit development or test runtime AND opt-in for test pushes", () => {
+      const prev = {
+        NODE_ENV: process.env.NODE_ENV,
+        ALLOW_DEV_PUSH_TEST: process.env.ALLOW_DEV_PUSH_TEST,
+      };
+      try {
+        for (const env of [undefined, "production", "preview", "development", "test"]) {
+          if (env === undefined) delete process.env.NODE_ENV;
+          else process.env.NODE_ENV = env;
+          for (const flag of [undefined, "false", "bad", "true"]) {
+            if (flag === undefined) delete process.env.ALLOW_DEV_PUSH_TEST;
+            else process.env.ALLOW_DEV_PUSH_TEST = flag;
+            expect(getServerConfig().allowDevPushTest).toBe(
+              (env === "development" || env === "test") && flag === "true",
+            );
+          }
+        }
+      } finally {
+        for (const [key, value] of Object.entries(prev)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+
     it("fails closed when canary allowlist is missing, empty, whitespace, or contains invalid UUIDs", () => {
       expect(parseNotificationCanaryAllowlist(undefined).valid).toBe(false);
       expect(parseNotificationCanaryAllowlist("").valid).toBe(false);
+      expect(parseNotificationCanaryAllowlist(`${CANARY_ID},`).valid).toBe(false);
       expect(parseNotificationCanaryAllowlist("   ,  ").valid).toBe(false);
       expect(parseNotificationCanaryAllowlist("not-a-uuid").valid).toBe(false);
       expect(parseNotificationCanaryAllowlist(`${CANARY_ID}, bad-id`).valid).toBe(false);
@@ -1320,7 +1408,7 @@ describe("Intelligent Wellness Notifications — Phase 1", () => {
       const missingRes = await runScheduledNotificationBatch({
         enableScheduledNotifications: true,
         canaryMode: true,
-        canaryAllowlistRaw: undefined,
+        canaryAllowlistRaw: "",
         vapidKeys,
       });
       expect(missingRes.skipped).toBe(true);

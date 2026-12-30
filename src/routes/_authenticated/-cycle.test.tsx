@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, setSystemTime } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MotionConfig } from "motion/react";
@@ -114,6 +114,7 @@ describe("Batch A — Cycle Day Sheet, Period Confirmation & Reduced Motion", ()
   });
 
   afterEach(() => {
+    setSystemTime();
     supabase.from = origFrom;
     supabase.auth.getSession = origGetSession;
     setCachedUserId(null);
@@ -545,6 +546,8 @@ describe("Batch A — Cycle Day Sheet, Period Confirmation & Reduced Motion", ()
     });
 
     it("renders CycleScreen calendar cells without period highlight for explicit Not today dates while unrecorded period days stay highlighted", async () => {
+      // Keep the current cycle anchored on day 1 of the displayed month.
+      setSystemTime(new Date(2026, 11, 14, 12));
       const now = new Date();
       const year = now.getFullYear();
       const month = now.getMonth();
@@ -733,6 +736,8 @@ describe("Batch A — Cycle Day Sheet, Period Confirmation & Reduced Motion", ()
     });
 
     it("visually distinguishes recorded, predicted, and Not today cells on CycleScreen and persists across reload", async () => {
+      // Keep the current cycle anchored on day 1 of the displayed month.
+      setSystemTime(new Date(2026, 11, 14, 12));
       const now = new Date();
       const year = now.getFullYear();
       const month = now.getMonth();
@@ -1265,6 +1270,8 @@ describe("Batch A — Cycle Day Sheet, Period Confirmation & Reduced Motion", ()
     });
 
     it("renders Day 1-5 as continuous solid pink (recorded + lighter estimated), future cycles dashed, and respects Not today overrides", async () => {
+      // Keep the current cycle anchored on day 1 of the displayed month.
+      setSystemTime(new Date(2026, 11, 14, 12));
       supabase.from = (() => ({ upsert: async () => ({ error: null }) })) as unknown as typeof supabase.from;
       const now = new Date();
       const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
