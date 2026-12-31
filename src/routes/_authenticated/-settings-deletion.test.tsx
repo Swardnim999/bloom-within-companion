@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { useRouterMock } from "@/test/router-mock";
 import { useQueryClientMock } from "@/test/query-mock";
 
@@ -9,6 +10,8 @@ useQueryClientMock();
 
 import {
   SettingsScreen,
+  AccountEmailFooter,
+  subscribeToAccountEmail,
   DeleteAccountBlock,
   executeAccountDeletionFlow,
 } from "./settings";
@@ -18,6 +21,53 @@ import {
   type AccountDeletionResult,
   type DeleteAccountOptions,
 } from "@/lib/account-deletion";
+
+describe("Settings account email footer", () => {
+  it("renders only the email when available, without a label or action", () => {
+    const html = renderToStaticMarkup(<AccountEmailFooter email="reader@example.test" />);
+    expect(html).toContain(">reader@example.test</p>");
+    expect(html).not.toContain("Signed in as");
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("break-all");
+    expect(renderToStaticMarkup(<AccountEmailFooter email={null} />)).toBe("");
+  });
+
+  it("hydrates from auth, updates on account switch, clears on sign out, and ignores callbacks after unmount", () => {
+    const seen: Array<string | null> = [];
+    let unsubscribed = false;
+    let emit: (event: AuthChangeEvent, session: Session | null) => void = () => {
+      throw new Error("Auth listener not installed");
+    };
+    const auth = {
+      onAuthStateChange: (cb: typeof emit) => {
+        emit = cb;
+        return { data: { subscription: { unsubscribe: () => { unsubscribed = true; } } } };
+      },
+    } as unknown as NonNullable<Parameters<typeof subscribeToAccountEmail>[1]>;
+    const sessionFor = (email?: string) => ({ user: { email } }) as Session;
+    const stop = subscribeToAccountEmail((email) => seen.push(email), auth);
+    emit("INITIAL_SESSION", null);
+    emit("SIGNED_IN", sessionFor("first@example.test"));
+    emit("USER_UPDATED", sessionFor("updated@example.test"));
+    emit("SIGNED_IN", sessionFor("second@example.test"));
+    emit("TOKEN_REFRESHED", sessionFor("second@example.test"));
+    emit("SIGNED_OUT", sessionFor("second@example.test"));
+    emit("SIGNED_IN", sessionFor());
+    stop();
+    emit("SIGNED_IN", sessionFor("first@example.test"));
+    expect(unsubscribed).toBe(true);
+    expect(seen).toEqual([
+      null,
+      "first@example.test",
+      "updated@example.test",
+      "second@example.test",
+      "second@example.test",
+      null,
+      null,
+    ]);
+  });
+});
 
 describe("Milestone B3 Phase 3 — Settings Account Deletion UI", () => {
   let origWindow: typeof globalThis.window;

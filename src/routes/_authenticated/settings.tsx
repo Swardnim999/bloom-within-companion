@@ -99,9 +99,38 @@ const fadeUp = {
   }),
 };
 
+// Keep the footer tied to the live authentication session, never a profile
+// field, independent cache, or browser storage. INITIAL_SESSION hydrates it,
+// and subsequent auth events replace or clear it immediately.
+export function subscribeToAccountEmail(
+  onEmail: (email: string | null) => void,
+  auth: Pick<typeof supabase.auth, "onAuthStateChange"> = supabase.auth,
+): () => void {
+  let active = true;
+  const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
+    if (!active) return;
+    onEmail(event === "SIGNED_OUT" ? null : session?.user?.email?.trim() || null);
+  });
+  return () => {
+    active = false;
+    subscription.unsubscribe();
+  };
+}
+
+export function AccountEmailFooter({ email }: { email: string | null }) {
+  if (!email) return null;
+  return (
+    <p className="mt-2 select-text break-all text-center text-[12px] leading-snug text-muted-foreground">
+      {email}
+    </p>
+  );
+}
+
 export function SettingsScreen() {
   const { theme, toggle } = useTheme();
   const { settings, update } = useSettings();
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  useEffect(() => subscribeToAccountEmail(setAccountEmail), []);
   const change = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => {
     void update(key, value);
   };
@@ -375,6 +404,7 @@ export function SettingsScreen() {
         >
           Every setting is a small act of care.
         </motion.p>
+        <AccountEmailFooter email={accountEmail} />
       </main>
     </div>
   );
